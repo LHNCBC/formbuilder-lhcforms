@@ -9,6 +9,7 @@ import {
 import { AnswerOptionService } from './answer-option.service';
 import { FormProperty } from '@lhncbc/ngx-schema-form';
 import {RestrictionValidationService} from './restriction-validation.service';
+import {RestrictionNumericValue} from '../lib/restriction-numeric-value';
 
 interface EnableWhenFieldValidationObject {
   canonicalPath: string;
@@ -113,21 +114,20 @@ export class ValidationService {
     return Promise.all(promises);
   }
 
-  /** Share pair validation between unopened tree nodes and the active restrictions editor. */
+  /** Share numeric and pair validation between unopened tree nodes and the active editor. */
   validateRestrictions(item: any, isSchemaFormValidation = true): any[] | null {
-    const conflicts = item.restrictions !== undefined
-      ? this.restrictionValidationService.findPairs(item.type, item.restrictions)
-      : this.restrictionValidationService.findInItem(item);
+    const rows = item.restrictions !== undefined ? item.restrictions : this.restrictionValidationService.rowsInItem(item);
+    const fieldErrors = this.restrictionValidationService.fieldErrors(item.type, rows);
     const node = item.id && this.formService.getTreeNodeById(item.id);
-    const errors = conflicts.length ? conflicts.flatMap(conflict =>
-      [conflict.minimumOperator, conflict.maximumOperator].map(operator => this.createErrorObject(
-        RestrictionValidationService.ERROR_CODE, '#/__$restrictions',
-        this.restrictionValidationService.messageForOperator(conflict, operator),
-        node ? Util.getIndexPath(node).join('.') : '', [{linkId: item.linkId, id: item.id}]
-      ))
-    ) : null;
-    if (isSchemaFormValidation || errors) {
-      this.formService.updateValidationStatus(item.id, item.linkId, 'restrictionPairs', errors);
+    const errors = fieldErrors.length ? fieldErrors.map(error => this.createErrorObject(
+      error.code, '#/__$restrictions', error.message,
+      node ? Util.getIndexPath(node).join('.') : '', [{linkId: item.linkId, id: item.id}]
+    )) : null;
+    for (const [key, code] of [['restrictionPairs', RestrictionValidationService.ERROR_CODE], ['restrictionNumbers', RestrictionNumericValue.ERROR_CODE]]) {
+      const matching = errors?.filter(error => error.code === code);
+      if (isSchemaFormValidation || matching?.length) {
+        this.formService.updateValidationStatus(item.id, item.linkId, key, matching?.length ? matching : null);
+      }
     }
     return errors;
   }

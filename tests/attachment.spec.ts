@@ -943,17 +943,17 @@ test.describe('attachment data type', () => {
     expect(sizeEditorBox!.x + sizeEditorBox!.width - (sizeUnitBox!.x + sizeUnitBox!.width))
       .toBeGreaterThanOrEqual(3);
 
-    // Negative sizes are invalid and must not produce an extension.
+    // Invalid sizes retain both the text and selected unit until corrected.
     await sizeValue.fill('-1');
     await expect(sizeValue).toHaveAttribute('aria-invalid', 'true');
-    await expect(page.getByText('Enter a finite, non-negative maximum size.')).toBeVisible();
+    await expect(page.locator('lfb-restrictions .error-column .errors')).toBeVisible();
     await PWUtils.assertExtensionsInQuestionnaire(
-      page, '/item/0/extension', MAX_SIZE_URL, [], 'R4');
+      page, '/item/0/extension', MAX_SIZE_URL, [{url: MAX_SIZE_URL, valueDecimal: '-1 KB'}], 'R4');
 
     // 2 KB -> 2048 bytes.
     await sizeValue.fill('2');
     await expect(sizeValue).not.toHaveAttribute('aria-invalid', 'true');
-    await expect(page.getByText('Enter a finite, non-negative maximum size.')).toHaveCount(0);
+    await expect(page.locator('lfb-restrictions .error-column .errors')).toHaveCount(0);
     await sizeUnit.selectOption({ label: 'KB' });
     await PWUtils.assertExtensionsInQuestionnaire(
       page, '/item/0/extension', MAX_SIZE_URL,
@@ -1092,9 +1092,9 @@ test.describe('attachment data type', () => {
     await expect(page.locator('select[aria-label="Maximum size unit"] option:checked')).toHaveText('MB');
 
     // The mime type restriction round-trips as free text. For an attachment item the only
-    // text-type restriction value input is the mimeType one (maxSize uses number + unit select),
+    // restriction value input with a datalist is the mimeType one,
     // so this locator is independent of the restriction row order.
-    await expect(page.locator('lfb-restrictions input[type="text"]')).toHaveValue('application/pdf');
+    await expect(page.locator('lfb-restrictions input[list]')).toHaveValue('application/pdf');
 
     // The initial Attachment value appears in a read-only row and can be reopened in the dialog.
     const initialRow = page.locator('lfb-table').filter({hasText: 'Initial value'}).locator('tbody tr').first();
@@ -1131,7 +1131,7 @@ test.describe('attachment data type', () => {
 
     await PWUtils.expectDataTypeValue(page, /attachment/);
 
-    const mimeTypeInputs = page.locator('lfb-restrictions input[type="text"]');
+    const mimeTypeInputs = page.locator('lfb-restrictions input[list]');
     await expect(mimeTypeInputs).toHaveCount(2);
     await expect(mimeTypeInputs.nth(0)).toHaveValue('application/pdf');
     await expect(mimeTypeInputs.nth(1)).toHaveValue('image/png');

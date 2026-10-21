@@ -63,9 +63,9 @@ test.describe('imported restriction duplicates', () => {
     await PWUtils.clickButton(page, 'Toolbar with button groups', 'Edit questions');
     await PWUtils.clickAndToggleTreeNode(page, 'Clinical details');
     await PWUtils.clickTreeNode(page, 'Upload your report');
-    await expect(page.getByRole('spinbutton', {name: 'Maximum size value'})).toHaveValue('5');
+    await expect(page.getByRole('textbox', {name: 'Maximum size value'})).toHaveValue('5');
     await expect(page.getByRole('combobox', {name: 'Maximum size unit'}).locator('option:checked')).toHaveText('MB');
-    const mimeTypes = page.locator('lfb-restrictions input[type="text"]');
+    const mimeTypes = page.locator('lfb-restrictions input[list]');
     await expect(mimeTypes).toHaveCount(3);
     await expect(mimeTypes.nth(0)).toHaveValue('application/pdf');
     await expect(mimeTypes.nth(1)).toHaveValue('application/pdf');

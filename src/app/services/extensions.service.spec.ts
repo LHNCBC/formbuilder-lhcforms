@@ -298,6 +298,17 @@ describe('ExtensionsService', () => {
 
   describe('updateExtension', () => {
 
+    it('should retain whitespace numeric restriction input while cleaning unrelated empty fields', () => {
+      const extension: any = {
+        url: 'http://hl7.org/fhir/StructureDefinition/minLength', valueInteger: ' ', id: ''
+      };
+      const result: any = service.updateExtension(extension);
+      expect(result.valueInteger).toBe(' ');
+      expect(result.id).toBeUndefined();
+      expect(result.__$isValueX).toBeTrue();
+      expect(result.__$stringify).toBe(JSON.stringify(' '));
+    });
+
     it('should return null/undefined for null or undefined input', () => {
       expect(service.updateExtension(null)).toBeNull();
       expect(service.updateExtension(undefined)).toBeUndefined();

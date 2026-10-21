@@ -3,6 +3,7 @@ import {FormsModule} from '@angular/forms';
 import {FhirService} from '../../../services/fhir.service';
 import {LfbControlWidgetComponent} from '../lfb-control-widget/lfb-control-widget.component';
 import {RestrictionValidationService} from '../../../services/restriction-validation.service';
+import {RestrictionNumericValue} from '../../restriction-numeric-value';
 
 /**
  * A size unit option used by the "Maximum size" restriction helper.
@@ -20,9 +21,8 @@ interface SizeUnit {
  * every operator (maxLength, minLength, regex, minValue, maxValue, maxSize, mimeType).
  * This widget inspects the sibling `operator` value and adapts its rendering:
  *
- *  - `maxSize`  -> a numeric input plus a Bytes/KB/MB/GB unit selector. The value is
- *                  always stored (and exported) in bytes, so authors can enter a size in
- *                  a friendly unit without having to compute the byte count themselves.
+ *  - `maxSize`  -> text plus a Bytes/KB/MB/GB unit selector. Valid sizes are stored
+ *                  in bytes. Invalid text retains its unit for correction or export.
  *  - `mimeType` -> a text input backed by common suggestions and validated against the
  *                  IANA media type registry before it is stored.
  *  - anything else -> a plain text input, preserving the previous default behavior for
@@ -34,14 +34,14 @@ interface SizeUnit {
   template: `
     @if (isMaxSize) {
       <div class="restrictions-value-size">
-        <input type="number" min="0" step="any"
+        <input type="text" inputmode="decimal"
                name="{{name}}_size"
                [attr.id]="id"
                class="form-control form-control-sm restrictions-value-size__number"
                [attr.placeholder]="'Max size'"
-               [class.is-invalid]="maxSizeInvalid"
-               [attr.aria-invalid]="maxSizeInvalid ? 'true' : null"
-               [attr.aria-describedby]="maxSizeInvalid ? id + '_max_size_error' : null"
+               [class.invalid]="!!restrictionError"
+               [attr.aria-invalid]="restrictionError ? 'true' : null"
+               [attr.aria-describedby]="restrictionError ? formProperty.parent.canonicalPathNotation + '.err' : null"
                [disabled]="isValueDisabled"
                [ngModel]="sizeValue"
                [ngModelOptions]="{standalone: true}"
@@ -58,11 +58,6 @@ interface SizeUnit {
             <option [ngValue]="unit.value">{{unit.label}}</option>
           }
         </select>
-        @if (maxSizeInvalid) {
-          <div class="invalid-feedback d-block" [attr.id]="id + '_max_size_error'" role="alert">
-            Enter a finite, non-negative maximum size.
-          </div>
-        }
       </div>
     } @else {
       <input type="text"
@@ -70,11 +65,11 @@ interface SizeUnit {
              [attr.id]="id"
              class="form-control form-control-sm"
              [class.is-invalid]="isMimeType && mimeTypeInvalid"
-             [class.invalid]="!!pairError"
+             [class.invalid]="!!restrictionError"
              [attr.placeholder]="schema.placeholder || null"
              [attr.list]="isMimeType ? id + '_mime' : null"
-             [attr.aria-invalid]="(isMimeType && mimeTypeInvalid) || pairError ? 'true' : null"
-             [attr.aria-describedby]="pairError ? formProperty.parent.canonicalPathNotation + '.err' : isMimeType && mimeTypeInvalid ? id + '_mime_error' : null"
+             [attr.aria-invalid]="(isMimeType && mimeTypeInvalid) || restrictionError ? 'true' : null"
+             [attr.aria-describedby]="restrictionError ? formProperty.parent.canonicalPathNotation + '.err' : isMimeType && mimeTypeInvalid ? id + '_mime_error' : null"
              [disabled]="isValueDisabled"
              [ngModel]="textValue"
              [ngModelOptions]="{standalone: true}"
@@ -106,13 +101,17 @@ interface SizeUnit {
       border-top-right-radius: 0;
       border-bottom-right-radius: 0;
     }
+    .restrictions-value-size__number.invalid {
+      /* Keep the error outline above the adjoining unit selector. */
+      position: relative;
+      z-index: 1;
+    }
     .restrictions-value-size__unit {
       width: auto;
       margin-left: -1px;
       border-top-left-radius: 0;
       border-bottom-left-radius: 0;
     }
-    .restrictions-value-size .invalid-feedback { grid-column: 1 / -1; }
   `]
 })
 export class RestrictionsValueComponent extends LfbControlWidgetComponent implements OnInit {
@@ -155,13 +154,13 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
   isMaxSize = false;
   isMimeType = false;
   sizeUnit = 'KB';
-  sizeValue: number | null = null;
+  sizeValue: string | number | null = null;
   textValue = '';
   maxSizeInvalid = false;
   mimeTypeInvalid = false;
 
-  get pairError(): string | null {
-    return this.errors?.find(error => error.code === RestrictionValidationService.ERROR_CODE)?.originalMessage || null;
+  get restrictionError(): string | null {
+    return this.errors?.find(error => [RestrictionValidationService.ERROR_CODE, RestrictionNumericValue.ERROR_CODE].includes(error.code))?.originalMessage || null;
   }
 
   // Guard to avoid re-syncing the UI from value changes that this widget itself made.
@@ -244,7 +243,7 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
 
   /**
    * Populate the local UI models from the current stored value.
-   * For `maxSize`, the stored value is bytes; convert it to a friendly value + unit.
+   * For `maxSize`, display valid bytes in a friendly unit or restore invalid text and its unit.
    */
   private syncFromModel(): void {
     const value = this.formProperty.value;
@@ -255,16 +254,14 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
         // Keep the currently selected unit so the dropdown does not jump around.
       }
       else {
-        const bytes = Number(value);
-        this.maxSizeInvalid = !Number.isFinite(bytes) || bytes < 0;
+        this.maxSizeInvalid = !!RestrictionNumericValue.issue('attachment', 'maxSize', value);
         if(this.maxSizeInvalid) {
-          this.sizeValue = bytes;
-          // Preserve the invalid value for correction, but do not retain it in
-          // the restriction model or export it as a FHIR valueDecimal.
-          this.setValueGuarded(null);
+          const original = RestrictionNumericValue.splitSize(value);
+          this.sizeValue = original.text;
+          this.sizeUnit = original.unit;
           return;
         }
-        const best = RestrictionsValueComponent.bytesToBestUnit(bytes);
+        const best = RestrictionsValueComponent.bytesToBestUnit(Number(value));
         this.sizeValue = best.value;
         this.sizeUnit = best.unit;
       }
@@ -290,8 +287,8 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
    * Handle a change to the numeric size value (max size in the selected unit).
    * @param value - Numeric value entered by the user.
    */
-  onSizeValueChange(value: number | null): void {
-    this.sizeValue = value === null || value === undefined || (value as any) === '' ? null : Number(value);
+  onSizeValueChange(value: string | number | null): void {
+    this.sizeValue = value === null || value === undefined || value === '' ? null : value;
     this.commitSize();
   }
 
@@ -309,16 +306,8 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
    * Convert the current size value + unit to bytes and store it on the form property.
    */
   private commitSize(): void {
-    let byteString: string | null = null;
-    this.maxSizeInvalid = false;
-    if (this.sizeValue !== null) {
-      const factor = RestrictionsValueComponent.factorFor(this.sizeUnit);
-      const bytes = this.sizeValue * factor;
-      this.maxSizeInvalid = !Number.isFinite(this.sizeValue) || this.sizeValue < 0 || !Number.isFinite(bytes);
-      if(!this.maxSizeInvalid) {
-        byteString = `${Math.round(bytes)}`;
-      }
-    }
+    const byteString = RestrictionNumericValue.sizeToStored(this.sizeValue === null ? '' : String(this.sizeValue), this.sizeUnit);
+    this.maxSizeInvalid = !!RestrictionNumericValue.issue('attachment', 'maxSize', byteString);
     this.setValueGuarded(byteString);
   }
 

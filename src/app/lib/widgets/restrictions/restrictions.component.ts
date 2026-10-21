@@ -12,6 +12,7 @@ import {AcceptChange} from '../restrictions-operator/restrictions-operator.compo
 import {ExtensionsService} from '../../../services/extensions.service';
 import {FormService} from '../../../services/form.service';
 import {RestrictionValidationService} from '../../../services/restriction-validation.service';
+import {RestrictionNumericValue} from '../../restriction-numeric-value';
 import {IsDisabledPipe} from '../../pipes/is-disabled.pipe';
 import {BooleanControlledComponent} from '../boolean-controlled/boolean-controlled.component';
 import {AppFormElementComponent} from '../form-element/form-element.component';
@@ -46,12 +47,32 @@ import {
   ],
   templateUrl: '../table/table.component.html',
   styleUrls: ['../table/table.component.css'],
+  styles: [`
+    :host .fill-column {
+      flex-shrink: 1;
+    }
+    :host th.error-column {
+      min-width: 20px;
+    }
+    :host td.action-column {
+      border-width: 0 !important;
+    }
+    :host td.error-column {
+      margin-top: 4px;
+      justify-content: flex-end;
+    }
+    :host .error-column fa-icon {
+      font-size: inherit;
+      line-height: inherit;
+      vertical-align: baseline;
+    }
+  `],
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [RestrictionOperatorService] // A service for this instance of component.
 })
 export class RestrictionsComponent extends TableComponent implements OnInit {
   includeErrorColumn = true;
-  showErrorObject = {properties: ['value'], codes: [RestrictionValidationService.ERROR_CODE]};
+  showErrorObject = {properties: ['value'], codes: [RestrictionValidationService.ERROR_CODE, RestrictionNumericValue.ERROR_CODE]};
   private restrictionOperatorService = inject(RestrictionOperatorService);
   private extensionsService = inject(ExtensionsService);
   private formService = inject(FormService);
@@ -157,7 +178,9 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     this.subscriptions.push(sub);
 
     sub = this.formProperty.valueChanges.subscribe((restrictionsArray) => {
-      if(!initializing) {
+      if(!initializing && !this.formService.loading) {
+        // During an item reset, the outgoing widget can observe the next item's type.
+        // Its old rows must not rewrite the outgoing item's extension value[x] fields.
         // formProperty => __$restricions. Read all user actions, but not initialization.
         this.updateSelectedOptions(restrictionsArray); // Reset cache.
         const extensions = this.extensionsService.getExtensionsValue();
@@ -283,8 +306,11 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
    * @param maxLength - String representation of input value.
    */
   updateMaxLength(maxLength: string) {
-    const val: number = maxLength ? parseInt(maxLength, 0) : null;
-    this.formProperty.root.getProperty('maxLength').setValue(val);
+    const property = this.formProperty.root.getProperty('maxLength');
+    let value = RestrictionNumericValue.serialize(this.dataType, 'maxLength', maxLength);
+    if (RestrictionNumericValue.issue(this.dataType, 'maxLength', maxLength) && String(property.value) === maxLength) value = property.value;
+    // NumberProperty.setValue() truncates malformed text; reset() preserves the supplied primitive.
+    property.reset(value, false);
   }
 
   /**
@@ -335,9 +361,12 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     let changed = false;
 
     restrictions.forEach((restriction, index) => {
-      const value = this.getValue(restriction.value, fieldInfo.fieldType);
+      const numeric = RestrictionNumericValue.isNumeric(this.dataType, option);
+      let value = numeric ? RestrictionNumericValue.serialize(this.dataType, option, restriction.value) : this.getValue(restriction.value, fieldInfo.fieldType);
       if(index < extensionIndices.length) {
         const extension = extensions[extensionIndices[index]];
+        if (numeric && RestrictionNumericValue.issue(this.dataType, option, restriction.value) &&
+          String(extension[fieldInfo.fieldName]) === restriction.value) value = extension[fieldInfo.fieldName];
         const valueFields = Object.keys(extension).filter((key) => /^value/.test(key));
         if(valueFields.length !== 1 || valueFields[0] !== fieldInfo.fieldName ||
           extension[fieldInfo.fieldName] !== value) {
@@ -370,10 +399,10 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     let ret: number | string = value;
     switch (valueType) {
       case 'integer':
-        ret = parseInt(value, 10);
+        ret = RestrictionNumericValue.parse(value, true) ?? value;
         break;
       case 'decimal':
-        ret = parseFloat(value);
+        ret = RestrictionNumericValue.parse(value, false) ?? value;
         break;
       case 'date':
       case 'dateTime':

@@ -8,6 +8,24 @@ describe('RestrictionValidationService', () => {
     {operator: length ? 'maxLength' : 'maxValue', value: maximum}
   ];
 
+  it('should report numeric and pair errors together without comparing malformed values', () => {
+    const errors = service.fieldErrors('integer', [
+      ...rows('10abc', '5'), ...rows('5', '2', true)
+    ]);
+    expect(errors.map(error => error.operator)).toEqual(['minValue', 'minLength', 'maxLength']);
+    expect(errors[0].code).toBe('RESTRICTION_NUMBER_INVALID');
+    expect(errors.slice(1).every(error => error.code === RestrictionValidationService.ERROR_CODE)).toBeTrue();
+  });
+
+  it('should find malformed numbers in unvisited nested questions without changing them', () => {
+    const questionnaire: any = {item: [{type: 'group', linkId: 'group', item: [
+      {type: 'integer', linkId: 'score', maxLength: -1, extension: [{url: EXTENSION_URL_MAX_VALUE, valueInteger: '10abc'}]}
+    ]}]};
+    const before = JSON.stringify(questionnaire);
+    expect(service.findAllInQuestionnaire(questionnaire).map(issue => issue.kind)).toEqual(['numeric', 'numeric']);
+    expect(JSON.stringify(questionnaire)).toBe(before);
+  });
+
   for (const type of ['string', 'text', 'integer', 'decimal']) {
     it(`should compare ${type} length restrictions in either order and allow equality or one side alone`, () => {
       const pair = rows('5', '2', true);

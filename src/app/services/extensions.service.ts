@@ -32,6 +32,7 @@ import {
 import {ObservationLinkPeriodComponent} from "../lib/widgets/observation-link-period/observation-link-period.component";
 import {ObservationExtractComponent} from "../lib/widgets/observation-extract/observation-extract.component";
 import {Util} from "../lib/util";
+import {RestrictionNumericValue} from '../lib/restriction-numeric-value';
 
 export type ExtensionEditorScope = 'form' | 'item';
 
@@ -607,7 +608,14 @@ export class ExtensionsService {
 
       // If the new value is an extension, we need to set the __$isValueX and __$valueType properties
       // so that the dialog can handle it correctly.
+      const numericType = newValue.url === EXTENSION_URL_MAX_SIZE ? 'attachment'
+        : 'valueInteger' in newValue ? 'integer' : 'decimal';
+      const numericField = RestrictionNumericValue.extensionField(numericType, newValue);
+      const invalidValue = numericField && RestrictionNumericValue.issue(numericType, numericField.operator, newValue[numericField.field])
+        ? {field: numericField.field, value: newValue[numericField.field]} : null;
       Util.eliminateEmptyFields(newValue);
+      // Whitespace-only numeric text is an error to retain, rather than an empty extension.
+      if (invalidValue) newValue[invalidValue.field] = invalidValue.value;
       const valueX = Object.keys(newValue).find((key) => {
         return key.startsWith('value');
       });

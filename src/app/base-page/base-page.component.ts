@@ -820,7 +820,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
 
   /** Warn on every import/output attempt, including when no question editor has been opened. */
   async confirmRestrictionConflicts(questionnaire: fhir.Questionnaire, action: 'import' | 'preview' | 'export'): Promise<boolean> {
-    const conflicts = this.restrictionValidationService.findInQuestionnaire(questionnaire);
+    const conflicts = this.restrictionValidationService.findAllInQuestionnaire(questionnaire);
     if (!conflicts.length) return true;
     const modal = this.modalService.open(RestrictionConflictDlgComponent, {
       size: 'lg', scrollable: true, backdrop: 'static', ariaLabelledBy: 'restrictionConflictTitle'

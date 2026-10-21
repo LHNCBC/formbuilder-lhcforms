@@ -23,6 +23,7 @@ import { TableService } from '../services/table.service';
 import {Subscription} from "rxjs";
 import {NgClass} from "@angular/common";
 import {RestrictionValidationService} from '../services/restriction-validation.service';
+import {RestrictionNumericValue} from '../lib/restriction-numeric-value';
 
 /**
  * This class is intended to isolate customization of sf-form instance.
@@ -94,20 +95,19 @@ export class SfFormWrapperComponent implements OnInit, OnChanges, AfterViewInit,
   private cdr = inject(ChangeDetectorRef);
   private restrictionValidationService = inject(RestrictionValidationService);
 
-  /** Mark both fields in each invalid pair, retaining errors belonging to other validators. */
+  /** Mark invalid restriction fields, retaining errors belonging to other validators. */
   validateRestrictions(value: any[], arrayProperty: ArrayProperty, rootProperty: PropertyGroup): any[] | null {
     const type = rootProperty.getProperty('type')?.value;
-    const conflicts = this.restrictionValidationService.findPairs(type, value);
+    const fieldErrors = this.restrictionValidationService.fieldErrors(type, value);
     arrayProperty.forEachChild((row: PropertyGroup) => {
       const property = row.getProperty('value');
       if (!property) return;
       const operator = row.getProperty('operator')?.value;
-      const otherErrors = (property._errors || []).filter(error => error.code !== RestrictionValidationService.ERROR_CODE);
-      const pairErrors = conflicts.filter(conflict =>
-        conflict.minimumOperator === operator || conflict.maximumOperator === operator
-      ).map(conflict => ({code: RestrictionValidationService.ERROR_CODE, path: `#${property.path}`,
-        message: this.restrictionValidationService.messageForOperator(conflict, operator)}));
-      property.setErrors(otherErrors.length || pairErrors.length ? [...otherErrors, ...pairErrors] : null);
+      const otherErrors = (property._errors || []).filter(error =>
+        ![RestrictionValidationService.ERROR_CODE, RestrictionNumericValue.ERROR_CODE].includes(error.code));
+      const restrictionErrors = fieldErrors.filter(error => error.operator === operator)
+        .map(error => ({code: error.code, path: `#${property.path}`, message: error.message}));
+      property.setErrors(otherErrors.length || restrictionErrors.length ? [...otherErrors, ...restrictionErrors] : null);
     });
     const errors = this.validationService.validateRestrictions({
       id: this.model?.[FormService.TREE_NODE_ID], linkId: rootProperty.getProperty('linkId')?.value,

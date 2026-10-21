@@ -23,6 +23,7 @@ import {
 import { HttpClient } from '@angular/common/http';
 import JSON5 from 'json5';
 import { firstValueFrom } from 'rxjs';
+import {RestrictionNumericValue} from './restriction-numeric-value';
 
 
 declare var LForms: any;
@@ -644,50 +645,52 @@ export class Util {
    * @param fhirQInternal - Questionnaire object used in the form builder.
    */
   static convertToQuestionnaireJSON(fhirQInternal) {
-    const value = copy(fhirQInternal); // Deep copy. Leave the internal model untouched.
-    traverse(value).forEach(function (node) {
-      this.before(function () {
-        if(node && Array.isArray(node)) {
-          // There is a bug in one of the package which caused issue if there is objects with empty fields in the array.
-          // The array index is not updated properly which caused an error. This is a work-around to clean up the empty fields.
-          Util.eliminateEmptyFields(node);
-          this.update(node);
-        }
-        if (Util.hasHelpText(node)) {
-          Util.eliminateEmptyFields(node.__$helpText);
-          if(!node.item) {
-            node.item = [];
+    const value = RestrictionNumericValue.preserve(fhirQInternal, (value) => {
+      traverse(value).forEach(function (node) {
+        this.before(function () {
+          if(node && Array.isArray(node)) {
+            // There is a bug in one of the package which caused issue if there is objects with empty fields in the array.
+            // The array index is not updated properly which caused an error. This is a work-around to clean up the empty fields.
+            Util.eliminateEmptyFields(node);
+            this.update(node);
           }
-          node.item.push(node.__$helpText);
-          delete node.__$helpText;
-          this.update(node);
-        }
-        // Internally the question is target TreeNode. Change that to node's linkId.
-        if (this.key === 'question' && typeof node?.data === 'object') {
-          this.update(node.data.linkId);
-        }
-
-        // Keep only valid enableWhen entries that contain question, operator, and an answer[x] value.
-        if (node && typeof node === 'object' && Array.isArray(node.enableWhen)) {
-          node.enableWhen = node.enableWhen.filter(ew => {
-            const keys = Object.keys(ew);
-            return (
-              keys.includes('question') &&
-              keys.includes('operator') &&
-              keys.some(k => k.startsWith('answer'))
-            );
-          });
-        }
-      });
-
-      this.after(function () {
-        // Remove all custom fields starting with __$ excluding any fields defined in excludeCustomFields array and empty fields.
-        if(this.key?.startsWith('__$') || typeof node === 'function' || Util.isEmpty(node)) {
-          if (this.notRoot) {
-            this.remove(); // Splices off any array elements.
+          if (Util.hasHelpText(node)) {
+            Util.eliminateEmptyFields(node.__$helpText);
+            if(!node.item) {
+              node.item = [];
+            }
+            node.item.push(node.__$helpText);
+            delete node.__$helpText;
+            this.update(node);
           }
-        }
+          // Internally the question is target TreeNode. Change that to node's linkId.
+          if (this.key === 'question' && typeof node?.data === 'object') {
+            this.update(node.data.linkId);
+          }
+
+          // Keep only valid enableWhen entries that contain question, operator, and an answer[x] value.
+          if (node && typeof node === 'object' && Array.isArray(node.enableWhen)) {
+            node.enableWhen = node.enableWhen.filter(ew => {
+              const keys = Object.keys(ew);
+              return (
+                keys.includes('question') &&
+                keys.includes('operator') &&
+                keys.some(k => k.startsWith('answer'))
+              );
+            });
+          }
+        });
+
+        this.after(function () {
+          // Remove all custom fields starting with __$ excluding any fields defined in excludeCustomFields array and empty fields.
+          if(this.key?.startsWith('__$') || typeof node === 'function' || Util.isEmpty(node)) {
+            if (this.notRoot) {
+              this.remove(); // Splices off any array elements.
+            }
+          }
+        });
       });
+      return value;
     });
     // Apply FHIR canonical field ordering to the final output
     return Util.orderQuestionnaireFields(value);
@@ -1018,15 +1021,17 @@ export class Util {
     let ret = initialQ;
     const v = Util.detectFHIRVersion(initialQ);
     if(v !== version) {
-      const resp: any = convert(initialQ, v, version);
-      // Remove tags added by the converter.
-      Util.removeElementsFromArray(resp?.data?.meta?.tag, (tag: fhir.Coding) => {
-        return (/^lhc-qnvconv-(STU3|R4|R5|R6)-to-(STU3|R4|R5|R6)$/i.test(tag?.code));
+      ret = RestrictionNumericValue.preserve(initialQ, (safe) => {
+        const resp: any = convert(safe, v, version);
+        // Remove tags added by the converter.
+        Util.removeElementsFromArray(resp?.data?.meta?.tag, (tag: fhir.Coding) => {
+          return (/^lhc-qnvconv-(STU3|R4|R5|R6)-to-(STU3|R4|R5|R6)$/i.test(tag?.code));
+        });
+        if(resp?.data?.meta?.tag && resp.data.meta.tag.length === 0) {
+          delete resp.data.meta.tag;
+        }
+        return resp.data;
       });
-      if(resp?.data?.meta?.tag && resp.data.meta.tag.length === 0) {
-        delete resp.data.meta.tag;
-      }
-      ret = resp.data;
     }
     return ret;
   }

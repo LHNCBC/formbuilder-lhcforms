@@ -1,6 +1,6 @@
 import {Component, Input, inject} from '@angular/core';
 import {NgbActiveModal} from '@ng-bootstrap/ng-bootstrap';
-import {QuestionnaireRestrictionConflict} from '../../../services/restriction-validation.service';
+import {QuestionnaireRestrictionIssue} from '../../../services/restriction-validation.service';
 
 /** List affected questions in import, Preview, and export warnings. */
 @Component({
@@ -8,8 +8,8 @@ import {QuestionnaireRestrictionConflict} from '../../../services/restriction-va
   template: `
     <div class="table-responsive">
       <table class="table table-sm mb-0">
-        <caption class="visually-hidden">Questions with conflicting minimum and maximum restrictions</caption>
-        <thead><tr><th scope="col">Question</th><th scope="col">Restriction conflict</th></tr></thead>
+        <caption class="visually-hidden">Questions with restriction validation errors</caption>
+        <thead><tr><th scope="col">Question</th><th scope="col">Restriction issue</th></tr></thead>
         <tbody>
           @for (conflict of conflicts; track $index) {
             <tr>
@@ -17,9 +17,13 @@ import {QuestionnaireRestrictionConflict} from '../../../services/restriction-va
                 {{conflict.item.text || 'Untitled question'}}
                 <div class="small">linkId: {{conflict.item.linkId || '(missing)'}}</div>
               </th>
+              @if (conflict.kind === 'numeric') {
+                <td>{{conflict.message}}</td>
+              } @else {
               <td>Minimum {{conflict.minimumOperator === 'minLength' ? 'length' : 'value'}}
                 <strong>{{conflict.minimum}}</strong> exceeds maximum
                 <strong>{{conflict.maximum}}</strong>.</td>
+              }
             </tr>
           }
         </tbody>
@@ -28,7 +32,7 @@ import {QuestionnaireRestrictionConflict} from '../../../services/restriction-va
   `
 })
 export class RestrictionConflictsComponent {
-  @Input() conflicts: QuestionnaireRestrictionConflict[] = [];
+  @Input() conflicts: QuestionnaireRestrictionIssue[] = [];
 }
 
 /** Continuing acknowledges errors and preserves both restriction values. */
@@ -37,11 +41,16 @@ export class RestrictionConflictsComponent {
   imports: [RestrictionConflictsComponent],
   template: `
     <div class="modal-header bg-primary">
-      <h4 id="restrictionConflictTitle" class="modal-title text-white">Conflicting restrictions</h4>
+      <h4 id="restrictionConflictTitle" class="modal-title text-white">{{hasNumericErrors ? 'Invalid restrictions' : 'Conflicting restrictions'}}</h4>
     </div>
     <div class="modal-body">
-      <p>These questions have minimum restrictions greater than their maximum restrictions.
-        Both values will be retained if you continue.</p>
+      @if (hasNumericErrors) {
+        <p>These questions have restriction errors.
+          The original values will be retained if you continue. Some values are not valid FHIR.</p>
+      } @else {
+        <p>These questions have minimum restrictions greater than their maximum restrictions.
+          Both values will be retained if you continue.</p>
+      }
       @if (action === 'import') {
         <p>You can correct these errors after importing.</p>
       } @else if (action === 'preview') {
@@ -61,6 +70,8 @@ export class RestrictionConflictsComponent {
 })
 export class RestrictionConflictDlgComponent {
   activeModal = inject(NgbActiveModal);
-  @Input() conflicts: QuestionnaireRestrictionConflict[] = [];
+  @Input() conflicts: QuestionnaireRestrictionIssue[] = [];
   @Input() action: 'import' | 'preview' | 'export' = 'import';
+
+  get hasNumericErrors(): boolean { return this.conflicts.some(issue => issue.kind === 'numeric'); }
 }

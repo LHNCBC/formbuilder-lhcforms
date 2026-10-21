@@ -1,8 +1,9 @@
 import {Injectable} from '@angular/core';
 import fhir from 'fhir/r4';
-import {EXTENSION_URL_MAX_VALUE, EXTENSION_URL_MIN_VALUE, EXTENSION_URL_MIN_LENGTH} from '../lib/constants/constants';
+import {NumericRestrictionIssue, RestrictionNumericValue} from '../lib/restriction-numeric-value';
 
 export interface RestrictionPairConflict {
+  kind: 'pair';
   minimumOperator: string;
   maximumOperator: string;
   minimum: number;
@@ -14,20 +15,17 @@ export interface QuestionnaireRestrictionConflict extends RestrictionPairConflic
   item: fhir.QuestionnaireItem;
 }
 
-/** Compare restriction pairs without changing either of the author's values. */
+export type QuestionnaireRestrictionIssue = QuestionnaireRestrictionConflict | (NumericRestrictionIssue & {item: fhir.QuestionnaireItem});
+
+/** Validate numeric input and restriction pairs without changing the author's values. */
 @Injectable({providedIn: 'root'})
 export class RestrictionValidationService {
   static readonly ERROR_CODE = 'RESTRICTION_PAIR_CONFLICT';
 
   /** Only complete, finite numeric inputs participate in pair comparisons. */
   private numericValue(value: unknown, integer: boolean, length: boolean): number | null {
-    if (typeof value !== 'string' && typeof value !== 'number') return null;
-    const text = String(value);
-    const pattern = integer ? /^-?(0|[1-9][0-9]*)$/ : /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/;
-    if (!pattern.test(text)) return null;
-    const number = Number(text);
-    return Number.isFinite(number) && (!integer || Number.isSafeInteger(number)) && (!length || number >= 0)
-      ? number : null;
+    const number = RestrictionNumericValue.parse(value, integer);
+    return number !== null && (!length || number >= 0) ? number : null;
   }
 
   /** Validate editable rows; a missing or malformed side is not a contradictory pair. */
@@ -44,7 +42,7 @@ export class RestrictionValidationService {
       const minimum = this.numericValue(restrictions?.find(row => row.operator === pair.minimum)?.value, integer, pair.length);
       const maximum = this.numericValue(restrictions?.find(row => row.operator === pair.maximum)?.value, integer, pair.length);
       if (minimum !== null && maximum !== null && minimum > maximum) {
-        conflicts.push({minimumOperator: pair.minimum, maximumOperator: pair.maximum, minimum, maximum,
+        conflicts.push({kind: 'pair', minimumOperator: pair.minimum, maximumOperator: pair.maximum, minimum, maximum,
           message: `Minimum ${pair.name} must be less than or equal to maximum ${pair.name}.`});
       }
     });
@@ -62,13 +60,47 @@ export class RestrictionValidationService {
 
   /** Read the first singular restriction, matching the duplicate-import policy. */
   findInItem(item: fhir.QuestionnaireItem): RestrictionPairConflict[] {
-    const valueField = item.type === 'decimal' ? 'valueDecimal' : 'valueInteger';
-    return this.findPairs(item.type, [
-      {operator: 'maxLength', value: item.maxLength},
-      {operator: 'minLength', value: item.extension?.find(ext => ext.url === EXTENSION_URL_MIN_LENGTH)?.valueInteger},
-      {operator: 'minValue', value: item.extension?.find(ext => ext.url === EXTENSION_URL_MIN_VALUE)?.[valueField]},
-      {operator: 'maxValue', value: item.extension?.find(ext => ext.url === EXTENSION_URL_MAX_VALUE)?.[valueField]}
-    ]);
+    return this.findPairs(item.type, this.rowsInItem(item));
+  }
+
+  /** Read numeric values without coercion, before an item editor has been opened. */
+  rowsInItem(item: fhir.QuestionnaireItem): {operator: string; value: unknown}[] {
+    const rows = [{operator: 'maxLength', value: item.maxLength as unknown}];
+    const seen = new Set<string>();
+    item.extension?.forEach(extension => {
+      const info = RestrictionNumericValue.extensionField(item.type, extension);
+      if (info && !seen.has(info.operator)) {
+        rows.push({operator: info.operator, value: extension[info.field]});
+        seen.add(info.operator);
+      }
+    });
+    return rows;
+  }
+
+  findNumeric(type: string, rows: {operator: string; value: unknown}[] = []): NumericRestrictionIssue[] {
+    return (rows || []).map(row => RestrictionNumericValue.issue(type, row.operator, row.value)).filter(issue => !!issue);
+  }
+
+  /** Use the same field messages for row tooltips and the item's error summary. */
+  fieldErrors(type: string, rows: {operator: string; value: unknown}[] = []): {operator: string; code: string; message: string}[] {
+    const errors = this.findNumeric(type, rows).map(issue => ({operator: issue.operator, code: RestrictionNumericValue.ERROR_CODE, message: issue.message}));
+    this.findPairs(type, rows).forEach(conflict => {
+      [conflict.minimumOperator, conflict.maximumOperator].forEach(operator => errors.push({
+        operator, code: RestrictionValidationService.ERROR_CODE, message: this.messageForOperator(conflict, operator)
+      }));
+    });
+    return errors;
+  }
+
+  findAllInQuestionnaire(questionnaire: fhir.Questionnaire): QuestionnaireRestrictionIssue[] {
+    const issues: QuestionnaireRestrictionIssue[] = [];
+    const visit = (items: fhir.QuestionnaireItem[] = []) => items.forEach(item => {
+      const rows = this.rowsInItem(item);
+      issues.push(...[...this.findPairs(item.type, rows), ...this.findNumeric(item.type, rows)].map(issue => ({...issue, item})));
+      visit(item.item);
+    });
+    visit(questionnaire?.item);
+    return issues;
   }
 
   /** Scan every item, including questions that have never been opened in the editor. */
