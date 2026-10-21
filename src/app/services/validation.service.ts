@@ -114,7 +114,7 @@ export class ValidationService {
     return Promise.all(promises);
   }
 
-  /** Share numeric and pair validation between unopened tree nodes and the active editor. */
+  /** Share restriction validation between unopened tree nodes and the active editor. */
   validateRestrictions(item: any, isSchemaFormValidation = true): any[] | null {
     const rows = item.restrictions !== undefined ? item.restrictions : this.restrictionValidationService.rowsInItem(item);
     const fieldErrors = this.restrictionValidationService.fieldErrors(item.type, rows);
@@ -123,7 +123,7 @@ export class ValidationService {
       error.code, '#/__$restrictions', error.message,
       node ? Util.getIndexPath(node).join('.') : '', [{linkId: item.linkId, id: item.id}]
     )) : null;
-    for (const [key, code] of [['restrictionPairs', RestrictionValidationService.ERROR_CODE], ['restrictionNumbers', RestrictionNumericValue.ERROR_CODE]]) {
+    for (const [key, code] of [['restrictionPairs', RestrictionValidationService.ERROR_CODE], ['restrictionNumbers', RestrictionNumericValue.ERROR_CODE], ['restrictionRegex', RestrictionValidationService.REGEX_ERROR_CODE]]) {
       const matching = errors?.filter(error => error.code === code);
       if (isSchemaFormValidation || matching?.length) {
         this.formService.updateValidationStatus(item.id, item.linkId, key, matching?.length ? matching : null);

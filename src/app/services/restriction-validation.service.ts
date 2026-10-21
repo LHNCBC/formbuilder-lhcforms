@@ -1,6 +1,13 @@
 import {Injectable} from '@angular/core';
 import fhir from 'fhir/r4';
 import {NumericRestrictionIssue, RestrictionNumericValue} from '../lib/restriction-numeric-value';
+import {EXTENSION_URL_REGEX} from '../lib/constants/constants';
+
+export interface RestrictionRegexIssue {
+  kind: 'regex';
+  operator: 'regex';
+  message: string;
+}
 
 export interface RestrictionPairConflict {
   kind: 'pair';
@@ -15,12 +22,14 @@ export interface QuestionnaireRestrictionConflict extends RestrictionPairConflic
   item: fhir.QuestionnaireItem;
 }
 
-export type QuestionnaireRestrictionIssue = QuestionnaireRestrictionConflict | (NumericRestrictionIssue & {item: fhir.QuestionnaireItem});
+export type QuestionnaireRestrictionIssue = QuestionnaireRestrictionConflict | ((NumericRestrictionIssue | RestrictionRegexIssue) & {item: fhir.QuestionnaireItem});
 
-/** Validate numeric input and restriction pairs without changing the author's values. */
+/** Validate restriction input without changing the author's values. */
 @Injectable({providedIn: 'root'})
 export class RestrictionValidationService {
   static readonly ERROR_CODE = 'RESTRICTION_PAIR_CONFLICT';
+  static readonly REGEX_ERROR_CODE = 'RESTRICTION_REGEX_INVALID';
+  static readonly ERROR_CODES = [RestrictionValidationService.ERROR_CODE, RestrictionNumericValue.ERROR_CODE, RestrictionValidationService.REGEX_ERROR_CODE];
 
   /** Only complete, finite numeric inputs participate in pair comparisons. */
   private numericValue(value: unknown, integer: boolean, length: boolean): number | null {
@@ -63,12 +72,13 @@ export class RestrictionValidationService {
     return this.findPairs(item.type, this.rowsInItem(item));
   }
 
-  /** Read numeric values without coercion, before an item editor has been opened. */
+  /** Read values without coercion, before an item editor has been opened. */
   rowsInItem(item: fhir.QuestionnaireItem): {operator: string; value: unknown}[] {
     const rows = [{operator: 'maxLength', value: item.maxLength as unknown}];
     const seen = new Set<string>();
     item.extension?.forEach(extension => {
-      const info = RestrictionNumericValue.extensionField(item.type, extension);
+      const info = extension.url === EXTENSION_URL_REGEX && ['string', 'text'].includes(item.type)
+        ? {operator: 'regex', field: 'valueString'} : RestrictionNumericValue.extensionField(item.type, extension);
       if (info && !seen.has(info.operator)) {
         rows.push({operator: info.operator, value: extension[info.field]});
         seen.add(info.operator);
@@ -81,9 +91,28 @@ export class RestrictionValidationService {
     return (rows || []).map(row => RestrictionNumericValue.issue(type, row.operator, row.value)).filter(issue => !!issue);
   }
 
+  /** Match LHC-Forms' JavaScript pattern and optional /pattern/flags syntax; compile only. */
+  findRegex(type: string, rows: {operator: string; value: unknown}[] = []): RestrictionRegexIssue[] {
+    if (!['string', 'text'].includes(type)) return [];
+    const value = rows?.find(row => row.operator === 'regex')?.value;
+    if (value === null || value === undefined || value === '') return [];
+    if (typeof value === 'string') {
+      const lastSlash = value.lastIndexOf('/');
+      const delimited = value.startsWith('/') && lastSlash > 0;
+      try {
+        new RegExp(delimited ? value.slice(1, lastSlash) : value, delimited ? value.slice(lastSlash + 1) : undefined);
+        return [];
+      } catch {
+        // Retain the original pattern for correction or an acknowledged export.
+      }
+    }
+    return [{kind: 'regex', operator: 'regex', message: 'Regex pattern is invalid.'}];
+  }
+
   /** Use the same field messages for row tooltips and the item's error summary. */
   fieldErrors(type: string, rows: {operator: string; value: unknown}[] = []): {operator: string; code: string; message: string}[] {
     const errors = this.findNumeric(type, rows).map(issue => ({operator: issue.operator, code: RestrictionNumericValue.ERROR_CODE, message: issue.message}));
+    errors.push(...this.findRegex(type, rows).map(issue => ({operator: issue.operator, code: RestrictionValidationService.REGEX_ERROR_CODE, message: issue.message})));
     this.findPairs(type, rows).forEach(conflict => {
       [conflict.minimumOperator, conflict.maximumOperator].forEach(operator => errors.push({
         operator, code: RestrictionValidationService.ERROR_CODE, message: this.messageForOperator(conflict, operator)
@@ -96,7 +125,7 @@ export class RestrictionValidationService {
     const issues: QuestionnaireRestrictionIssue[] = [];
     const visit = (items: fhir.QuestionnaireItem[] = []) => items.forEach(item => {
       const rows = this.rowsInItem(item);
-      issues.push(...[...this.findPairs(item.type, rows), ...this.findNumeric(item.type, rows)].map(issue => ({...issue, item})));
+      issues.push(...[...this.findPairs(item.type, rows), ...this.findNumeric(item.type, rows), ...this.findRegex(item.type, rows)].map(issue => ({...issue, item})));
       visit(item.item);
     });
     visit(questionnaire?.item);

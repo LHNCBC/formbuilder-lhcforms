@@ -160,7 +160,7 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
   mimeTypeInvalid = false;
 
   get restrictionError(): string | null {
-    return this.errors?.find(error => [RestrictionValidationService.ERROR_CODE, RestrictionNumericValue.ERROR_CODE].includes(error.code))?.originalMessage || null;
+    return this.errors?.find(error => RestrictionValidationService.ERROR_CODES.includes(error.code))?.originalMessage || null;
   }
 
   // Guard to avoid re-syncing the UI from value changes that this widget itself made.

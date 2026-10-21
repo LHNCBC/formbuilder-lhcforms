@@ -1,5 +1,5 @@
 import {RestrictionValidationService} from './restriction-validation.service';
-import {EXTENSION_URL_MAX_VALUE, EXTENSION_URL_MIN_VALUE, EXTENSION_URL_MIN_LENGTH} from '../lib/constants/constants';
+import {EXTENSION_URL_MAX_VALUE, EXTENSION_URL_MIN_VALUE, EXTENSION_URL_MIN_LENGTH, EXTENSION_URL_REGEX} from '../lib/constants/constants';
 
 describe('RestrictionValidationService', () => {
   const service = new RestrictionValidationService();
@@ -7,6 +7,40 @@ describe('RestrictionValidationService', () => {
     {operator: length ? 'minLength' : 'minValue', value: minimum},
     {operator: length ? 'maxLength' : 'maxValue', value: maximum}
   ];
+
+  for (const pattern of ['[abc', '(test', 'a{2,1}', '*abc', '\\', '/[abc/i', '/test/zz', '/test/ii']) {
+    it(`should flag malformed regex ${JSON.stringify(pattern)} without changing it`, () => {
+      const row = {operator: 'regex', value: pattern};
+      expect(service.findRegex('string', [row])).toEqual([{kind: 'regex', operator: 'regex', message: 'Regex pattern is invalid.'}]);
+      expect(service.findRegex('text', [row]).length).toBe(1);
+      expect(service.fieldErrors('string', [row])[0].code).toBe(RestrictionValidationService.REGEX_ERROR_CODE);
+      expect(row.value).toBe(pattern);
+    });
+  }
+
+  for (const pattern of ['[a-z]+', '^(test|exam)$', '^\\d{2}\\.\\d{2}$', '\\[abc\\]', '/^[a-z]+$/i', '/a\\/b/i', 'a/b', ' [a-z]+ ', '', null, undefined]) {
+    it(`should accept regex ${JSON.stringify(pattern)} or an empty field`, () => {
+      expect(service.findRegex('string', [{operator: 'regex', value: pattern}])).toEqual([]);
+    });
+  }
+
+  it('should scan nested unvisited regex restrictions and report numeric and pair errors independently', () => {
+    const item: any = {linkId: 'name', type: 'string', maxLength: 2, extension: [
+      {url: EXTENSION_URL_MIN_LENGTH, valueInteger: 5},
+      {url: EXTENSION_URL_REGEX, valueString: '[abc', id: 'preserve-id'},
+      {url: EXTENSION_URL_REGEX, valueString: 'valid'}
+    ]};
+    const questionnaire: any = {item: [{type: 'group', linkId: 'group', item: [item]}]};
+    const before = JSON.stringify(questionnaire);
+    expect(service.findAllInQuestionnaire(questionnaire).map(issue => issue.kind)).toEqual(['pair', 'regex']);
+    const editable = service.rowsInItem(item);
+    editable[0].value = '10abc';
+    expect(service.fieldErrors('string', editable).map(error => error.code)).toEqual(['RESTRICTION_NUMBER_INVALID', RestrictionValidationService.REGEX_ERROR_CODE]);
+    expect(JSON.stringify(questionnaire)).toBe(before);
+    for (const type of ['integer', 'decimal', 'url', 'attachment']) {
+      expect(service.findRegex(type, [{operator: 'regex', value: '[abc'}])).toEqual([]);
+    }
+  });
 
   it('should report numeric and pair errors together without comparing malformed values', () => {
     const errors = service.fieldErrors('integer', [

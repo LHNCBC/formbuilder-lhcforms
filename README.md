@@ -10,6 +10,19 @@ Institutes of Health (NIH)](https://www.nih.gov). It includes a preview of the
 generated form using [LHC-Forms](https://lhncbc.github.io/lforms/)
 widget.
 
+## Regex pattern restrictions
+
+For string and text questions, Form Builder checks regex syntax using the browser's
+[JavaScript `RegExp` constructor](https://tc39.es/ecma262/multipage/text-processing.html#sec-regexp-pattern-flags).
+It accepts plain patterns (for example, `^[A-Z]+$`) and `/pattern/flags` (for example,
+`/^[a-z]+$/i`), following the parsing used by
+[LHC-Forms](https://github.com/LHNCBC/lforms/blob/master/src/lib/lforms/lhc-form-validation.js).
+Patterns are compiled to check syntax; this check does not run them against answers.
+
+Invalid patterns show errors in the question editor and warnings during import,
+Preview, and export. Continuing preserves the original pattern. Clearing the field
+removes the restriction. Patterns are not trimmed or rewritten by validation.
+
 ## Licensing and Copyright Notice
 See [LICENSE.md](LICENSE.md).
 

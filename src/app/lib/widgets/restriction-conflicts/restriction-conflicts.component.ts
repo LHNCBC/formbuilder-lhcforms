@@ -17,7 +17,7 @@ import {QuestionnaireRestrictionIssue} from '../../../services/restriction-valid
                 {{conflict.item.text || 'Untitled question'}}
                 <div class="small">linkId: {{conflict.item.linkId || '(missing)'}}</div>
               </th>
-              @if (conflict.kind === 'numeric') {
+              @if (conflict.kind !== 'pair') {
                 <td>{{conflict.message}}</td>
               } @else {
               <td>Minimum {{conflict.minimumOperator === 'minLength' ? 'length' : 'value'}}
@@ -41,12 +41,13 @@ export class RestrictionConflictsComponent {
   imports: [RestrictionConflictsComponent],
   template: `
     <div class="modal-header bg-primary">
-      <h4 id="restrictionConflictTitle" class="modal-title text-white">{{hasNumericErrors ? 'Invalid restrictions' : 'Conflicting restrictions'}}</h4>
+      <h4 id="restrictionConflictTitle" class="modal-title text-white">{{hasInputErrors ? 'Invalid restrictions' : 'Conflicting restrictions'}}</h4>
     </div>
     <div class="modal-body">
-      @if (hasNumericErrors) {
+      @if (hasInputErrors) {
         <p>These questions have restriction errors.
-          The original values will be retained if you continue. Some values are not valid FHIR.</p>
+          The original values will be retained if you continue.
+          @if (hasNumericErrors) { Some values are not valid FHIR. }</p>
       } @else {
         <p>These questions have minimum restrictions greater than their maximum restrictions.
           Both values will be retained if you continue.</p>
@@ -74,4 +75,5 @@ export class RestrictionConflictDlgComponent {
   @Input() action: 'import' | 'preview' | 'export' = 'import';
 
   get hasNumericErrors(): boolean { return this.conflicts.some(issue => issue.kind === 'numeric'); }
+  get hasInputErrors(): boolean { return this.conflicts.some(issue => issue.kind !== 'pair'); }
 }

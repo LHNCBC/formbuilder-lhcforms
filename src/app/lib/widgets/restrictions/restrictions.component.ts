@@ -72,7 +72,7 @@ import {
 })
 export class RestrictionsComponent extends TableComponent implements OnInit {
   includeErrorColumn = true;
-  showErrorObject = {properties: ['value'], codes: [RestrictionValidationService.ERROR_CODE, RestrictionNumericValue.ERROR_CODE]};
+  showErrorObject = {properties: ['value'], codes: RestrictionValidationService.ERROR_CODES};
   private restrictionOperatorService = inject(RestrictionOperatorService);
   private extensionsService = inject(ExtensionsService);
   private formService = inject(FormService);

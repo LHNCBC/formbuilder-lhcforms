@@ -23,7 +23,6 @@ import { TableService } from '../services/table.service';
 import {Subscription} from "rxjs";
 import {NgClass} from "@angular/common";
 import {RestrictionValidationService} from '../services/restriction-validation.service';
-import {RestrictionNumericValue} from '../lib/restriction-numeric-value';
 
 /**
  * This class is intended to isolate customization of sf-form instance.
@@ -104,7 +103,7 @@ export class SfFormWrapperComponent implements OnInit, OnChanges, AfterViewInit,
       if (!property) return;
       const operator = row.getProperty('operator')?.value;
       const otherErrors = (property._errors || []).filter(error =>
-        ![RestrictionValidationService.ERROR_CODE, RestrictionNumericValue.ERROR_CODE].includes(error.code));
+        !RestrictionValidationService.ERROR_CODES.includes(error.code));
       const restrictionErrors = fieldErrors.filter(error => error.operator === operator)
         .map(error => ({code: error.code, path: `#${property.path}`, message: error.message}));
       property.setErrors(otherErrors.length || restrictionErrors.length ? [...otherErrors, ...restrictionErrors] : null);

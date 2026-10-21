@@ -1221,7 +1221,7 @@ export class ItemComponent implements AfterViewInit, OnChanges, OnDestroy {
       const errorKeys = Object.keys(nodeStatus.errors);
       for (const key of errorKeys) {
         const errors = nodeStatus.errors[key] || [];
-        const displayedErrors = ['restrictionPairs', 'restrictionNumbers'].includes(key) ? errors : errors.slice(0, 1);
+        const displayedErrors = ['restrictionPairs', 'restrictionNumbers', 'restrictionRegex'].includes(key) ? errors : errors.slice(0, 1);
         for (const error of displayedErrors) {
           if (error?.message) {
             errorMessages.push(`${error.message}`);
