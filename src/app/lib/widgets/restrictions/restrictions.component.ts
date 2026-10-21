@@ -170,7 +170,11 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
 
     // Watch changes in operator to reject unwanted selections.
     sub = this.restrictionOperatorService.subscribe((change: AcceptChange) => {
-      if(this.selectedOptions.has(change.newValue) && !this.isRepeatableOption(change.newValue)) {
+      const selectedElsewhere = (this.formProperty.properties as PropertyGroup[]).some((row) => {
+        const operator = row.getProperty('operator');
+        return operator !== change.source && operator.value === change.newValue;
+      });
+      if(selectedElsewhere && !this.isRepeatableOption(change.newValue)) {
         change.reject = true;
       }
     });
@@ -188,6 +192,15 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     const root = this.formProperty.root;
     return option === 'mimeType' &&
       root.getProperty('type').value === 'attachment';
+  }
+
+  /** Avoid creating an empty dropdown after all singular restriction choices have been used. */
+  isAddButtonDisabled(): boolean {
+    const selected = new Set((this.formProperty.value || []).map((restriction) => restriction.operator));
+    return super.isAddButtonDisabled() || !(this.appliedOptions || []).some((option) => {
+      const operator = RestrictionsComponent.extUrlToOptionsMap[option.extUrl];
+      return this.isRepeatableOption(operator) || !selected.has(operator);
+    });
   }
 
   /**

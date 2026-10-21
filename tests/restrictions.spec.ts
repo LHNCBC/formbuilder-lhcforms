@@ -66,6 +66,42 @@ test.describe('restriction availability', () => {
     await expectDecimalExport(page);
   });
 
+  test('should hide used restrictions and restore them when rows are removed', async ({page}) => {
+    const restrictions = page.locator('lfb-restrictions');
+    const rows = restrictions.locator('tbody tr');
+    const add = restrictions.getByRole('button', {name: 'Add new restriction'});
+    await restrictions.locator('[for^="booleanControlled_Yes"]').click();
+    await addRestriction(page, 0, 'Maximum length', '40');
+    await addRestriction(page, 1, 'Minimum length', '2');
+    await add.click();
+    await expect(rows.nth(2).getByRole('combobox').locator('option')).toHaveText(['Regex pattern']);
+    await rows.nth(2).getByRole('combobox').selectOption({label: 'Regex pattern'});
+    await rows.nth(2).getByRole('textbox').fill('[a-z]+');
+    await expect(add).toBeDisabled();
+    for (const [index, label] of stringOptions.entries()) {
+      await expect(rows.nth(index).getByRole('combobox').locator('option')).toHaveText([label]);
+      await expect(rows.nth(index).getByRole('combobox').locator('option:checked')).toHaveText(label);
+    }
+
+    await rows.nth(1).getByRole('button', {name: 'Remove this row', exact: true}).click();
+    await page.getByRole('dialog', {name: 'Confirm deletion'}).getByRole('button', {name: 'Delete', exact: true}).click();
+    await expect(rows).toHaveCount(2);
+    await expect(add).toBeEnabled();
+    await expect(rows.nth(0).getByRole('combobox').locator('option')).toHaveText(['Maximum length', 'Minimum length']);
+    await expect(rows.nth(1).getByRole('combobox').locator('option')).toHaveText(['Minimum length', 'Regex pattern']);
+    await add.click();
+    await expect(rows.nth(2).getByRole('combobox').locator('option')).toHaveText(['Minimum length']);
+    await rows.nth(2).getByRole('combobox').selectOption({label: 'Minimum length'});
+    await rows.nth(2).getByRole('textbox').fill('3');
+    await expect(add).toBeDisabled();
+    const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R4');
+    expect(questionnaire.item[0].maxLength).toBe(40);
+    expect(questionnaire.item[0].extension).toEqual(expect.arrayContaining([
+      {url: 'http://hl7.org/fhir/StructureDefinition/minLength', valueInteger: 3},
+      {url: 'http://hl7.org/fhir/StructureDefinition/regex', valueString: '[a-z]+'}
+    ]));
+  });
+
   test('should keep restrictions available when switching an integer item to decimal', async ({page}) => {
     await PWUtils.selectDataType(page, 'integer');
     const restrictions = page.locator('lfb-restrictions');

@@ -1,4 +1,6 @@
-import { Component, ElementRef, EventEmitter, OnInit, Output, ViewChild, inject } from '@angular/core';
+import { Component, EventEmitter, OnInit, Output, ViewChild, inject } from '@angular/core';
+import {NgModel} from '@angular/forms';
+import {FormProperty, PropertyGroup} from '@lhncbc/ngx-schema-form';
 import {SelectComponent} from '../select/select.component';
 import {RestrictionsComponent} from '../restrictions/restrictions.component';
 import {RestrictionOperatorService} from '../../../services/restriction-operator.service';
@@ -11,6 +13,7 @@ import {fhirPrimitives} from '../../../fhir';
 export interface AcceptChange {
   newValue: string,
   oldValue: string,
+  source: FormProperty,
   reject: boolean
 }
 
@@ -27,12 +30,12 @@ export interface AcceptChange {
 export class RestrictionsOperatorComponent extends SelectComponent implements OnInit {
   private operatorService = inject(RestrictionOperatorService);
 
-  options: [{extUrl: string, display: string}];
+  options: {extUrl: string, display: string}[];
   model: string;
   disable = false;
   @Output()
   rejectChange = new EventEmitter<{reject: boolean}>();
-  @ViewChild('mySelect', {static: true}) mySelect: ElementRef;
+  @ViewChild('mySelect', {static: true, read: NgModel}) mySelect: NgModel;
 
   ngOnInit() {
     super.ngOnInit();
@@ -46,6 +49,20 @@ export class RestrictionsOperatorComponent extends SelectComponent implements On
     this.formProperty.root.getProperty('type').valueChanges.subscribe((type) => {
       this.options = RestrictionsComponent.typeToOptions[type];
       this.clearUnavailableModel();
+    });
+  }
+
+  /** Offer this row's selection and operators that are not already used by another row. */
+  get availableOptions(): {extUrl: string, display: string}[] {
+    const otherOperators = new Set(
+      (this.formProperty.parent.parent.properties as PropertyGroup[])
+        .filter((row) => row !== this.formProperty.parent)
+        .map((row) => row.getProperty('operator').value)
+    );
+    const attachment = this.formProperty.root.getProperty('type').value === 'attachment';
+    return (this.options || []).filter((option) => {
+      const operator = this.getOption(option.extUrl);
+      return (attachment && operator === 'mimeType') || !otherOperators.has(operator);
     });
   }
 
@@ -71,14 +88,16 @@ export class RestrictionsOperatorComponent extends SelectComponent implements On
    */
   modelChanged(event, alertSelected) {
     // Setup acceptance info for any controlling component.
-    const rejectChange: AcceptChange = {newValue: event, oldValue: this.model, reject: false};
+    const rejectChange: AcceptChange = {newValue: event, oldValue: this.model, source: this.formProperty, reject: false};
     this.operatorService.next(rejectChange); // Listener will change reject flag to reject.
     if(rejectChange.reject) {
       // Restore previous value and display alert.
-      this.mySelect.nativeElement.value = this.model;
+      // Angular encodes [ngValue] options; restore through the control rather than a raw DOM value.
+      this.mySelect.control.setValue(this.model, {emitEvent: false, emitViewToModelChange: false});
       alertSelected.open();
     }
     else {
+      alertSelected.close();
       this.model = event;
       this.formProperty.setValue(this.model, false);
     }

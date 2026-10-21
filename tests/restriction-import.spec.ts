@@ -72,6 +72,39 @@ test.describe('imported restriction duplicates', () => {
     await expect(mimeTypes.nth(2)).toHaveValue('image/png');
   });
 
+  test('should add minimum length directly to an imported item that already has maximum length', async ({page}) => {
+    await PWUtils.uploadFile(page, 'restriction-import-conflicts.json');
+    await page.getByRole('dialog', {name: 'Review imported restrictions'})
+      .getByRole('button', {name: 'Continue import', exact: true}).click();
+    await PWUtils.clickButton(page, 'Toolbar with button groups', 'Edit questions');
+    await PWUtils.clickTreeNode(page, 'Patient name');
+
+    const restrictions = page.locator('lfb-restrictions');
+    const rows = restrictions.locator('tbody tr');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.nth(0).getByRole('combobox').locator('option:checked')).toHaveText('Maximum length');
+    await expect(rows.nth(0).getByRole('textbox')).toHaveValue('40');
+    await restrictions.getByRole('button', {name: 'Add new restriction'}).click();
+    await expect(rows.nth(1).getByRole('combobox').locator('option')).toHaveText(['Minimum length', 'Regex pattern']);
+    await rows.nth(1).getByRole('combobox').selectOption({label: 'Minimum length'});
+    await expect(rows.nth(1).getByRole('combobox').locator('option:checked')).toHaveText('Minimum length');
+    await rows.nth(1).getByRole('combobox').selectOption({label: 'Minimum length'});
+    await expect(rows.nth(1).getByRole('combobox').locator('option:checked')).toHaveText('Minimum length');
+    await expect(page.getByText('That restriction is already selected.', {exact: true})).not.toBeVisible();
+    await rows.nth(1).getByRole('textbox').fill('2');
+
+    await expect(rows.nth(0).getByRole('combobox').locator('option')).toHaveText(['Maximum length', 'Regex pattern']);
+    await expect(rows.nth(1).getByRole('combobox').locator('option')).toHaveText(['Minimum length', 'Regex pattern']);
+    await expect(rows.nth(1).getByRole('textbox')).toHaveValue('2');
+    for (const version of ['R4', 'R5']) {
+      const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, version);
+      expect(questionnaire.item[0].maxLength).toBe(40);
+      expect(questionnaire.item[0].extension).toEqual([
+        {url: 'http://hl7.org/fhir/StructureDefinition/minLength', valueInteger: 2}
+      ]);
+    }
+  });
+
   for (const action of ['Cancel import', 'Escape']) {
     test(`should preserve the existing questionnaire after ${action}`, async ({page}) => {
       await page.locator('lfb-form-fields').getByLabel('Title', {exact: true}).fill('Keep my current form');

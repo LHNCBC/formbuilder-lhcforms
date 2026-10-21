@@ -1048,12 +1048,13 @@ test.describe('attachment data type', () => {
         { url: MIME_TYPE_URL, valueCode: 'image/png' }
       ], 'R4');
 
-    // Even though MIME type is repeatable, selecting a second maxSize is rejected.
+    // MIME type remains available while the singular Maximum size is hidden in other rows.
     await page.getByRole('button', { name: 'Add new restriction' }).click();
     const fourthOperator = page.locator('[id^="__\$restrictions.3.operator"]');
     await fourthOperator.selectOption({ label: 'Mime type' });
-    await fourthOperator.selectOption({ label: 'Maximum size' });
-    await expect(page.getByText('That restriction is already selected.')).toBeVisible();
+    await expect(fourthOperator.locator('option')).toHaveText(['Mime type']);
+    await expect(page.locator('lfb-restrictions-operator').first().getByRole('combobox').locator('option'))
+      .toHaveText(['Maximum size', 'Mime type']);
     await PWUtils.assertExtensionsInQuestionnaire(
       page, '/item/0/extension', MAX_SIZE_URL,
       [{ url: MAX_SIZE_URL, valueDecimal: 5 * 1024 }], 'R4');
