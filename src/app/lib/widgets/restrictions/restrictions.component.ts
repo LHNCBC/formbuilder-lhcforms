@@ -11,6 +11,7 @@ import {RestrictionOperatorService} from '../../../services/restriction-operator
 import {AcceptChange} from '../restrictions-operator/restrictions-operator.component';
 import {ExtensionsService} from '../../../services/extensions.service';
 import {FormService} from '../../../services/form.service';
+import {RestrictionValidationService} from '../../../services/restriction-validation.service';
 import {IsDisabledPipe} from '../../pipes/is-disabled.pipe';
 import {BooleanControlledComponent} from '../boolean-controlled/boolean-controlled.component';
 import {AppFormElementComponent} from '../form-element/form-element.component';
@@ -49,6 +50,8 @@ import {
   providers: [RestrictionOperatorService] // A service for this instance of component.
 })
 export class RestrictionsComponent extends TableComponent implements OnInit {
+  includeErrorColumn = true;
+  showErrorObject = {properties: ['value'], codes: [RestrictionValidationService.ERROR_CODE]};
   private restrictionOperatorService = inject(RestrictionOperatorService);
   private extensionsService = inject(ExtensionsService);
   private formService = inject(FormService);
@@ -254,7 +257,7 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     const ret = [];
     this.selectedOptions.clear();
     const maxLength = rootProperty.getProperty('maxLength').value;
-    if(maxLength) {
+    if(maxLength !== null && maxLength !== undefined && maxLength !== '') {
       ret.push({operator: 'maxLength', value: `${maxLength}`});
       this.selectedOptions.add('maxLength');
     }

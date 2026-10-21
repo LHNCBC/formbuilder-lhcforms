@@ -2,6 +2,7 @@ import {Component, OnInit, inject} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {FhirService} from '../../../services/fhir.service';
 import {LfbControlWidgetComponent} from '../lfb-control-widget/lfb-control-widget.component';
+import {RestrictionValidationService} from '../../../services/restriction-validation.service';
 
 /**
  * A size unit option used by the "Maximum size" restriction helper.
@@ -69,10 +70,11 @@ interface SizeUnit {
              [attr.id]="id"
              class="form-control form-control-sm"
              [class.is-invalid]="isMimeType && mimeTypeInvalid"
+             [class.invalid]="!!pairError"
              [attr.placeholder]="schema.placeholder || null"
              [attr.list]="isMimeType ? id + '_mime' : null"
-             [attr.aria-invalid]="isMimeType && mimeTypeInvalid ? 'true' : null"
-             [attr.aria-describedby]="isMimeType && mimeTypeInvalid ? id + '_mime_error' : null"
+             [attr.aria-invalid]="(isMimeType && mimeTypeInvalid) || pairError ? 'true' : null"
+             [attr.aria-describedby]="pairError ? formProperty.parent.canonicalPathNotation + '.err' : isMimeType && mimeTypeInvalid ? id + '_mime_error' : null"
              [disabled]="isValueDisabled"
              [ngModel]="textValue"
              [ngModelOptions]="{standalone: true}"
@@ -158,6 +160,10 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
   maxSizeInvalid = false;
   mimeTypeInvalid = false;
 
+  get pairError(): string | null {
+    return this.errors?.find(error => error.code === RestrictionValidationService.ERROR_CODE)?.originalMessage || null;
+  }
+
   // Guard to avoid re-syncing the UI from value changes that this widget itself made.
   private selfUpdating = false;
 
@@ -181,6 +187,7 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
   /** Initialize the operator-specific editor and keep it synchronized with the form model. */
   ngOnInit(): void {
     super.ngOnInit();
+    this.subscribeToErrors();
 
     const operatorProperty = this.formProperty.parent?.getProperty('operator');
     this.currentOperator = operatorProperty?.value;

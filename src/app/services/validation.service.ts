@@ -8,6 +8,7 @@ import {
 } from '../lib/constants/constants';
 import { AnswerOptionService } from './answer-option.service';
 import { FormProperty } from '@lhncbc/ngx-schema-form';
+import {RestrictionValidationService} from './restriction-validation.service';
 
 interface EnableWhenFieldValidationObject {
   canonicalPath: string;
@@ -43,6 +44,7 @@ export interface EnableWhenValidationObject {
 export class ValidationService {
   private formService = inject(FormService);
   answerOptionService = inject(AnswerOptionService);
+  private restrictionValidationService = inject(RestrictionValidationService);
 
   static readonly LINKID_PATTERN = /^[^\s]+(\s[^\s]+)*$/;
   static readonly INITIAL_DECIMAL = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/;
@@ -51,7 +53,8 @@ export class ValidationService {
   validators = {
     '/type': this.validateType.bind(this),
     '/enableWhen': this.validateEnableWhenAll.bind(this),
-    '/linkId': this.validateLinkId.bind(this)
+    '/linkId': this.validateLinkId.bind(this),
+    '/__$restrictions': this.validateRestrictions.bind(this)
   };
 
   /**
@@ -108,6 +111,25 @@ export class ValidationService {
       }));
     }
     return Promise.all(promises);
+  }
+
+  /** Share pair validation between unopened tree nodes and the active restrictions editor. */
+  validateRestrictions(item: any, isSchemaFormValidation = true): any[] | null {
+    const conflicts = item.restrictions !== undefined
+      ? this.restrictionValidationService.findPairs(item.type, item.restrictions)
+      : this.restrictionValidationService.findInItem(item);
+    const node = item.id && this.formService.getTreeNodeById(item.id);
+    const errors = conflicts.length ? conflicts.flatMap(conflict =>
+      [conflict.minimumOperator, conflict.maximumOperator].map(operator => this.createErrorObject(
+        RestrictionValidationService.ERROR_CODE, '#/__$restrictions',
+        this.restrictionValidationService.messageForOperator(conflict, operator),
+        node ? Util.getIndexPath(node).join('.') : '', [{linkId: item.linkId, id: item.id}]
+      ))
+    ) : null;
+    if (isSchemaFormValidation || errors) {
+      this.formService.updateValidationStatus(item.id, item.linkId, 'restrictionPairs', errors);
+    }
+    return errors;
   }
 
   /**

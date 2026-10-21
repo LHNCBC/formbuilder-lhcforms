@@ -12,7 +12,7 @@ import {
 } from '@angular/core';
 import {FormService} from '../services/form.service';
 import fhir from 'fhir/r4';
-import {from, Observable, of, Subject} from 'rxjs';
+import {firstValueFrom, from, Observable, of, Subject} from 'rxjs';
 import {catchError, debounceTime, distinctUntilChanged, finalize, switchMap, takeUntil} from 'rxjs/operators';
 import {MessageDlgComponent, MessageType} from '../lib/widgets/message-dlg/message-dlg.component';
 import {NgbActiveModal, NgbModal} from '@ng-bootstrap/ng-bootstrap';
@@ -31,6 +31,8 @@ import {SharedObjectService} from '../services/shared-object.service';
 import {SUBJECT_TYPE_COMPATIBILITY_DIALOG, SubjectTypeService} from '../services/subject-type.service';
 import {ExtensionCardinalityService} from '../services/extension-cardinality.service';
 import {RestrictionImportService} from '../services/restriction-import.service';
+import {RestrictionValidationService} from '../services/restriction-validation.service';
+import {RestrictionConflictDlgComponent} from '../lib/widgets/restriction-conflicts/restriction-conflicts.component';
 
 type ExportType = 'CREATE' | 'UPDATE';
 type SubjectTypeExportChoice = 'cancel' | 'export' | 'drop';
@@ -83,6 +85,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
   private subjectTypeService = inject(SubjectTypeService);
   private extensionCardinalityService = inject(ExtensionCardinalityService);
   private restrictionImportService = inject(RestrictionImportService);
+  private restrictionValidationService = inject(RestrictionValidationService);
 
   constructor() {
     this.acResult = null;
@@ -403,6 +406,9 @@ export class BasePageComponent implements OnInit, OnDestroy {
       if(!q) {
         return false;
       }
+      if (!await this.confirmRestrictionConflicts(q, 'import')) {
+        return false;
+      }
       this.extensionCardinalityService.clearSelections();
     }
     this.questionnaire = this.formService.updateFhirQuestionnaire(q);
@@ -572,7 +578,9 @@ export class BasePageComponent implements OnInit, OnDestroy {
   /**
    * View preview of lforms widget and questionnaire json
    */
-  showPreviewDlg() {
+  async showPreviewDlg() {
+    const questionnaire = Util.convertToQuestionnaireJSON(this.formValue);
+    if (!await this.confirmRestrictionConflicts(questionnaire, 'preview')) return;
     // configure lforms template options
     const lformsTemplateOptions = {
       options: {
@@ -582,7 +590,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
     };
 
     this.matDlg.open(PreviewDlgComponent,
-      {data: {questionnaire: Util.convertToQuestionnaireJSON(this.formValue), lfData: lformsTemplateOptions},
+      {data: {questionnaire, lfData: lformsTemplateOptions},
         width: '80vw', height: '80vh'
       }
     );
@@ -603,6 +611,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
    */
   async saveToFile(exportVersion = 'R5') {
     const currentQuestionnaire = Util.convertToQuestionnaireJSON(this.formValue);
+    if (!await this.confirmRestrictionConflicts(currentQuestionnaire, 'export')) return;
     const exportQuestionnaire = await this.resolveSubjectTypeExportQuestionnaire(currentQuestionnaire, exportVersion);
     if(!exportQuestionnaire) {
       return;
@@ -775,7 +784,8 @@ export class BasePageComponent implements OnInit, OnDestroy {
    * Create or update a Questionnaire on the selected FHIR server after resolving subjectType compatibility.
    * @param type - Export operation type ('CREATE' | 'UPDATE')
    */
-  exportToServer(type: ExportType) {
+  async exportToServer(type: ExportType) {
+    if (!await this.confirmRestrictionConflicts(Util.convertToQuestionnaireJSON(this.formValue), 'export')) return;
     let observer: Observable<any>;
     if(type === 'CREATE') {
       this.modalService.open(FhirServersDlgComponent, {size: 'lg'}).result.then(async (result) => {
@@ -806,6 +816,23 @@ export class BasePageComponent implements OnInit, OnDestroy {
         this.handleServerResponse(observer);
       });
     }
+  }
+
+  /** Warn on every import/output attempt, including when no question editor has been opened. */
+  async confirmRestrictionConflicts(questionnaire: fhir.Questionnaire, action: 'import' | 'preview' | 'export'): Promise<boolean> {
+    const conflicts = this.restrictionValidationService.findInQuestionnaire(questionnaire);
+    if (!conflicts.length) return true;
+    const modal = this.modalService.open(RestrictionConflictDlgComponent, {
+      size: 'lg', scrollable: true, backdrop: 'static', ariaLabelledBy: 'restrictionConflictTitle'
+    });
+    modal.componentInstance.conflicts = conflicts;
+    modal.componentInstance.action = action;
+    // Finish removing the Bootstrap modal before opening a Material Preview dialog.
+    // Otherwise their aria-hidden handling can leave the main page inaccessible.
+    const hidden = firstValueFrom(modal.hidden);
+    const proceed = await modal.result.catch(() => false);
+    await hidden;
+    return proceed === true;
   }
 
   /**

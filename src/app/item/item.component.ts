@@ -1210,7 +1210,7 @@ export class ItemComponent implements AfterViewInit, OnChanges, OnDestroy {
 
   /**
    * Retrieves all error messages for the currently focused node.
-   * Iterates through the node's error object and collects the first message from each error key.
+   * Collects both field messages for restriction conflicts and the first message for other error keys.
    * @returns An array of error message strings for display in the UI.
    */
   getNodeErrors(): string[] {
@@ -1220,8 +1220,12 @@ export class ItemComponent implements AfterViewInit, OnChanges, OnDestroy {
     if (nodeStatus && nodeStatus.errors) {
       const errorKeys = Object.keys(nodeStatus.errors);
       for (const key of errorKeys) {
-        if (nodeStatus.errors[key] && nodeStatus.errors[key][0] && nodeStatus.errors[key][0].message) {
-          errorMessages.push(`${nodeStatus.errors[key][0].message}`);
+        const errors = nodeStatus.errors[key] || [];
+        const displayedErrors = key === 'restrictionPairs' ? errors : errors.slice(0, 1);
+        for (const error of displayedErrors) {
+          if (error?.message) {
+            errorMessages.push(`${error.message}`);
+          }
         }
       }
     }
