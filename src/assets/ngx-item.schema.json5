@@ -174,7 +174,7 @@
           {
             "allOf": [
               {
-                "type": ["$EXP$ target.value == 'decimal' || target.value == 'integer' || target.value == 'string' || target.value == 'text' || target.value == 'url'"]
+                "type": ["$EXP$ target.value == 'integer' || target.value == 'string' || target.value == 'text' || target.value == 'url'"]
               },
               {
                 "__$isAnswerList": ["$EXP$ target.value == false || target.value == undefined"]
@@ -195,11 +195,11 @@
               }
             ],
           },
-          // Attachment cannot be an answer list; its maxSize/mimeType restrictions always apply.
+          // Decimal and attachment items do not expose the answer-list control.
           // This branch depends only on 'type' (always visible), because '__$isAnswerList' is
-          // hidden for attachment and hidden dependencies evaluate to false in visibleIf.
+          // hidden for these types and hidden dependencies evaluate to false in visibleIf.
           {
-            "type": ["attachment"]
+            "type": ["decimal", "attachment"]
           }
         ]
       },
