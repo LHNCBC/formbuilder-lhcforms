@@ -5,6 +5,7 @@ import {CommonTestingModule} from '../testing/common-testing.module';
 import {FormService} from '../services/form.service';
 import {ExtensionCardinalityService} from '../services/extension-cardinality.service';
 import {NgbModal} from '@ng-bootstrap/ng-bootstrap';
+import {RestrictionImportService} from '../services/restriction-import.service';
 
 describe('BasePageComponent', () => {
   let component: BasePageComponent;
@@ -69,6 +70,25 @@ describe('BasePageComponent', () => {
 
     expect(clearSelectionsSpy).not.toHaveBeenCalled();
     expect(component.questionnaire.id).toBe('server-assigned-id');
+  });
+
+  it('should leave the current form and cardinality choices unchanged when restriction review is canceled', async () => {
+    const current = {resourceType: 'Questionnaire', status: 'draft', title: 'Current form'} as const;
+    component.questionnaire = current;
+    component.formValue = current;
+    const clearSelections = spyOn(TestBed.inject(ExtensionCardinalityService), 'clearSelections');
+    spyOn(TestBed.inject(RestrictionImportService), 'resolve').and.resolveTo(null);
+    const update = spyOn(TestBed.inject(FormService), 'updateFhirQuestionnaire');
+    const notify = spyOn(component, 'notifyChange');
+
+    const loaded = await component.setQuestionnaire({resourceType: 'Questionnaire', status: 'draft', title: 'Incoming'});
+
+    expect(loaded).toBeFalse();
+    expect(component.questionnaire).toBe(current);
+    expect(component.formValue).toBe(current);
+    expect(clearSelections).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
   });
 
   describe('parseOpenerUrl()', () => {

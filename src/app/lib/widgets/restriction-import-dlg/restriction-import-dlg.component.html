@@ -1,0 +1,35 @@
+<div class="modal-header bg-primary">
+  <h4 id="restrictionImportTitle" class="modal-title text-white">Review imported restrictions</h4>
+</div>
+<div class="modal-body">
+  <p>These questions contain duplicate restrictions. Form Builder will keep the first occurrence
+    of each restriction in the imported file and remove the remaining occurrences.</p>
+  <div class="table-responsive">
+    <table class="table table-sm mb-0">
+      <caption class="visually-hidden">Questions containing duplicate restrictions</caption>
+      <thead>
+        <tr>
+          <th scope="col">Question</th>
+          <th scope="col">Restriction</th>
+          <th scope="col">Value to keep</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (duplicate of duplicates; track $index) {
+          <tr>
+            <th scope="row" class="fw-normal">
+              {{duplicate.item.text || 'Untitled question'}}
+              <div class="small text-secondary">linkId: {{duplicate.item.linkId || '(missing)'}}</div>
+            </th>
+            <td>{{duplicate.name}}</td>
+            <td class="text-break">{{valueToKeep(duplicate)}}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</div>
+<div class="modal-footer">
+  <button type="button" class="btn btn-secondary" (click)="activeModal.dismiss('cancel')">Cancel import</button>
+  <button type="button" class="btn btn-primary" (click)="activeModal.close(true)">Continue import</button>
+</div>

@@ -30,6 +30,7 @@ import {LoincNoticeComponent} from '../lib/widgets/loinc-notice/loinc-notice.com
 import {SharedObjectService} from '../services/shared-object.service';
 import {SUBJECT_TYPE_COMPATIBILITY_DIALOG, SubjectTypeService} from '../services/subject-type.service';
 import {ExtensionCardinalityService} from '../services/extension-cardinality.service';
+import {RestrictionImportService} from '../services/restriction-import.service';
 
 type ExportType = 'CREATE' | 'UPDATE';
 type SubjectTypeExportChoice = 'cancel' | 'export' | 'drop';
@@ -81,6 +82,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
   private matDlg = inject(MatDialog);
   private subjectTypeService = inject(SubjectTypeService);
   private extensionCardinalityService = inject(ExtensionCardinalityService);
+  private restrictionImportService = inject(RestrictionImportService);
 
   constructor() {
     this.acResult = null;
@@ -397,6 +399,10 @@ export class BasePageComponent implements OnInit, OnDestroy {
       }
     }
     if(clearCardinalitySelections) {
+      q = await this.restrictionImportService.resolve(q);
+      if(!q) {
+        return false;
+      }
       this.extensionCardinalityService.clearSelections();
     }
     this.questionnaire = this.formService.updateFhirQuestionnaire(q);
