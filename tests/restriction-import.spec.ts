@@ -1,4 +1,4 @@
-import {test, expect} from '@playwright/test';
+import {test, expect, Locator} from '@playwright/test';
 import fs from 'node:fs/promises';
 import {MainPO} from './po/main-po';
 import {PWUtils} from './pw-utils';
@@ -9,16 +9,97 @@ test.describe('imported restriction duplicates', () => {
     await new MainPO(page).loadFLPage();
   });
 
+  test('should review all mixed issues together and retain invalid first values after one confirmation', async ({page}, testInfo) => {
+    const fixture = await PWUtils.uploadFile(page, 'restriction-mixed-issues.json');
+    const review = page.getByRole('dialog', {name: 'Review restriction issues', exact: true});
+    const rows = review.locator('tbody tr');
+    await expect(rows).toHaveCount(7);
+    await expect(review.getByRole('columnheader')).toHaveText(['Question', 'Restriction', 'Issue']);
+    const fileRow = rows.filter({hasText: 'linkId: file'});
+    await expect(fileRow).toContainText('Defined 2 times. Keep first value: -1 MB.');
+    await expect(fileRow).toContainText('Maximum size cannot be negative.');
+    const maximum = rows.filter({hasText: 'linkId: score'}).filter({hasText: 'Defined 2 times'});
+    await expect(maximum).toContainText('Maximum value must be greater than or equal to minimum value.');
+    const pattern = rows.filter({hasText: 'linkId: reference'});
+    await expect(pattern).toContainText('Defined 2 times. Keep first value: [abc.');
+    await expect(pattern).toContainText('Regex pattern is invalid.');
+    await expect(rows.filter({hasText: 'linkId: name'})).toContainText('Maximum length must be numeric.');
+    await expect(rows.filter({hasText: 'linkId: limits'})).toHaveCount(2);
+    await review.screenshot({path: testInfo.outputPath('mixed-restriction-review.png'), animations: 'disabled'});
+    await review.getByRole('button', {name: 'Continue import', exact: true}).click();
+    await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue(fixture.title);
+    await expect(page.locator('lfb-restriction-import-dlg, lfb-restriction-conflict-dlg')).toHaveCount(0);
+
+    const expected = structuredClone(fixture);
+    expected.item[1].item[0].extension.splice(1, 1);
+    expected.item[1].item[1].extension.pop();
+    expected.item[1].item[3].extension.pop();
+    const expectValidationRows = async (host: Locator) => {
+      await expect(host.getByRole('columnheader')).toHaveText(['Question', 'Restriction', 'Issue']);
+      await expect(host.locator('tbody tr')).toHaveCount(7);
+      await expect(host.locator('tbody th .small')).toHaveText([
+        'linkId: file', 'linkId: score', 'linkId: score', 'linkId: name',
+        'linkId: reference', 'linkId: limits', 'linkId: limits'
+      ]);
+      await expect(host.locator('tbody td:first-of-type')).toHaveText([
+        'Maximum size', 'Maximum value', 'Minimum value', 'Maximum length',
+        'Regex pattern', 'Maximum length', 'Minimum length'
+      ]);
+      await expect(host.locator('tbody td:last-child')).toHaveText([
+        'Maximum size cannot be negative.',
+        'Maximum value must be greater than or equal to minimum value.',
+        'Minimum value must be less than or equal to maximum value.',
+        'Maximum length must be numeric.',
+        'Regex pattern is invalid.',
+        'Maximum length must be greater than or equal to minimum length.',
+        'Minimum length must be less than or equal to maximum length.'
+      ]);
+      await expect(host).not.toContainText('Defined 2 times');
+    };
+    await PWUtils.clickMenuBarButton(page, 'Preview');
+    const preview = page.locator('lfb-preview-dlg');
+    const warning = preview.locator('.preview-restriction-warning');
+    await expect(warning).toContainText('7 restriction issues.');
+    await warning.getByRole('button', {name: 'Show issues', exact: true}).click();
+    await expectValidationRows(warning);
+    await page.screenshot({path: testInfo.outputPath('mixed-restriction-preview.png')});
+    await preview.getByRole('button', {name: 'Close', exact: true}).click();
+    for (const version of ['R4', 'R5']) {
+      expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, version)).item).toEqual(expected.item);
+      await PWUtils.clickMenuBarDropdownItem(page, 'Export', `Export to file in FHIR ${version} format`);
+      const exportReview = page.getByRole('dialog', {name: 'Invalid restrictions', exact: true});
+      await expectValidationRows(exportReview);
+      const download = page.waitForEvent('download');
+      if (version === 'R4') await exportReview.screenshot({path: testInfo.outputPath('mixed-restriction-export.png'), animations: 'disabled'});
+      await exportReview.getByRole('button', {name: 'Export anyway'}).click();
+      const output = testInfo.outputPath(`mixed.${version}.json`);
+      await (await download).saveAs(output);
+      expect(JSON.parse(await fs.readFile(output, 'utf8')).item).toEqual(expected.item);
+    }
+  });
+
+  test('should preserve the current questionnaire when the mixed review is canceled', async ({page}) => {
+    await page.locator('lfb-form-fields').getByLabel('Title', {exact: true}).fill('Keep current questionnaire');
+    const before = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+    await PWUtils.uploadFile(page, 'restriction-mixed-issues.json', true);
+    const review = page.getByRole('dialog', {name: 'Review restriction issues', exact: true});
+    await expect(review.locator('tbody tr')).toHaveCount(7);
+    await review.getByRole('button', {name: 'Cancel import', exact: true}).click();
+    await expect(review).toHaveCount(0);
+    expect(await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).toEqual(before);
+  });
+
   test('should warn and keep the first restrictions before Preview, export, or opening the item editor', async ({page}, testInfo) => {
     // A default, untouched form does not show the replacement confirmation.
     await PWUtils.uploadFile(page, 'restriction-import-conflicts.json');
-    const review = page.getByRole('dialog', {name: 'Review imported restrictions'});
+    const review = page.getByRole('dialog', {name: 'Review restriction issues'});
     const continueImport = review.getByRole('button', {name: 'Continue import', exact: true});
     const rows = review.locator('tbody tr');
     await expect(rows).toHaveCount(5);
-    await expect(review.getByRole('columnheader')).toHaveText(['Question', 'Restriction', 'Value to keep']);
+    await expect(review.getByRole('columnheader')).toHaveText(['Question', 'Restriction', 'Issue']);
     await expect(review.getByRole('radio')).toHaveCount(0);
-    await expect(review).toContainText('keep the first occurrence of each restriction in the imported file and remove the remaining occurrences');
+    await expect(review).toContainText('For each question with duplicate restrictions, the first occurrence of each duplicated restriction will be retained. Additional occurrences will be removed.');
+    await expect(review).not.toContainText('Invalid restriction values');
     await expect(continueImport).toBeEnabled();
     for (const [index, {question, linkId, restriction, value}] of [
       {question: 'Upload your report', linkId: 'report', restriction: 'Maximum size', value: '5 MB'},
@@ -29,7 +110,7 @@ test.describe('imported restriction duplicates', () => {
     ].entries()) {
       await expect(rows.nth(index).getByRole('rowheader')).toContainText(question);
       await expect(rows.nth(index).getByRole('rowheader')).toContainText(`linkId: ${linkId}`);
-      await expect(rows.nth(index).getByRole('cell')).toHaveText([restriction, value]);
+      await expect(rows.nth(index).getByRole('cell')).toHaveText([restriction, `Defined 2 times. Keep first value: ${value}.`]);
     }
     await expect(review).not.toContainText('10 MB');
     await review.screenshot({path: testInfo.outputPath('restriction-import-review.png'), animations: 'disabled'});
@@ -74,7 +155,7 @@ test.describe('imported restriction duplicates', () => {
 
   test('should add minimum length directly to an imported item that already has maximum length', async ({page}) => {
     await PWUtils.uploadFile(page, 'restriction-import-conflicts.json');
-    await page.getByRole('dialog', {name: 'Review imported restrictions'})
+    await page.getByRole('dialog', {name: 'Review restriction issues'})
       .getByRole('button', {name: 'Continue import', exact: true}).click();
     await PWUtils.clickButton(page, 'Toolbar with button groups', 'Edit questions');
     await PWUtils.clickTreeNode(page, 'Patient name');
@@ -110,7 +191,7 @@ test.describe('imported restriction duplicates', () => {
       await page.locator('lfb-form-fields').getByLabel('Title', {exact: true}).fill('Keep my current form');
       const before = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
       await PWUtils.uploadFile(page, 'restriction-import-conflicts.json', true);
-      const review = page.getByRole('dialog', {name: 'Review imported restrictions'});
+      const review = page.getByRole('dialog', {name: 'Review restriction issues'});
       await expect(review).toBeVisible();
       if (action === 'Escape') {
         await page.keyboard.press('Escape');

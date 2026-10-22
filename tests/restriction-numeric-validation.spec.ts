@@ -4,6 +4,7 @@ import {MainPO} from './po/main-po';
 import {PWUtils} from './pw-utils';
 
 const rows = (page: Page) => page.locator('lfb-restrictions tbody tr');
+const importReview = (page: Page) => page.getByRole('dialog', {name: 'Review restriction issues', exact: true});
 const warning = (page: Page) => page.getByRole('dialog', {name: 'Invalid restrictions', exact: true});
 const url = (name: string) => `http://hl7.org/fhir/StructureDefinition/${name}`;
 
@@ -62,18 +63,20 @@ test('should warn for unvisited items and preserve invalid text in Preview, down
   await new MainPO(page).loadFLPage();
   const fixture = await PWUtils.readJSONFile('restriction-numeric-invalid.json');
   await upload(page, fixture);
-  await expect(warning(page).locator('tbody tr')).toHaveCount(5);
-  await expect(warning(page)).toContainText('linkId: name');
-  await expect(warning(page)).toContainText('Some values are not valid FHIR.');
-  await expect(warning(page).locator('tbody td')).toHaveText([
+  await expect(importReview(page).locator('tbody tr')).toHaveCount(5);
+  await expect(importReview(page)).toContainText('linkId: name');
+  await expect(importReview(page)).toContainText('Some values are not valid FHIR.');
+  await expect(importReview(page).locator('tbody td:last-child')).toHaveText([
     'Maximum length cannot be empty.', 'Minimum length cannot be empty.',
     'Maximum value must be numeric.', 'Minimum value must be numeric.', 'Maximum size cannot be negative.'
   ]);
-  await warning(page).screenshot({path: testInfo.outputPath('numeric-restriction-warning.png')});
-  await warning(page).getByRole('button', {name: 'Continue import'}).click();
+  await importReview(page).screenshot({path: testInfo.outputPath('numeric-restriction-warning.png')});
+  await importReview(page).getByRole('button', {name: 'Continue import'}).click();
   await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue(fixture.title);
   await page.getByRole('button', {name: 'Preview', exact: true}).click();
-  await warning(page).getByRole('button', {name: 'Preview anyway'}).click();
+  await expect(warning(page)).not.toBeVisible();
+  await page.locator('lfb-preview-dlg .preview-restriction-warning').getByRole('button', {name: 'Show issues', exact: true}).click();
+  await expect(page.locator('lfb-preview-dlg .preview-restriction-warning tbody tr')).toHaveCount(5);
   await page.getByText('View/Validate Questionnaire JSON', {exact: true}).first().click();
   for (const version of ['R4', 'R5']) {
     await page.getByText(version + ' Version', {exact: true}).click();
@@ -93,8 +96,8 @@ test('should warn for unvisited items and preserve invalid text in Preview, down
   }
   await upload(page, exported);
   await PWUtils.clickDialogButton(page, {title: 'Replace existing form?'}, 'Continue');
-  await expect(warning(page).locator('tbody tr')).toHaveCount(5);
-  await warning(page).getByRole('button', {name: 'Continue import'}).click();
+  await expect(importReview(page).locator('tbody tr')).toHaveCount(5);
+  await importReview(page).getByRole('button', {name: 'Continue import'}).click();
   await PWUtils.clickButton(page, 'Toolbar with button groups', 'Edit questions');
   await PWUtils.clickAndToggleTreeNode(page, 'Details');
   await expect(page.locator('tree-root fa-icon#error')).toHaveCount(5);
@@ -178,6 +181,6 @@ test('should update numeric and pair errors independently and allow canceling in
   const before = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
   await upload(page, await PWUtils.readJSONFile('restriction-numeric-invalid.json'));
   await PWUtils.clickDialogButton(page, {title: 'Replace existing form?'}, 'Continue');
-  await warning(page).getByRole('button', {name: 'Cancel', exact: true}).click();
+  await importReview(page).getByRole('button', {name: 'Cancel import', exact: true}).click();
   expect(await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).toEqual(before);
 });

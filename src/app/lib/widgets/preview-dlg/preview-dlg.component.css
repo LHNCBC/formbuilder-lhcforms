@@ -9,6 +9,22 @@
   max-height: 67vh;
 }
 
+/* Collapsed table borders can overflow by a pixel with classic scrollbars. */
+lfb-preview-dlg .preview-restriction-warning .table-responsive {
+  overflow-y: hidden;
+}
+
+lfb-preview-dlg .preview-restriction-warning .table {
+  --bs-table-bg: transparent;
+  --bs-table-color: inherit;
+  --bs-table-border-color: var(--bs-warning-border-subtle);
+}
+
+/* The dialog content owns vertical scrolling, including the JSON editor. */
+lfb-preview-dlg .CodeMirror {
+  height: auto;
+}
+
 .custom-header::after {
   content: none;
 }

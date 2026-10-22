@@ -1,16 +1,20 @@
 import {Component, inject, Input} from '@angular/core';
 import {NgbActiveModal} from '@ng-bootstrap/ng-bootstrap';
 import {EXTENSION_URL_MAX_SIZE} from '../../constants/constants';
-import type {RestrictionImportDuplicate} from '../../../services/restriction-import.service';
+import type {RestrictionImportDuplicate, RestrictionImportIssue} from '../../../services/restriction-import.service';
 
-/** List affected questions before duplicate restrictions are removed on import. */
+/** Review duplicate and invalid restrictions together before importing. */
 @Component({
   selector: 'lfb-restriction-import-dlg',
   templateUrl: './restriction-import-dlg.component.html'
 })
 export class RestrictionImportDlgComponent {
   activeModal = inject(NgbActiveModal);
-  @Input() duplicates: RestrictionImportDuplicate[] = [];
+  @Input() issues: RestrictionImportIssue[] = [];
+  @Input() hasNumericErrors = false;
+
+  get hasDuplicates(): boolean { return this.issues.some(issue => !!issue.duplicate); }
+  get hasValidationErrors(): boolean { return this.issues.some(issue => issue.messages.length > 0); }
 
   /** Display the first imported value, using exact size units for attachment limits. */
   valueToKeep(duplicate: RestrictionImportDuplicate): string {

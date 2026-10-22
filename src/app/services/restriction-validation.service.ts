@@ -22,7 +22,19 @@ export interface QuestionnaireRestrictionConflict extends RestrictionPairConflic
   item: fhir.QuestionnaireItem;
 }
 
-export type QuestionnaireRestrictionIssue = QuestionnaireRestrictionConflict | ((NumericRestrictionIssue | RestrictionRegexIssue) & {item: fhir.QuestionnaireItem});
+export const RESTRICTION_LABELS: Readonly<Record<string, string>> = {
+  maxSize: 'Maximum size',
+  maxValue: 'Maximum value',
+  minValue: 'Minimum value',
+  maxLength: 'Maximum length',
+  minLength: 'Minimum length',
+  regex: 'Regex pattern'
+};
+export const RESTRICTION_ORDER = Object.keys(RESTRICTION_LABELS);
+
+export type QuestionnaireRestrictionIssue = (
+  (RestrictionPairConflict & {operator: string}) | NumericRestrictionIssue | RestrictionRegexIssue
+) & {item: fhir.QuestionnaireItem; name: string};
 
 /** Validate restriction input without changing the author's values. */
 @Injectable({providedIn: 'root'})
@@ -125,7 +137,14 @@ export class RestrictionValidationService {
     const issues: QuestionnaireRestrictionIssue[] = [];
     const visit = (items: fhir.QuestionnaireItem[] = []) => items.forEach(item => {
       const rows = this.rowsInItem(item);
-      issues.push(...[...this.findPairs(item.type, rows), ...this.findNumeric(item.type, rows), ...this.findRegex(item.type, rows)].map(issue => ({...issue, item})));
+      const pairs = this.findPairs(item.type, rows).flatMap(conflict =>
+        [conflict.minimumOperator, conflict.maximumOperator].map(operator => ({
+          ...conflict, operator, message: this.messageForOperator(conflict, operator)
+        })));
+      const itemIssues = [...pairs, ...this.findNumeric(item.type, rows), ...this.findRegex(item.type, rows)]
+        .map(issue => ({...issue, item, name: RESTRICTION_LABELS[issue.operator]}))
+        .sort((a, b) => RESTRICTION_ORDER.indexOf(a.operator) - RESTRICTION_ORDER.indexOf(b.operator));
+      issues.push(...itemIssues);
       visit(item.item);
     });
     visit(questionnaire?.item);

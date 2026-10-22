@@ -6,6 +6,7 @@ import {PWUtils} from './pw-utils';
 const url = 'http://hl7.org/fhir/StructureDefinition/regex';
 const message = 'Regex pattern is invalid.';
 const rows = (page: Page) => page.locator('lfb-restrictions tbody tr');
+const importReview = (page: Page) => page.getByRole('dialog', {name: 'Review restriction issues', exact: true});
 const warning = (page: Page) => page.getByRole('dialog', {name: 'Invalid restrictions', exact: true});
 const tooltip = (page: Page) => page.locator('.mat-mdc-tooltip-show .mat-mdc-tooltip-surface').filter({hasText: message});
 const itemErrors = (page: Page) => page.locator('mat-sidenav-content > div.mt-1 > ul > li.text-danger > ul > li');
@@ -71,18 +72,17 @@ test('should warn for unvisited regex errors and preserve patterns and metadata 
   await page.goto('/');
   await new MainPO(page).loadFLPage();
   const fixture = await PWUtils.uploadFile(page, 'restriction-regex-invalid.json');
-  await expect(warning(page).locator('tbody tr')).toHaveCount(3);
-  await expect(warning(page).locator('tbody td')).toHaveText([message, message, message]);
-  await expect(warning(page)).toContainText('linkId: reference');
-  await expect(warning(page)).toContainText('linkId: notes');
-  await expect(warning(page)).toContainText('linkId: code');
-  await warning(page).getByRole('button', {name: 'Continue import'}).click();
+  await expect(importReview(page).locator('tbody tr')).toHaveCount(3);
+  await expect(importReview(page).locator('tbody td:last-child')).toHaveText([message, message, message]);
+  await expect(importReview(page)).toContainText('linkId: reference');
+  await expect(importReview(page)).toContainText('linkId: notes');
+  await expect(importReview(page)).toContainText('linkId: code');
+  await importReview(page).getByRole('button', {name: 'Continue import'}).click();
   await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue(fixture.title);
   await page.getByRole('button', {name: 'Preview', exact: true}).click();
-  await warning(page).getByRole('button', {name: 'Cancel', exact: true}).click();
-  await expect(page.getByText('View/Validate Questionnaire JSON', {exact: true})).not.toBeVisible();
-  await page.getByRole('button', {name: 'Preview', exact: true}).click();
-  await warning(page).getByRole('button', {name: 'Preview anyway'}).click();
+  await expect(warning(page)).not.toBeVisible();
+  await page.locator('lfb-preview-dlg .preview-restriction-warning').getByRole('button', {name: 'Show issues', exact: true}).click();
+  await expect(page.locator('lfb-preview-dlg .preview-restriction-warning tbody tr')).toHaveCount(3);
   await page.getByText('View/Validate Questionnaire JSON', {exact: true}).first().click();
   for (const version of ['R4', 'R5']) {
     await page.getByText(version + ' Version', {exact: true}).click();
@@ -102,8 +102,8 @@ test('should warn for unvisited regex errors and preserve patterns and metadata 
   }
   await page.locator('input[type="file"]').setInputFiles({name: 'exported-regex.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(exported))});
   await PWUtils.clickDialogButton(page, {title: 'Replace existing form?'}, 'Continue');
-  await expect(warning(page).locator('tbody tr')).toHaveCount(3);
-  await warning(page).getByRole('button', {name: 'Continue import'}).click();
+  await expect(importReview(page).locator('tbody tr')).toHaveCount(3);
+  await importReview(page).getByRole('button', {name: 'Continue import'}).click();
   await PWUtils.clickButton(page, 'Toolbar with button groups', 'Edit questions');
   await PWUtils.clickAndToggleTreeNode(page, 'Details');
   await expect(page.locator('tree-root fa-icon#error')).toHaveCount(4);
@@ -126,6 +126,7 @@ test('should warn for unvisited regex errors and preserve patterns and metadata 
   await page.getByRole('button', {name: 'Preview', exact: true}).click();
   await expect(page.getByText('View/Validate Questionnaire JSON', {exact: true})).toBeVisible();
   await expect(warning(page)).not.toBeVisible();
+  await expect(page.locator('lfb-preview-dlg .preview-restriction-warning')).toHaveCount(0);
 });
 
 test('should clear only the corrected restriction error and revalidate on type changes', async ({page}) => {

@@ -14,7 +14,7 @@ import {FHIRServer, FhirService} from '../../../services/fhir.service';
 import {FormService} from '../../../services/form.service';
 import {FHIR_VERSIONS, FHIR_VERSION_TYPE, Util} from "../../util";
 import {fhirPrimitives} from "../../../fhir";
-import {CodemirrorModule, CodemirrorComponent} from "@ctrl/ngx-codemirror";
+import {CodemirrorModule} from "@ctrl/ngx-codemirror";
 import {
   BehaviorSubject,
   merge,
@@ -26,6 +26,7 @@ import {debounceTime, distinctUntilChanged, filter, map} from "rxjs/operators";
 import {NgbAccordionItem, NgbAccordionModule, NgbAlertModule, NgbTypeahead} from "@ng-bootstrap/ng-bootstrap";
 import {FontAwesomeModule} from '@fortawesome/angular-fontawesome';
 import {faCopy} from '@fortawesome/free-regular-svg-icons';
+import {faExclamationTriangle} from '@fortawesome/free-solid-svg-icons';
 import {MatIconModule} from "@angular/material/icon";
 import {MatTabsModule} from "@angular/material/tabs";
 import {AsyncPipe, CommonModule} from "@angular/common";
@@ -34,6 +35,8 @@ import {ClipboardModule} from "@angular/cdk/clipboard";
 import {LfbSpinnerComponent} from "../lfb-spinner/lfb-spinner.component";
 import {MatButtonModule} from "@angular/material/button";
 import {SubjectTypeService} from "../../../services/subject-type.service";
+import {QuestionnaireRestrictionIssue, RestrictionValidationService} from '../../../services/restriction-validation.service';
+import {RestrictionConflictsComponent} from '../restriction-conflicts/restriction-conflicts.component';
 declare var LForms: any;
 
 /**
@@ -65,7 +68,8 @@ type NoErrorsMap = {
     AsyncPipe,
     FormsModule,
     ClipboardModule,
-    LfbSpinnerComponent
+    LfbSpinnerComponent,
+    RestrictionConflictsComponent
   ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   encapsulation: ViewEncapsulation.None,
@@ -75,12 +79,16 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
   formService = inject(FormService);
   private fhirService = inject(FhirService);
   private subjectTypeService = inject(SubjectTypeService);
+  private restrictionValidationService = inject(RestrictionValidationService);
   dialogRef = inject<MatDialogRef<PreviewDlgComponent>>(MatDialogRef);
   data = inject<PreviewData>(MAT_DIALOG_DATA);
 
 
   @ViewChild('lhcForm', {read: ElementRef}) wcForm: ElementRef;
-  @ViewChild('dlgContent', {static: false, read: ElementRef}) dlgContent: ElementRef;
+  restrictionIssues: QuestionnaireRestrictionIssue[] = [];
+  hasNumericRestrictionIssues = false;
+  showRestrictionIssues = false;
+  readonly restrictionWarningIcon = faExclamationTriangle;
   format: FHIR_VERSION_TYPE = 'R4'; // Current default for preview.
   activeTopLevelTabIndex = 0;
   activeJsonTabIndex: number = FHIR_VERSIONS.R4;
@@ -100,6 +108,8 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
   };
 
   codeMirrorModel: string = '';
+  // Render the complete document so the dialog can scroll the warning and JSON together.
+  readonly jsonViewportMargin = Infinity;
 
   fhirValidationMsg =
     "Select the 'View/Validate Questionnaire JSON' tab to access a feature that validates your " +
@@ -158,6 +168,8 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
   ngOnInit() {
     this.activeTopLevelTabIndex = 0;
     this.activeJsonTabIndex = FHIR_VERSIONS.R4;
+    this.restrictionIssues = this.restrictionValidationService.findAllInQuestionnaire(this.data.questionnaire);
+    this.hasNumericRestrictionIssues = this.restrictionIssues.some(issue => issue.kind === 'numeric');
     this.missingTerminologyServerLinkIds = Util.getItemsMissingPreferredTerminologyServer(this.data.questionnaire);
     this.preferredTerminologyServerMsg = this.buildPreferredTerminologyServerMsg(this.missingTerminologyServerLinkIds);
     this.onJsonVersionSelected(this.activeJsonTabIndex);
@@ -250,32 +262,6 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
           this.showNoErrorsMsg[format] = !this.validationErrors[format].length;
         }
       });
-  }
-
-  /**
-   * Set the height on loading event of the code mirror. The default height 300
-   * which is not acceptable. Setting it to auto has performance implications.
-   * Set the based on approximate height.
-   *
-   * @param cm - CodemirrorComponent (angular event).
-   */
-  codeMirrorLoaded(cm: CodemirrorComponent) {
-    const height = this.calculateJSONElementHeight();
-    if(height > 0) {
-      cm.codeMirror.setSize(null, height);
-    }
-  }
-
-  /**
-   * JSON is the last item in the dialog content box is exclusive of header and footer.
-   * Subtract heights of all the boxes above and padding below.
-
-   * Approximate offset from the top of the dialog content is 160:
-   * 48 each for two tab headers, plus 39 for menu bar, plus 20 for padding from the bottom,
-   * plus 5 for various lines and extra.
-   */
-  calculateJSONElementHeight() {
-    return this.dlgContent ? this.dlgContent.nativeElement.offsetHeight - 160 : 0;
   }
 
   /**

@@ -32,7 +32,13 @@ describe('RestrictionValidationService', () => {
     ]};
     const questionnaire: any = {item: [{type: 'group', linkId: 'group', item: [item]}]};
     const before = JSON.stringify(questionnaire);
-    expect(service.findAllInQuestionnaire(questionnaire).map(issue => issue.kind)).toEqual(['pair', 'regex']);
+    const issues = service.findAllInQuestionnaire(questionnaire);
+    expect(issues.map(issue => issue.kind)).toEqual(['pair', 'pair', 'regex']);
+    expect(issues.map(issue => [issue.operator, issue.name, issue.message])).toEqual([
+      ['maxLength', 'Maximum length', 'Maximum length must be greater than or equal to minimum length.'],
+      ['minLength', 'Minimum length', 'Minimum length must be less than or equal to maximum length.'],
+      ['regex', 'Regex pattern', 'Regex pattern is invalid.']
+    ]);
     const editable = service.rowsInItem(item);
     editable[0].value = '10abc';
     expect(service.fieldErrors('string', editable).map(error => error.code)).toEqual(['RESTRICTION_NUMBER_INVALID', RestrictionValidationService.REGEX_ERROR_CODE]);

@@ -1120,11 +1120,11 @@ test.describe('attachment data type', () => {
 
   test('should normalize imported attachment restriction cardinalities', async ({ page }) => {
     await PWUtils.uploadFile(page, 'attachment-restrictions-repeat-sample.json', true);
-    const review = page.getByRole('dialog', {name: 'Review imported restrictions'});
+    const review = page.getByRole('dialog', {name: 'Review restriction issues'});
     await expect(review).toContainText('Upload one file');
     await expect(review).toContainText('attachment-repeat-1');
     await expect(review.locator('tbody tr')).toHaveCount(1);
-    await expect(review.getByRole('cell')).toHaveText(['Maximum size', '5 MB']);
+    await expect(review.getByRole('cell')).toHaveText(['Maximum size', 'Defined 2 times. Keep first value: 5 MB.']);
     await review.getByRole('button', {name: 'Continue import', exact: true}).click();
     await PWUtils.clickButton(page, 'Toolbar with button groups', 'Edit questions');
     await PWUtils.clickTreeNode(page, 'Upload one file');

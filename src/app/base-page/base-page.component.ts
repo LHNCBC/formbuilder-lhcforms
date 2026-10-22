@@ -406,9 +406,6 @@ export class BasePageComponent implements OnInit, OnDestroy {
       if(!q) {
         return false;
       }
-      if (!await this.confirmRestrictionConflicts(q, 'import')) {
-        return false;
-      }
       this.extensionCardinalityService.clearSelections();
     }
     this.questionnaire = this.formService.updateFhirQuestionnaire(q);
@@ -578,9 +575,8 @@ export class BasePageComponent implements OnInit, OnDestroy {
   /**
    * View preview of lforms widget and questionnaire json
    */
-  async showPreviewDlg() {
+  showPreviewDlg() {
     const questionnaire = Util.convertToQuestionnaireJSON(this.formValue);
-    if (!await this.confirmRestrictionConflicts(questionnaire, 'preview')) return;
     // configure lforms template options
     const lformsTemplateOptions = {
       options: {
@@ -611,7 +607,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
    */
   async saveToFile(exportVersion = 'R5') {
     const currentQuestionnaire = Util.convertToQuestionnaireJSON(this.formValue);
-    if (!await this.confirmRestrictionConflicts(currentQuestionnaire, 'export')) return;
+    if (!await this.confirmRestrictionConflicts(currentQuestionnaire)) return;
     const exportQuestionnaire = await this.resolveSubjectTypeExportQuestionnaire(currentQuestionnaire, exportVersion);
     if(!exportQuestionnaire) {
       return;
@@ -785,7 +781,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
    * @param type - Export operation type ('CREATE' | 'UPDATE')
    */
   async exportToServer(type: ExportType) {
-    if (!await this.confirmRestrictionConflicts(Util.convertToQuestionnaireJSON(this.formValue), 'export')) return;
+    if (!await this.confirmRestrictionConflicts(Util.convertToQuestionnaireJSON(this.formValue))) return;
     let observer: Observable<any>;
     if(type === 'CREATE') {
       this.modalService.open(FhirServersDlgComponent, {size: 'lg'}).result.then(async (result) => {
@@ -818,17 +814,15 @@ export class BasePageComponent implements OnInit, OnDestroy {
     }
   }
 
-  /** Warn on every import/output attempt, including when no question editor has been opened. */
-  async confirmRestrictionConflicts(questionnaire: fhir.Questionnaire, action: 'import' | 'preview' | 'export'): Promise<boolean> {
+  /** Warn before export, including when no question editor has been opened. */
+  async confirmRestrictionConflicts(questionnaire: fhir.Questionnaire): Promise<boolean> {
     const conflicts = this.restrictionValidationService.findAllInQuestionnaire(questionnaire);
     if (!conflicts.length) return true;
     const modal = this.modalService.open(RestrictionConflictDlgComponent, {
       size: 'lg', scrollable: true, backdrop: 'static', ariaLabelledBy: 'restrictionConflictTitle'
     });
     modal.componentInstance.conflicts = conflicts;
-    modal.componentInstance.action = action;
-    // Finish removing the Bootstrap modal before opening a Material Preview dialog.
-    // Otherwise their aria-hidden handling can leave the main page inaccessible.
+    // Finish removing the modal before continuing the export.
     const hidden = firstValueFrom(modal.hidden);
     const proceed = await modal.result.catch(() => false);
     await hidden;

@@ -1,28 +1,41 @@
 <div class="modal-header bg-primary">
-  <h4 id="restrictionImportTitle" class="modal-title text-white">Review imported restrictions</h4>
+  <h4 id="restrictionImportTitle" class="modal-title text-white">Review restriction issues</h4>
 </div>
 <div class="modal-body">
-  <p>These questions contain duplicate restrictions. Form Builder will keep the first occurrence
-    of each restriction in the imported file and remove the remaining occurrences.</p>
+  @if (hasDuplicates) {
+    <p>For each question with duplicate restrictions, the first occurrence of each duplicated
+      restriction will be retained. Additional occurrences will be removed.</p>
+  }
+  @if (hasValidationErrors) {
+    <p>Invalid restriction values will be preserved for correction after importing.
+      @if (hasNumericErrors) { Some values are not valid FHIR. }</p>
+  }
   <div class="table-responsive">
     <table class="table table-sm mb-0">
-      <caption class="visually-hidden">Questions containing duplicate restrictions</caption>
+      <caption class="visually-hidden">Questions with restriction issues</caption>
       <thead>
         <tr>
           <th scope="col">Question</th>
           <th scope="col">Restriction</th>
-          <th scope="col">Value to keep</th>
+          <th scope="col">Issue</th>
         </tr>
       </thead>
       <tbody>
-        @for (duplicate of duplicates; track $index) {
+        @for (issue of issues; track $index) {
           <tr>
             <th scope="row" class="fw-normal">
-              {{duplicate.item.text || 'Untitled question'}}
-              <div class="small text-secondary">linkId: {{duplicate.item.linkId || '(missing)'}}</div>
+              {{issue.item.text || 'Untitled question'}}
+              <div class="small text-secondary">linkId: {{issue.item.linkId || '(missing)'}}</div>
             </th>
-            <td>{{duplicate.name}}</td>
-            <td class="text-break">{{valueToKeep(duplicate)}}</td>
+            <td>{{issue.name}}</td>
+            <td class="text-break">
+              @if (issue.duplicate; as duplicate) {
+                <div>Defined {{duplicate.count}} times. Keep first value: <strong>{{valueToKeep(duplicate)}}</strong>.</div>
+              }
+              @for (message of issue.messages; track $index) {
+                <div>{{message}}</div>
+              }
+            </td>
           </tr>
         }
       </tbody>

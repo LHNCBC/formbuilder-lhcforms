@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import {MainPO} from './po/main-po';
 import {PWUtils} from './pw-utils';
 
+const importReview = (page: Page) => page.getByRole('dialog', {name: 'Review restriction issues', exact: true});
 const warning = (page: Page) => page.getByRole('dialog', {name: 'Conflicting restrictions', exact: true});
 const rows = (page: Page) => page.locator('lfb-restrictions tbody tr');
 const tooltip = (page: Page) => page.locator('.mat-mdc-tooltip-show .mat-mdc-tooltip-surface');
@@ -150,18 +151,17 @@ test.describe('questionnaire restriction conflicts', () => {
   test('should warn before opening any item and retain both values in Preview and R4/R5 downloads', async ({page}, testInfo) => {
     const fixture = await PWUtils.readJSONFile('restriction-pair-conflicts.json');
     await PWUtils.uploadFile(page, 'restriction-pair-conflicts.json');
-    await expect(warning(page).locator('tbody tr')).toHaveCount(3);
-    await expect(warning(page)).toContainText('linkId: score');
-    await expect(warning(page)).toContainText('linkId: name');
-    await expect(warning(page)).toContainText('linkId: ratio');
-    await warning(page).getByRole('button', {name: 'Continue import'}).click();
+    await expect(importReview(page).locator('tbody tr')).toHaveCount(6);
+    await expect(importReview(page)).toContainText('linkId: score');
+    await expect(importReview(page)).toContainText('linkId: name');
+    await expect(importReview(page)).toContainText('linkId: ratio');
+    await importReview(page).getByRole('button', {name: 'Continue import'}).click();
     await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue(fixture.title);
 
     await page.getByRole('button', {name: 'Preview', exact: true}).click();
-    await warning(page).getByRole('button', {name: 'Cancel', exact: true}).click();
-    await expect(page.getByText('View/Validate Questionnaire JSON', {exact: true})).not.toBeVisible();
-    await page.getByRole('button', {name: 'Preview', exact: true}).click();
-    await warning(page).getByRole('button', {name: 'Preview anyway'}).click();
+    await expect(warning(page)).not.toBeVisible();
+    await page.locator('lfb-preview-dlg .preview-restriction-warning').getByRole('button', {name: 'Show issues', exact: true}).click();
+    await expect(page.locator('lfb-preview-dlg .preview-restriction-warning tbody tr')).toHaveCount(6);
     await page.getByText('View/Validate Questionnaire JSON', {exact: true}).first().click();
     for (const version of ['R4', 'R5']) {
       await page.getByText(version + ' Version', {exact: true}).click();
@@ -174,7 +174,7 @@ test.describe('questionnaire restriction conflicts', () => {
     await warning(page).getByRole('button', {name: 'Cancel', exact: true}).click();
     for (const version of ['R4', 'R5']) {
       await PWUtils.clickMenuBarDropdownItem(page, 'Export', `Export to file in FHIR ${version} format`);
-      await expect(warning(page).locator('tbody tr')).toHaveCount(3);
+      await expect(warning(page).locator('tbody tr')).toHaveCount(6);
       const downloadPromise = page.waitForEvent('download');
       await warning(page).getByRole('button', {name: 'Export anyway'}).click();
       const download = await downloadPromise;
@@ -207,13 +207,14 @@ test.describe('questionnaire restriction conflicts', () => {
     await page.getByRole('button', {name: 'Preview', exact: true}).click();
     await expect(page.getByText('View/Validate Questionnaire JSON', {exact: true})).toBeVisible();
     await expect(warning(page)).not.toBeVisible();
+    await expect(page.locator('lfb-preview-dlg .preview-restriction-warning')).toHaveCount(0);
   });
 
   test('should preserve the current questionnaire when conflict import is canceled', async ({page}) => {
     await page.locator('lfb-form-fields').getByLabel('Title', {exact: true}).fill('Current questionnaire');
     const before = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
     await PWUtils.uploadFile(page, 'restriction-pair-conflicts.json', true);
-    await warning(page).getByRole('button', {name: 'Cancel', exact: true}).click();
+    await importReview(page).getByRole('button', {name: 'Cancel import', exact: true}).click();
     expect(await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).toEqual(before);
   });
 
@@ -224,7 +225,7 @@ test.describe('questionnaire restriction conflicts', () => {
       ]}
     ]};
     await page.locator('input[type="file"]').setInputFiles({name: 'zero-maximum.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(questionnaire))});
-    await warning(page).getByRole('button', {name: 'Continue import'}).click();
+    await importReview(page).getByRole('button', {name: 'Continue import'}).click();
     await PWUtils.clickButton(page, 'Toolbar with button groups', 'Edit questions');
     await expect(rows(page)).toHaveCount(2);
     await expect(rows(page).nth(0).getByRole('textbox')).toHaveValue('0');
@@ -237,11 +238,14 @@ test.describe('questionnaire restriction conflicts', () => {
     const questionnaire = await PWUtils.readJSONFile('restriction-pair-conflicts.json');
     questionnaire.item[1].item[0].extension.push({url: 'http://hl7.org/fhir/StructureDefinition/maxValue', valueInteger: 30});
     await page.locator('input[type="file"]').setInputFiles({name: 'duplicate-and-conflicting.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(questionnaire))});
-    const duplicates = page.getByRole('dialog', {name: 'Review imported restrictions'});
-    await expect(duplicates.locator('tbody tr')).toHaveCount(1);
-    await duplicates.getByRole('button', {name: 'Continue import'}).click();
-    await expect(warning(page).locator('tbody tr')).toHaveCount(3);
-    await warning(page).getByRole('button', {name: 'Continue import'}).click();
+    const review = importReview(page);
+    await expect(review.locator('tbody tr')).toHaveCount(6);
+    const maximum = review.locator('tbody tr').filter({hasText: 'linkId: score'})
+      .filter({has: page.getByRole('cell', {name: 'Maximum value', exact: true})});
+    await expect(maximum).toContainText('Defined 2 times. Keep first value: 10.');
+    await expect(maximum).toContainText('Maximum value must be greater than or equal to minimum value.');
+    await review.getByRole('button', {name: 'Continue import'}).click();
+    await expect(page.locator('lfb-restriction-conflict-dlg')).toHaveCount(0);
     await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue(questionnaire.title);
     const score = (await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).item[1].item[0];
     expect(score.extension).toEqual(questionnaire.item[1].item[0].extension.slice(0, 2));

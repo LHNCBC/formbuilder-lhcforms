@@ -1,0 +1,30 @@
+{
+  "resourceType": "Questionnaire",
+  "title": "Mixed restriction issues",
+  "status": "draft",
+  "item": [
+    {"linkId": "untouched", "text": "Untouched", "type": "string"},
+    {"linkId": "details", "text": "Details", "type": "group", "item": [
+      {"linkId": "file", "text": "Report", "type": "attachment", "extension": [
+        {"url": "http://hl7.org/fhir/StructureDefinition/maxSize", "valueDecimal": "-1 MB", "id": "keep-size"},
+        {"url": "http://hl7.org/fhir/StructureDefinition/maxSize", "valueDecimal": 10485760},
+        {"url": "http://hl7.org/fhir/StructureDefinition/mimeType", "valueCode": "application/pdf"},
+        {"url": "http://hl7.org/fhir/StructureDefinition/mimeType", "valueCode": "application/pdf"},
+        {"url": "http://example.org/metadata", "valueString": "Preserve this extension"}
+      ]},
+      {"linkId": "score", "text": "Score", "type": "integer", "extension": [
+        {"url": "http://hl7.org/fhir/StructureDefinition/minValue", "valueInteger": 20},
+        {"url": "http://hl7.org/fhir/StructureDefinition/maxValue", "valueInteger": 10},
+        {"url": "http://hl7.org/fhir/StructureDefinition/maxValue", "valueInteger": 30}
+      ]},
+      {"linkId": "name", "text": "Patient name", "type": "string", "maxLength": "10abc"},
+      {"linkId": "reference", "text": "Reference", "type": "string", "extension": [
+        {"url": "http://hl7.org/fhir/StructureDefinition/regex", "valueString": "[abc", "id": "keep-pattern"},
+        {"url": "http://hl7.org/fhir/StructureDefinition/regex", "valueString": "[a-z]+"}
+      ]},
+      {"linkId": "limits", "text": "Length limits", "type": "string", "maxLength": 2, "extension": [
+        {"url": "http://hl7.org/fhir/StructureDefinition/minLength", "valueInteger": 5}
+      ]}
+    ]}
+  ]
+}

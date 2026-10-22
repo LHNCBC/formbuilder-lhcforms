@@ -19,8 +19,10 @@ It accepts plain patterns (for example, `^[A-Z]+$`) and `/pattern/flags` (for ex
 [LHC-Forms](https://github.com/LHNCBC/lforms/blob/master/src/lib/lforms/lhc-form-validation.js).
 Patterns are compiled to check syntax; this check does not run them against answers.
 
-Invalid patterns show errors in the question editor and warnings during import,
-Preview, and export. Continuing preserves the original pattern. Clearing the field
+Invalid patterns show errors in the question editor and confirmation warnings during
+import and export. Preview opens directly with a compact warning above its tabs;
+selecting "Show issues" expands the details.
+Continuing preserves the original pattern. Clearing the field
 removes the restriction. Patterns are not trimmed or rewritten by validation.
 
 ## Licensing and Copyright Notice

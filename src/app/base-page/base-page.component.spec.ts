@@ -7,6 +7,7 @@ import {ExtensionCardinalityService} from '../services/extension-cardinality.ser
 import {NgbModal} from '@ng-bootstrap/ng-bootstrap';
 import {RestrictionImportService} from '../services/restriction-import.service';
 import {of} from 'rxjs';
+import {PreviewDlgComponent} from '../lib/widgets/preview-dlg/preview-dlg.component';
 
 describe('BasePageComponent', () => {
   let component: BasePageComponent;
@@ -100,19 +101,16 @@ describe('BasePageComponent', () => {
       ]}
     ]};
 
-    for (const action of ['import', 'preview', 'export'] as const) {
-      for (const proceed of [true, false]) {
-        it(`should ${proceed ? 'continue' : 'cancel'} ${action} after reviewing all conflicts without changing values`, async () => {
-          const dialog: any = {componentInstance: {}, result: Promise.resolve(proceed), hidden: of(undefined)};
-          const open = spyOn(TestBed.inject(NgbModal), 'open').and.returnValue(dialog);
-          const before = JSON.stringify(conflicting);
-          expect(await component.confirmRestrictionConflicts(conflicting, action)).toBe(proceed);
-          expect(open).toHaveBeenCalledTimes(1);
-          expect(dialog.componentInstance.action).toBe(action);
-          expect(dialog.componentInstance.conflicts.length).toBe(1);
-          expect(JSON.stringify(conflicting)).toBe(before);
-        });
-      }
+    for (const proceed of [true, false]) {
+      it(`should ${proceed ? 'continue' : 'cancel'} export after reviewing all conflicts without changing values`, async () => {
+        const dialog: any = {componentInstance: {}, result: Promise.resolve(proceed), hidden: of(undefined)};
+        const open = spyOn(TestBed.inject(NgbModal), 'open').and.returnValue(dialog);
+        const before = JSON.stringify(conflicting);
+        expect(await component.confirmRestrictionConflicts(conflicting)).toBe(proceed);
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(dialog.componentInstance.conflicts.length).toBe(2);
+        expect(JSON.stringify(conflicting)).toBe(before);
+      });
     }
 
     it('should cancel file export before conversion and download', async () => {
@@ -123,12 +121,24 @@ describe('BasePageComponent', () => {
       expect(convert).not.toHaveBeenCalled();
     });
 
-    it('should cancel Preview before opening the preview dialog', async () => {
+    it('should open Preview directly with restriction errors and retain the values', () => {
       component.formValue = conflicting;
-      spyOn(component, 'confirmRestrictionConflicts').and.resolveTo(false);
+      const confirm = spyOn(component, 'confirmRestrictionConflicts');
       const open = spyOn(component['matDlg'], 'open');
-      await component.showPreviewDlg();
-      expect(open).not.toHaveBeenCalled();
+      component.showPreviewDlg();
+      expect(confirm).not.toHaveBeenCalled();
+      expect(open).toHaveBeenCalledOnceWith(PreviewDlgComponent, jasmine.objectContaining({
+        data: jasmine.objectContaining({questionnaire: conflicting})
+      }));
+    });
+
+    it('should load after the unified import review without a second restriction dialog', async () => {
+      const incoming = structuredClone(conflicting);
+      const review = spyOn(TestBed.inject(RestrictionImportService), 'resolve').and.resolveTo(incoming);
+      const confirm = spyOn(component, 'confirmRestrictionConflicts');
+      expect(await component.setQuestionnaire(incoming)).toBeTrue();
+      expect(review).toHaveBeenCalledTimes(1);
+      expect(confirm).not.toHaveBeenCalled();
     });
 
     it('should leave the current form and cardinality choices intact when conflict import is canceled', async () => {

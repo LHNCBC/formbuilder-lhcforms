@@ -2,14 +2,14 @@ import {Component, Input, inject} from '@angular/core';
 import {NgbActiveModal} from '@ng-bootstrap/ng-bootstrap';
 import {QuestionnaireRestrictionIssue} from '../../../services/restriction-validation.service';
 
-/** List affected questions in import, Preview, and export warnings. */
+/** List affected questions in Preview and export warnings. */
 @Component({
   selector: 'lfb-restriction-conflicts',
   template: `
     <div class="table-responsive">
       <table class="table table-sm mb-0">
         <caption class="visually-hidden">Questions with restriction validation errors</caption>
-        <thead><tr><th scope="col">Question</th><th scope="col">Restriction issue</th></tr></thead>
+        <thead><tr><th scope="col">Question</th><th scope="col">Restriction</th><th scope="col">Issue</th></tr></thead>
         <tbody>
           @for (conflict of conflicts; track $index) {
             <tr>
@@ -17,13 +17,8 @@ import {QuestionnaireRestrictionIssue} from '../../../services/restriction-valid
                 {{conflict.item.text || 'Untitled question'}}
                 <div class="small">linkId: {{conflict.item.linkId || '(missing)'}}</div>
               </th>
-              @if (conflict.kind !== 'pair') {
-                <td>{{conflict.message}}</td>
-              } @else {
-              <td>Minimum {{conflict.minimumOperator === 'minLength' ? 'length' : 'value'}}
-                <strong>{{conflict.minimum}}</strong> exceeds maximum
-                <strong>{{conflict.maximum}}</strong>.</td>
-              }
+              <td>{{conflict.name}}</td>
+              <td>{{conflict.message}}</td>
             </tr>
           }
         </tbody>
@@ -52,19 +47,13 @@ export class RestrictionConflictsComponent {
         <p>These questions have minimum restrictions greater than their maximum restrictions.
           Both values will be retained if you continue.</p>
       }
-      @if (action === 'import') {
-        <p>You can correct these errors after importing.</p>
-      } @else if (action === 'preview') {
-        <p>These errors may affect how the form behaves in Preview.</p>
-      } @else {
-        <p>The exported questionnaire will contain these validation errors.</p>
-      }
+      <p>The exported questionnaire will contain these validation errors.</p>
       <lfb-restriction-conflicts [conflicts]="conflicts" />
     </div>
     <div class="modal-footer">
       <button type="button" class="btn btn-secondary" (click)="activeModal.dismiss()">Cancel</button>
       <button type="button" class="btn btn-primary" (click)="activeModal.close(true)">
-        {{action === 'import' ? 'Continue import' : action === 'preview' ? 'Preview anyway' : 'Export anyway'}}
+        Export anyway
       </button>
     </div>
   `
@@ -72,7 +61,6 @@ export class RestrictionConflictsComponent {
 export class RestrictionConflictDlgComponent {
   activeModal = inject(NgbActiveModal);
   @Input() conflicts: QuestionnaireRestrictionIssue[] = [];
-  @Input() action: 'import' | 'preview' | 'export' = 'import';
 
   get hasNumericErrors(): boolean { return this.conflicts.some(issue => issue.kind === 'numeric'); }
   get hasInputErrors(): boolean { return this.conflicts.some(issue => issue.kind !== 'pair'); }
