@@ -280,7 +280,8 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     const ret = [];
     this.selectedOptions.clear();
     const maxLength = rootProperty.getProperty('maxLength').value;
-    if(maxLength !== null && maxLength !== undefined && maxLength !== '') {
+    // Attachment rows offer only Maximum size and Mime type, including after a type change.
+    if(this.dataType !== 'attachment' && maxLength !== null && maxLength !== undefined && maxLength !== '') {
       ret.push({operator: 'maxLength', value: `${maxLength}`});
       this.selectedOptions.add('maxLength');
     }

@@ -1036,6 +1036,79 @@ test.describe('attachment data type', () => {
     }
   }
 
+  for (const type of ['string', 'integer']) {
+    test(`should clear incompatible restrictions when switching attachment to ${type} and back`, async ({page}) => {
+      await PWUtils.selectDataType(page, 'attachment');
+      const restrictions = page.locator('lfb-restrictions');
+      const rows = restrictions.locator('tbody tr');
+      const enable = restrictions.locator('[for^="booleanControlled_Yes"]');
+      await enable.click();
+      await rows.first().getByRole('combobox').first().selectOption({label: 'Maximum size'});
+      await page.getByRole('textbox', {name: 'Maximum size value'}).fill('5');
+      await page.getByRole('combobox', {name: 'Maximum size unit'}).selectOption({label: 'MB'});
+      for (const mime of ['application/pdf', 'image/png']) {
+        await restrictions.getByRole('button', {name: 'Add new restriction'}).click();
+        await rows.last().getByRole('combobox').first().selectOption({label: 'Mime type'});
+        await rows.last().locator('input[list]').fill(mime);
+      }
+      expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).item[0].extension).toEqual([
+        {url: MAX_SIZE_URL, valueDecimal: 5242880},
+        {url: MIME_TYPE_URL, valueCode: 'application/pdf'},
+        {url: MIME_TYPE_URL, valueCode: 'image/png'}
+      ]);
+
+      await PWUtils.selectDataType(page, type);
+      // With restrictions enabled, the table keeps one empty row ready for a new restriction.
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first().getByRole('textbox')).toHaveValue('');
+      await expect(rows.first().getByRole('textbox')).toBeDisabled();
+      await expect(restrictions.locator('input[list]')).toHaveCount(0);
+      for (const version of ['R4', 'R5']) {
+        const item = (await PWUtils.getQuestionnaireJSONWithoutUI(page, version)).item[0];
+        expect(item.type).toBe(type);
+        expect(item.extension || []).toEqual([]);
+      }
+      for (const [index, label, value] of [
+        [0, 'Maximum length', '8'], [1, 'Minimum length', '1'],
+        [2, type === 'string' ? 'Regex pattern' : 'Maximum value', type === 'string' ? '[a-z]+' : '10']
+      ] as const) {
+        if (index > 0) await restrictions.getByRole('button', {name: 'Add new restriction'}).click();
+        await rows.nth(index).getByRole('combobox').selectOption({label});
+        await rows.nth(index).getByRole('textbox').fill(value);
+      }
+      const beforeReturn = (await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).item[0];
+      expect(beforeReturn.maxLength).toBe(8);
+      expect(beforeReturn.extension).toHaveLength(2);
+
+      await PWUtils.selectDataType(page, 'attachment');
+      for (const version of ['R4', 'R5']) {
+        const item = (await PWUtils.getQuestionnaireJSONWithoutUI(page, version)).item[0];
+        expect(item.type).toBe('attachment');
+        expect(item.maxLength).toBeUndefined();
+        expect(item.extension || []).toEqual([]);
+      }
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first().getByRole('textbox')).toHaveValue('');
+      await expect(rows.first().getByRole('textbox')).toBeDisabled();
+      await expect(rows.first().getByRole('combobox').locator('option')).toHaveText(['Maximum size', 'Mime type']);
+      await rows.first().getByRole('combobox').selectOption({label: 'Maximum size'});
+      await page.getByRole('textbox', {name: 'Maximum size value'}).fill('2');
+      await page.getByRole('combobox', {name: 'Maximum size unit'}).selectOption({label: 'KB'});
+      await restrictions.getByRole('button', {name: 'Add new restriction'}).click();
+      await rows.last().getByRole('combobox').first().selectOption({label: 'Mime type'});
+      await rows.last().locator('input[list]').fill('text/plain');
+      await expect(restrictions.locator('.error-column .errors')).toHaveCount(0);
+      await expect(page.locator('tree-root fa-icon#error')).toHaveCount(0);
+      for (const version of ['R4', 'R5']) {
+        const item = (await PWUtils.getQuestionnaireJSON(page, version)).item[0];
+        expect(item.maxLength).toBeUndefined();
+        expect(item.extension).toEqual([
+          {url: MAX_SIZE_URL, valueDecimal: 2048}, {url: MIME_TYPE_URL, valueCode: 'text/plain'}
+        ]);
+      }
+    });
+  }
+
   test('should remove attachment restrictions when they are disabled', async ({ page }) => {
     await PWUtils.selectDataType(page, 'attachment');
     await PWUtils.expectDataTypeValue(page, /attachment/);
