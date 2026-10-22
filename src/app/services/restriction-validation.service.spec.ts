@@ -1,5 +1,5 @@
 import {RestrictionValidationService} from './restriction-validation.service';
-import {EXTENSION_URL_MAX_VALUE, EXTENSION_URL_MIN_VALUE, EXTENSION_URL_MIN_LENGTH, EXTENSION_URL_REGEX} from '../lib/constants/constants';
+import {EXTENSION_URL_MAX_VALUE, EXTENSION_URL_MIN_VALUE, EXTENSION_URL_MIN_LENGTH, EXTENSION_URL_REGEX, EXTENSION_URL_MIME_TYPE} from '../lib/constants/constants';
 
 describe('RestrictionValidationService', () => {
   const service = new RestrictionValidationService();
@@ -7,6 +7,34 @@ describe('RestrictionValidationService', () => {
     {operator: length ? 'minLength' : 'minValue', value: minimum},
     {operator: length ? 'maxLength' : 'maxValue', value: maximum}
   ];
+
+  it('should flag only malformed MIME occurrences and preserve repeatable values and metadata', () => {
+    const item: any = {linkId: 'report', type: 'attachment', extension: [
+      {url: EXTENSION_URL_MIME_TYPE, valueCode: 'not-a-mime-type', id: 'bad'},
+      {url: EXTENSION_URL_MIME_TYPE, valueCode: 'application/pdf', id: 'good'},
+      {url: EXTENSION_URL_MIME_TYPE, valueCode: 'text/plain; missing-value'},
+      {url: EXTENSION_URL_MIME_TYPE, valueCode: 'application/pdf', id: 'repeat'}
+    ]};
+    const questionnaire: any = {item: [{linkId: 'group', type: 'group', item: [item]}]};
+    const before = JSON.stringify(questionnaire);
+    const editable = service.rowsInItem(item).filter(row => row.operator === 'mimeType');
+    expect(editable.length).toBe(4);
+    const errors = service.fieldErrors('attachment', editable);
+    expect(errors.map(error => error.rowIndex)).toEqual([0, 2]);
+    expect(errors.every(error => error.code === RestrictionValidationService.MIME_ERROR_CODE)).toBeTrue();
+    expect(service.findAllInQuestionnaire(questionnaire).map(issue => [issue.name, issue.message])).toEqual([
+      ['Mime type', 'Mime type "not-a-mime-type" is invalid.'],
+      ['Mime type', 'Mime type "text/plain; missing-value" is invalid.']
+    ]);
+    expect(service.findMime('string', editable)).toEqual([]);
+    expect(JSON.stringify(questionnaire)).toBe(before);
+  });
+
+  it('should accept valid MIME parameters and empty-field removal while flagging unregistered or blank text', () => {
+    const values = ['text/plain; charset="utf-8"', ' application/pdf ', '', null, undefined, 'text/xxxx', ' '];
+    const errors = service.findMime('attachment', values.map(value => ({operator: 'mimeType', value})));
+    expect(errors.map(error => error.rowIndex)).toEqual([5, 6]);
+  });
 
   for (const pattern of ['[abc', '(test', 'a{2,1}', '*abc', '\\', '/[abc/i', '/test/zz', '/test/ii']) {
     it(`should flag malformed regex ${JSON.stringify(pattern)} without changing it`, () => {

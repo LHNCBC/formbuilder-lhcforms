@@ -98,13 +98,14 @@ export class SfFormWrapperComponent implements OnInit, OnChanges, AfterViewInit,
   validateRestrictions(value: any[], arrayProperty: ArrayProperty, rootProperty: PropertyGroup): any[] | null {
     const type = rootProperty.getProperty('type')?.value;
     const fieldErrors = this.restrictionValidationService.fieldErrors(type, value);
-    arrayProperty.forEachChild((row: PropertyGroup) => {
+    arrayProperty.forEachChild((row: PropertyGroup, rowIndex: string) => {
       const property = row.getProperty('value');
       if (!property) return;
       const operator = row.getProperty('operator')?.value;
       const otherErrors = (property._errors || []).filter(error =>
         !RestrictionValidationService.ERROR_CODES.includes(error.code));
-      const restrictionErrors = fieldErrors.filter(error => error.operator === operator)
+      const restrictionErrors = fieldErrors.filter(error => error.operator === operator &&
+        (error.rowIndex === undefined || error.rowIndex === Number(rowIndex)))
         .map(error => ({code: error.code, path: `#${property.path}`, message: error.message}));
       property.setErrors(otherErrors.length || restrictionErrors.length ? [...otherErrors, ...restrictionErrors] : null);
     });

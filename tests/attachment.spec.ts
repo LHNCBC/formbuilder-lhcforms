@@ -1,6 +1,7 @@
 import { test, expect, Locator } from '@playwright/test';
 import { MainPO } from './po/main-po';
 import { PWUtils } from './pw-utils';
+import fs from 'node:fs/promises';
 
 /**
  * End-to-end coverage for the "attachment" item data type:
@@ -966,6 +967,75 @@ test.describe('attachment data type', () => {
       [{ url: MAX_SIZE_URL, valueDecimal: 2 * 1024 * 1024 }], 'R4');
   });
 
+  const sizeRoundTrips = [
+    {label: 'zero-byte', text: '0', unit: 'MB', bytes: 0},
+    // 0.00048828125 KB is exactly half a byte; neighboring values straddle the rounding boundary.
+    {label: 'decimal rounding below half a byte', text: '0.000488281249', unit: 'KB', bytes: 0},
+    {label: 'decimal rounding at half a byte', text: '0.00048828125', unit: 'KB', bytes: 1},
+    {label: 'decimal rounding above half a byte', text: '0.000488281251', unit: 'KB', bytes: 1},
+    // 1.1 MB is 1153433.6 bytes and rounds up to 1153434 bytes.
+    {label: 'decimal rounding of a larger MB value', text: '1.1', unit: 'MB', bytes: 1153434}
+  ];
+  for (const entry of sizeRoundTrips) {
+    for (const version of ['R4', 'R5']) {
+      test(`should retain ${entry.label} Maximum size through Preview, ${version} download, and reimport`, async ({page}, testInfo) => {
+        await (await PWUtils.getItemTextField(page)).fill('Attachment size limit');
+        await PWUtils.selectDataType(page, 'attachment');
+        const restrictions = page.locator('lfb-restrictions');
+        await restrictions.locator('[for^="booleanControlled_Yes"]').click();
+        await restrictions.getByRole('combobox').first().selectOption({label: 'Maximum size'});
+        const size = page.getByRole('textbox', {name: 'Maximum size value'});
+        const unit = page.getByRole('combobox', {name: 'Maximum size unit'});
+        await unit.selectOption({label: entry.unit});
+        await size.fill('1');
+        await size.fill(entry.text);
+        await size.blur();
+        await expect(size).toHaveValue(entry.text);
+        await expect(size).not.toHaveAttribute('aria-invalid', 'true');
+        await expect(restrictions.locator('.error-column .errors')).toHaveCount(0);
+        await expect(page.locator('tree-root fa-icon#error')).toHaveCount(0);
+
+        const expectStoredSize = (questionnaire: any) => {
+          expect(questionnaire.item[0].type).toBe('attachment');
+          expect(questionnaire.item[0].extension.filter(extension => extension.url === MAX_SIZE_URL))
+            .toEqual([{url: MAX_SIZE_URL, valueDecimal: entry.bytes}]);
+        };
+        await PWUtils.clickMenuBarButton(page, 'Preview');
+        const preview = page.locator('lfb-preview-dlg');
+        await expect(preview.locator('.preview-restriction-warning')).toHaveCount(0);
+        await expect(preview.locator('wc-lhc-form input[type="file"]').first()).toBeVisible();
+        await preview.getByRole('tab', {name: 'View/Validate Questionnaire JSON', exact: true}).click();
+        await preview.getByRole('tab', {name: `${version} Version`, exact: true}).click();
+        await preview.getByRole('button', {name: 'Copy questionnaire to clipboard'}).click();
+        expectStoredSize(JSON.parse(await PWUtils.getClipboardContent(page)));
+        await preview.getByRole('button', {name: 'Close', exact: true}).click();
+
+        const downloading = page.waitForEvent('download');
+        await PWUtils.clickMenuBarDropdownItem(page, 'Export', `Export to file in FHIR ${version} format`);
+        const output = testInfo.outputPath(`size-limit.${version}.json`);
+        await (await downloading).saveAs(output);
+        const exported = JSON.parse(await fs.readFile(output, 'utf8'));
+        expectStoredSize(exported);
+
+        const choosing = page.waitForEvent('filechooser');
+        await PWUtils.clickMenuBarDropdownItem(page, 'Import', 'Import from file...');
+        await (await choosing).setFiles(output);
+        await PWUtils.clickDialogButton(page, {title: 'Replace existing form?'}, 'Continue');
+        await PWUtils.clickButton(page, 'Toolbar with button groups', 'Edit questions');
+        await PWUtils.clickTreeNode(page, 'Attachment size limit');
+        await PWUtils.expectDataTypeValue(page, /attachment/);
+        await expect(size).toHaveValue(String(entry.bytes));
+        await expect(unit.locator('option:checked')).toHaveText('Bytes');
+        await expect(size).not.toHaveAttribute('aria-invalid', 'true');
+        await expect(restrictions.locator('.error-column .errors')).toHaveCount(0);
+        await expect(page.locator('tree-root fa-icon#error')).toHaveCount(0);
+        const reopened = await PWUtils.getQuestionnaireJSON(page, version);
+        expectStoredSize(reopened);
+        expect(reopened.item).toEqual(exported.item);
+      });
+    }
+  }
+
   test('should remove attachment restrictions when they are disabled', async ({ page }) => {
     await PWUtils.selectDataType(page, 'attachment');
     await PWUtils.expectDataTypeValue(page, /attachment/);
@@ -999,7 +1069,79 @@ test.describe('attachment data type', () => {
       page, '/item/0/extension', MIME_TYPE_URL, [], 'R4');
   });
 
-  test('should reject invalid MIME types and normalize a valid value', async ({ page }) => {
+  for (const version of ['R4', 'R5']) {
+    test(`should preserve imported malformed MIME restrictions through ${version} Preview, export, reimport, and correction`, async ({page}, testInfo) => {
+      await (await PWUtils.getItemTextField(page)).fill('Current question');
+      const fixture = await PWUtils.uploadFile(page, 'attachment-malformed-mime.json', true);
+      const review = page.getByRole('dialog', {name: 'Review restriction issues', exact: true});
+      const messages = [
+        'Mime type "not-a-mime-type" is invalid.',
+        'Mime type "text/plain; missing-value" is invalid.'
+      ];
+      await expect(review.locator('tbody td:last-child')).toHaveText(messages);
+      await expect(review).not.toContainText('duplicated restriction');
+      await review.getByRole('button', {name: 'Continue import', exact: true}).click();
+      await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue(fixture.title);
+
+      await PWUtils.clickMenuBarButton(page, 'Preview');
+      const preview = page.locator('lfb-preview-dlg');
+      const warning = preview.locator('.preview-restriction-warning');
+      await expect(warning).toContainText('2 restriction issues.');
+      await warning.getByRole('button', {name: 'Show issues', exact: true}).click();
+      await expect(warning.locator('tbody td:last-child')).toHaveText(messages);
+      await preview.getByRole('tab', {name: 'View/Validate Questionnaire JSON', exact: true}).click();
+      await preview.getByRole('tab', {name: `${version} Version`, exact: true}).click();
+      await preview.getByRole('button', {name: 'Copy questionnaire to clipboard'}).click();
+      expect(JSON.parse(await PWUtils.getClipboardContent(page)).item).toEqual(fixture.item);
+      await preview.getByRole('button', {name: 'Close', exact: true}).click();
+
+      await PWUtils.clickMenuBarDropdownItem(page, 'Export', `Export to file in FHIR ${version} format`);
+      const exportReview = page.getByRole('dialog', {name: 'Invalid restrictions', exact: true});
+      await expect(exportReview.locator('tbody td:last-child')).toHaveText(messages);
+      const downloading = page.waitForEvent('download');
+      await exportReview.getByRole('button', {name: 'Export anyway'}).click();
+      const output = testInfo.outputPath(`invalid-mime.${version}.json`);
+      await (await downloading).saveAs(output);
+      expect(JSON.parse(await fs.readFile(output, 'utf8')).item).toEqual(fixture.item);
+
+      const choosing = page.waitForEvent('filechooser');
+      await PWUtils.clickMenuBarDropdownItem(page, 'Import', 'Import from file...');
+      await (await choosing).setFiles(output);
+      await PWUtils.clickDialogButton(page, {title: 'Replace existing form?'}, 'Continue');
+      await expect(review.locator('tbody td:last-child')).toHaveText(messages);
+      await review.getByRole('button', {name: 'Continue import', exact: true}).click();
+      await PWUtils.clickButton(page, 'Toolbar with button groups', 'Edit questions');
+      await PWUtils.clickAndToggleTreeNode(page, 'Details');
+      await expect(page.locator('tree-root fa-icon#error')).toHaveCount(2);
+      await PWUtils.clickTreeNode(page, 'Report');
+      const restrictions = page.locator('lfb-restrictions');
+      const inputs = restrictions.locator('input[list]');
+      await expect(inputs).toHaveCount(4);
+      for (const [index, text] of ['not-a-mime-type', 'application/pdf', 'application/pdf', 'text/plain; missing-value'].entries()) {
+        await expect(inputs.nth(index)).toHaveValue(text);
+        if (index === 0 || index === 3) await expect(inputs.nth(index)).toHaveAttribute('aria-invalid', 'true');
+        else await expect(inputs.nth(index)).not.toHaveAttribute('aria-invalid', 'true');
+      }
+      await expect(restrictions.locator('.error-column .errors')).toHaveCount(2);
+      await expect(restrictions.locator('.error-column [role="alert"]')).toHaveText(messages);
+      await expect(page.locator('mat-sidenav-content > div.mt-1 > ul > li.text-danger > ul > li')).toHaveText(messages);
+      expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, version)).item).toEqual(fixture.item);
+      await inputs.first().fill(' image/png ');
+      await expect(inputs.first()).not.toHaveAttribute('aria-invalid', 'true');
+      await expect(inputs.nth(3)).toHaveAttribute('aria-invalid', 'true');
+      await expect(restrictions.locator('.error-column .errors')).toHaveCount(1);
+      await inputs.nth(3).fill('');
+      await expect(restrictions.locator('.error-column .errors')).toHaveCount(0);
+      await expect(page.locator('tree-root fa-icon#error')).toHaveCount(0);
+      const expected = structuredClone(fixture);
+      expected.item[1].item[0].extension[0].valueCode = 'image/png';
+      expected.item[1].item[0].extension.splice(3, 1);
+      const corrected = await PWUtils.getQuestionnaireJSON(page, version);
+      expect(corrected.item).toEqual(expected.item);
+    });
+  }
+
+  test('should retain and flag invalid MIME types and normalize a valid value', async ({ page }) => {
     await PWUtils.selectDataType(page, 'attachment');
     await PWUtils.expectDataTypeValue(page, /attachment/);
 
@@ -1009,9 +1151,11 @@ test.describe('attachment data type', () => {
     const mimeTypeInput = page.locator('input[id^="__\$restrictions.0.value"]');
     await mimeTypeInput.fill('text/xxxx');
     await expect(mimeTypeInput).toHaveAttribute('aria-invalid', 'true');
-    await expect(page.getByText('Enter a valid IANA-registered MIME type')).toBeVisible();
+    await page.locator('lfb-restrictions .error-column .errors').hover();
+    await expect(page.locator('.mat-mdc-tooltip-show .mat-mdc-tooltip-surface')).toHaveText('Mime type "text/xxxx" is invalid.');
+    await mimeTypeInput.hover();
     await PWUtils.assertExtensionsInQuestionnaire(
-      page, '/item/0/extension', MIME_TYPE_URL, [], 'R4');
+      page, '/item/0/extension', MIME_TYPE_URL, [{url: MIME_TYPE_URL, valueCode: 'text/xxxx'}], 'R4');
 
     await mimeTypeInput.fill('  application/pdf  ');
     await expect(mimeTypeInput).not.toHaveAttribute('aria-invalid', 'true');

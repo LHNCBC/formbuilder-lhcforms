@@ -26,7 +26,7 @@ export interface RestrictionImportDuplicate {
   count: number;
 }
 
-/** One row per question and restriction, combining all findings for that restriction. */
+/** Combine findings per restriction; each invalid repeatable MIME occurrence has its own row. */
 export interface RestrictionImportIssue {
   item: fhir.QuestionnaireItem;
   name: string;
@@ -43,7 +43,7 @@ export class RestrictionImportService {
 
   /**
    * Review duplicates and validation errors throughout a questionnaire, including nested items.
-   * Continuing keeps the first occurrence of each; repeatable MIME restrictions are preserved.
+   * Continuing keeps the first occurrence of each singular restriction; all MIME values are preserved.
    * @param questionnaire - The incoming questionnaire; it is never modified.
    * @returns A resolved copy, or null when the import is canceled.
    */
@@ -55,11 +55,12 @@ export class RestrictionImportService {
     const visit = (items: fhir.QuestionnaireItem[] = []) => {
       items.forEach((item) => {
         const rows = new Map<string, RestrictionImportIssue>();
-        const rowFor = (operator: string): RestrictionImportIssue => {
-          if (!rows.has(operator)) {
-            rows.set(operator, {item, name: RESTRICTION_LABELS[operator], operator, messages: []});
+        const rowFor = (operator: string, rowIndex?: number): RestrictionImportIssue => {
+          const key = operator === 'mimeType' ? `${operator}:${rowIndex}` : operator;
+          if (!rows.has(key)) {
+            rows.set(key, {item, name: RESTRICTION_LABELS[operator], operator, messages: []});
           }
-          return rows.get(operator);
+          return rows.get(key);
         };
         Object.entries(duplicateRestrictionNames).forEach(([url, name]) => {
           const extensions = item.extension?.filter((extension) => extension.url === url) || [];
@@ -69,10 +70,10 @@ export class RestrictionImportService {
             rowFor(url.slice(url.lastIndexOf('/') + 1)).duplicate = duplicate;
           }
         });
-        // Read the first occurrence, matching the values retained after duplicate cleanup.
+        // Read singular restrictions' first occurrences and every repeatable MIME value.
         const errors = this.restrictionValidationService.fieldErrors(item.type,
           this.restrictionValidationService.rowsInItem(item));
-        errors.forEach(error => rowFor(error.operator).messages.push(error.message));
+        errors.forEach(error => rowFor(error.operator, error.rowIndex).messages.push(error.message));
         hasNumericErrors ||= errors.some(error => error.code === RestrictionNumericValue.ERROR_CODE);
         issues.push(...Array.from(rows.values()).sort((a, b) =>
           RESTRICTION_ORDER.indexOf(a.operator) - RESTRICTION_ORDER.indexOf(b.operator)));

@@ -123,7 +123,7 @@ export class ValidationService {
       error.code, '#/__$restrictions', error.message,
       node ? Util.getIndexPath(node).join('.') : '', [{linkId: item.linkId, id: item.id}]
     )) : null;
-    for (const [key, code] of [['restrictionPairs', RestrictionValidationService.ERROR_CODE], ['restrictionNumbers', RestrictionNumericValue.ERROR_CODE], ['restrictionRegex', RestrictionValidationService.REGEX_ERROR_CODE]]) {
+    for (const [key, code] of [['restrictionPairs', RestrictionValidationService.ERROR_CODE], ['restrictionNumbers', RestrictionNumericValue.ERROR_CODE], ['restrictionRegex', RestrictionValidationService.REGEX_ERROR_CODE], ['restrictionMime', RestrictionValidationService.MIME_ERROR_CODE]]) {
       const matching = errors?.filter(error => error.code === code);
       if (isSchemaFormValidation || matching?.length) {
         this.formService.updateValidationStatus(item.id, item.linkId, key, matching?.length ? matching : null);

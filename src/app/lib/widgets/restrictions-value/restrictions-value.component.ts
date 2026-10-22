@@ -24,7 +24,7 @@ interface SizeUnit {
  *  - `maxSize`  -> text plus a Bytes/KB/MB/GB unit selector. Valid sizes are stored
  *                  in bytes. Invalid text retains its unit for correction or export.
  *  - `mimeType` -> a text input backed by common suggestions and validated against the
- *                  IANA media type registry before it is stored.
+ *                  IANA media type registry. Invalid values are retained for correction.
  *  - anything else -> a plain text input, preserving the previous default behavior for
  *                  string/number restrictions.
  */
@@ -64,12 +64,11 @@ interface SizeUnit {
              name="{{name}}"
              [attr.id]="id"
              class="form-control form-control-sm"
-             [class.is-invalid]="isMimeType && mimeTypeInvalid"
              [class.invalid]="!!restrictionError"
              [attr.placeholder]="schema.placeholder || null"
              [attr.list]="isMimeType ? id + '_mime' : null"
-             [attr.aria-invalid]="(isMimeType && mimeTypeInvalid) || restrictionError ? 'true' : null"
-             [attr.aria-describedby]="restrictionError ? formProperty.parent.canonicalPathNotation + '.err' : isMimeType && mimeTypeInvalid ? id + '_mime_error' : null"
+             [attr.aria-invalid]="restrictionError ? 'true' : null"
+             [attr.aria-describedby]="restrictionError ? formProperty.parent.canonicalPathNotation + '.err' : null"
              [disabled]="isValueDisabled"
              [ngModel]="textValue"
              [ngModelOptions]="{standalone: true}"
@@ -80,11 +79,6 @@ interface SizeUnit {
             <option [value]="mime"></option>
           }
         </datalist>
-        @if (mimeTypeInvalid) {
-          <div class="invalid-feedback" [attr.id]="id + '_mime_error'" role="alert">
-            Enter a valid IANA-registered MIME type, such as application/pdf.
-          </div>
-        }
       }
     }
   `,
@@ -269,13 +263,10 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
       this.textValue = value === null || value === undefined ? '' : `${value}`;
       if (this.isMimeType) {
         const normalizedValue = this.textValue.trim();
-        this.mimeTypeInvalid = normalizedValue !== '' &&
-          !this.fhirService.isValidMimeType(normalizedValue);
-        if (this.mimeTypeInvalid) {
-          // Preserve the invalid text for correction, but do not retain it in the
-          // restriction model or export it as a FHIR valueCode.
-          this.setValueGuarded(null);
-        } else if (normalizedValue !== this.textValue) {
+        this.mimeTypeInvalid = this.textValue !== '' &&
+          !this.fhirService.isValidMimeType(this.textValue);
+        // Loading an invalid value must not clear it or shift repeatable extension metadata.
+        if (!this.mimeTypeInvalid && normalizedValue !== this.textValue) {
           this.textValue = normalizedValue;
           this.setValueGuarded(normalizedValue === '' ? null : normalizedValue);
         }
@@ -312,18 +303,18 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
   }
 
   /**
-   * Handle a change to the plain text value (all non-maxSize operators). MIME values
-   * are normalized and committed only when they are registered and syntactically valid.
+   * Handle a change to the plain text value (all non-maxSize operators). Valid MIME values
+   * are trimmed; invalid text remains available for correction and acknowledged export.
    * @param value - Text entered by the user.
    */
   onTextChange(value: string): void {
     this.textValue = value ?? '';
     if (this.isMimeType) {
       const normalizedValue = this.textValue.trim();
-      this.mimeTypeInvalid = normalizedValue !== '' &&
-        !this.fhirService.isValidMimeType(normalizedValue);
+      this.mimeTypeInvalid = this.textValue !== '' &&
+        !this.fhirService.isValidMimeType(this.textValue);
       this.setValueGuarded(
-        normalizedValue === '' || this.mimeTypeInvalid ? null : normalizedValue
+        this.textValue === '' ? null : this.mimeTypeInvalid ? this.textValue : normalizedValue
       );
     } else {
       this.mimeTypeInvalid = false;

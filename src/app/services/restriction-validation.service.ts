@@ -1,11 +1,19 @@
 import {Injectable} from '@angular/core';
 import fhir from 'fhir/r4';
 import {NumericRestrictionIssue, RestrictionNumericValue} from '../lib/restriction-numeric-value';
-import {EXTENSION_URL_REGEX} from '../lib/constants/constants';
+import {isValidMimeType} from '../lib/mime-type';
+import {EXTENSION_URL_MIME_TYPE, EXTENSION_URL_REGEX} from '../lib/constants/constants';
 
 export interface RestrictionRegexIssue {
   kind: 'regex';
   operator: 'regex';
+  message: string;
+}
+
+export interface RestrictionMimeIssue {
+  kind: 'mime';
+  operator: 'mimeType';
+  rowIndex: number;
   message: string;
 }
 
@@ -28,12 +36,13 @@ export const RESTRICTION_LABELS: Readonly<Record<string, string>> = {
   minValue: 'Minimum value',
   maxLength: 'Maximum length',
   minLength: 'Minimum length',
-  regex: 'Regex pattern'
+  regex: 'Regex pattern',
+  mimeType: 'Mime type'
 };
 export const RESTRICTION_ORDER = Object.keys(RESTRICTION_LABELS);
 
 export type QuestionnaireRestrictionIssue = (
-  (RestrictionPairConflict & {operator: string}) | NumericRestrictionIssue | RestrictionRegexIssue
+  (RestrictionPairConflict & {operator: string}) | NumericRestrictionIssue | RestrictionRegexIssue | RestrictionMimeIssue
 ) & {item: fhir.QuestionnaireItem; name: string};
 
 /** Validate restriction input without changing the author's values. */
@@ -41,7 +50,8 @@ export type QuestionnaireRestrictionIssue = (
 export class RestrictionValidationService {
   static readonly ERROR_CODE = 'RESTRICTION_PAIR_CONFLICT';
   static readonly REGEX_ERROR_CODE = 'RESTRICTION_REGEX_INVALID';
-  static readonly ERROR_CODES = [RestrictionValidationService.ERROR_CODE, RestrictionNumericValue.ERROR_CODE, RestrictionValidationService.REGEX_ERROR_CODE];
+  static readonly MIME_ERROR_CODE = 'RESTRICTION_MIME_INVALID';
+  static readonly ERROR_CODES = [RestrictionValidationService.ERROR_CODE, RestrictionNumericValue.ERROR_CODE, RestrictionValidationService.REGEX_ERROR_CODE, RestrictionValidationService.MIME_ERROR_CODE];
 
   /** Only complete, finite numeric inputs participate in pair comparisons. */
   private numericValue(value: unknown, integer: boolean, length: boolean): number | null {
@@ -89,9 +99,10 @@ export class RestrictionValidationService {
     const rows = [{operator: 'maxLength', value: item.maxLength as unknown}];
     const seen = new Set<string>();
     item.extension?.forEach(extension => {
-      const info = extension.url === EXTENSION_URL_REGEX && ['string', 'text'].includes(item.type)
+      const mime = item.type === 'attachment' && extension.url === EXTENSION_URL_MIME_TYPE;
+      const info = mime ? {operator: 'mimeType', field: 'valueCode'} : extension.url === EXTENSION_URL_REGEX && ['string', 'text'].includes(item.type)
         ? {operator: 'regex', field: 'valueString'} : RestrictionNumericValue.extensionField(item.type, extension);
-      if (info && !seen.has(info.operator)) {
+      if (info && (mime || !seen.has(info.operator))) {
         rows.push({operator: info.operator, value: extension[info.field]});
         seen.add(info.operator);
       }
@@ -121,10 +132,21 @@ export class RestrictionValidationService {
     return [{kind: 'regex', operator: 'regex', message: 'Regex pattern is invalid.'}];
   }
 
+  /** Check every repeatable MIME row, retaining its index so valid neighbors stay unmarked. */
+  findMime(type: string, rows: {operator: string; value: unknown}[] = []): RestrictionMimeIssue[] {
+    if (type !== 'attachment') return [];
+    return (rows || []).flatMap((row, rowIndex) =>
+      row.operator === 'mimeType' && row.value !== null && row.value !== undefined && row.value !== '' && !isValidMimeType(row.value)
+        ? [{kind: 'mime' as const, operator: 'mimeType' as const, rowIndex,
+            message: `Mime type ${JSON.stringify(row.value)} is invalid.`}] : []);
+  }
+
   /** Use the same field messages for row tooltips and the item's error summary. */
-  fieldErrors(type: string, rows: {operator: string; value: unknown}[] = []): {operator: string; code: string; message: string}[] {
-    const errors = this.findNumeric(type, rows).map(issue => ({operator: issue.operator, code: RestrictionNumericValue.ERROR_CODE, message: issue.message}));
+  fieldErrors(type: string, rows: {operator: string; value: unknown}[] = []): {operator: string; code: string; message: string; rowIndex?: number}[] {
+    const errors: {operator: string; code: string; message: string; rowIndex?: number}[] = this.findNumeric(type, rows).map(issue => ({operator: issue.operator, code: RestrictionNumericValue.ERROR_CODE, message: issue.message}));
     errors.push(...this.findRegex(type, rows).map(issue => ({operator: issue.operator, code: RestrictionValidationService.REGEX_ERROR_CODE, message: issue.message})));
+    errors.push(...this.findMime(type, rows).map(issue => ({operator: issue.operator,
+      code: RestrictionValidationService.MIME_ERROR_CODE, message: issue.message, rowIndex: issue.rowIndex})));
     this.findPairs(type, rows).forEach(conflict => {
       [conflict.minimumOperator, conflict.maximumOperator].forEach(operator => errors.push({
         operator, code: RestrictionValidationService.ERROR_CODE, message: this.messageForOperator(conflict, operator)
@@ -141,7 +163,7 @@ export class RestrictionValidationService {
         [conflict.minimumOperator, conflict.maximumOperator].map(operator => ({
           ...conflict, operator, message: this.messageForOperator(conflict, operator)
         })));
-      const itemIssues = [...pairs, ...this.findNumeric(item.type, rows), ...this.findRegex(item.type, rows)]
+      const itemIssues = [...pairs, ...this.findNumeric(item.type, rows), ...this.findRegex(item.type, rows), ...this.findMime(item.type, rows)]
         .map(issue => ({...issue, item, name: RESTRICTION_LABELS[issue.operator]}))
         .sort((a, b) => RESTRICTION_ORDER.indexOf(a.operator) - RESTRICTION_ORDER.indexOf(b.operator));
       issues.push(...itemIssues);
