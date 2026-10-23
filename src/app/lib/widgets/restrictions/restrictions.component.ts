@@ -156,9 +156,14 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
   ngOnInit(): void {
     super.ngOnInit();
     let sub = this.formProperty.root.getProperty('type').valueChanges.subscribe((type) => {
+      const previousType = this.dataType;
       this.dataType = type;
       this.appliedOptions = RestrictionsComponent.typeToOptions[type];
       const restrictions = this.getRestrictions(this.formProperty.root, this.appliedOptions);
+      // A deliberate type change converts compatible bounds; loading another item preserves its fields.
+      if(previousType && previousType !== type && !this.formService.loading) {
+        restrictions.forEach(restriction => delete restriction.__$valueField);
+      }
       this.updateSelectedOptions(restrictions);
       this.formProperty.setValue(restrictions, true);
     });
@@ -363,21 +368,23 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
 
     restrictions.forEach((restriction, index) => {
       const numeric = RestrictionNumericValue.isNumeric(this.dataType, option);
-      let value = numeric ? RestrictionNumericValue.serialize(this.dataType, option, restriction.value) : this.getValue(restriction.value, fieldInfo.fieldType);
+      const valueField = restriction.__$valueField || fieldInfo.fieldName;
+      const sourceType = restriction.__$valueField === 'valueInteger' ? 'integer' : 'decimal';
+      let value = numeric ? RestrictionNumericValue.serialize(restriction.__$valueField ? sourceType : this.dataType, option, restriction.value) : this.getValue(restriction.value, fieldInfo.fieldType);
       if(index < extensionIndices.length) {
         const extension = extensions[extensionIndices[index]];
-        if (numeric && RestrictionNumericValue.issue(this.dataType, option, restriction.value) &&
-          String(extension[fieldInfo.fieldName]) === restriction.value) value = extension[fieldInfo.fieldName];
+        if (numeric && (restriction.__$valueField || RestrictionNumericValue.issue(this.dataType, option, restriction.value)) &&
+          String(extension[valueField]) === restriction.value) value = extension[valueField];
         const valueFields = Object.keys(extension).filter((key) => /^value/.test(key));
-        if(valueFields.length !== 1 || valueFields[0] !== fieldInfo.fieldName ||
-          extension[fieldInfo.fieldName] !== value) {
+        if(valueFields.length !== 1 || valueFields[0] !== valueField ||
+          extension[valueField] !== value) {
           valueFields.forEach((key) => delete extension[key]);
-          extension[fieldInfo.fieldName] = value;
+          extension[valueField] = value;
           changed = true;
         }
       }
       else {
-        extensions.push({url: extUrl, [fieldInfo.fieldName]: value} as fhir.Extension);
+        extensions.push({url: extUrl, [valueField]: value} as fhir.Extension);
         changed = true;
       }
     });
@@ -424,7 +431,10 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     const operator = RestrictionsComponent.extUrlToOptionsMap[ext.url];
     const valField = this.getValueFieldName(operator, this.dataType);
     if(valField.fieldName) {
-      ret = {operator, value: `${ext[valField.fieldName]}`};
+      const numericField = RestrictionNumericValue.extensionField(this.dataType, ext)?.field;
+      const field = numericField || valField.fieldName;
+      ret = {operator, value: `${ext[field]}`};
+      if(numericField && numericField !== valField.fieldName) ret.__$valueField = numericField;
     }
     return ret;
   }

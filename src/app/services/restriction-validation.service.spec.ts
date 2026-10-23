@@ -8,6 +8,24 @@ describe('RestrictionValidationService', () => {
     {operator: length ? 'maxLength' : 'maxValue', value: maximum}
   ];
 
+  it('should report numeric field mismatches consistently without comparing mismatched bounds', () => {
+    const item: any = {linkId: 'decimal', type: 'decimal', extension: [
+      {url: EXTENSION_URL_MIN_VALUE, valueInteger: 20, id: 'keep'},
+      {url: EXTENSION_URL_MAX_VALUE, valueDecimal: 10}
+    ]};
+    const before = JSON.stringify(item);
+    const editable = service.rowsInItem(item);
+    expect(editable.find(row => row.operator === 'minValue')).toEqual({operator: 'minValue', value: 20, __$valueField: 'valueInteger'});
+    expect(service.fieldErrors('decimal', editable)).toEqual([
+      {operator: 'minValue', code: 'RESTRICTION_NUMBER_INVALID', message: 'Minimum value uses integer, but this question requires decimal.'}
+    ]);
+    expect(service.findAllInQuestionnaire({item: [item]} as any).map(issue => issue.message))
+      .toEqual(['Minimum value uses integer, but this question requires decimal.']);
+    expect(JSON.stringify(item)).toBe(before);
+    delete editable.find(row => row.operator === 'minValue').__$valueField;
+    expect(service.findPairs('decimal', editable).length).toBe(1);
+  });
+
   it('should flag only malformed MIME occurrences and preserve repeatable values and metadata', () => {
     const item: any = {linkId: 'report', type: 'attachment', extension: [
       {url: EXTENSION_URL_MIME_TYPE, valueCode: 'not-a-mime-type', id: 'bad'},

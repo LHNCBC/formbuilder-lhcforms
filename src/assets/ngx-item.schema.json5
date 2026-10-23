@@ -163,6 +163,11 @@
             "type": "string",
             "title": "Value",
             "widget": {"id": "restrictions-value"}
+          },
+          "__$valueField": {
+            "description": "Original numeric restriction field retained until the value is edited.",
+            "type": "string",
+            "widget": {"id": "hidden"}
           }
         },
         "additionalProperties": false,

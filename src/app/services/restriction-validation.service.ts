@@ -1,6 +1,6 @@
 import {Injectable} from '@angular/core';
 import fhir from 'fhir/r4';
-import {NumericRestrictionIssue, RestrictionNumericValue} from '../lib/restriction-numeric-value';
+import {NumericRestrictionIssue, RestrictionNumericValue, RestrictionRow} from '../lib/restriction-numeric-value';
 import {isValidMimeType} from '../lib/mime-type';
 import {EXTENSION_URL_MIME_TYPE, EXTENSION_URL_REGEX} from '../lib/constants/constants';
 
@@ -60,7 +60,7 @@ export class RestrictionValidationService {
   }
 
   /** Validate editable rows; a missing or malformed side is not a contradictory pair. */
-  findPairs(type: string, restrictions: {operator: string; value: unknown}[] = []): RestrictionPairConflict[] {
+  findPairs(type: string, restrictions: RestrictionRow[] = []): RestrictionPairConflict[] {
     const conflicts: RestrictionPairConflict[] = [];
     const numericType = type === 'integer' || type === 'decimal';
     const pairs = [];
@@ -70,8 +70,12 @@ export class RestrictionValidationService {
     }
     pairs.forEach((pair) => {
       const integer = pair.length || type === 'integer';
-      const minimum = this.numericValue(restrictions?.find(row => row.operator === pair.minimum)?.value, integer, pair.length);
-      const maximum = this.numericValue(restrictions?.find(row => row.operator === pair.maximum)?.value, integer, pair.length);
+      const minimumRow = restrictions?.find(row => row.operator === pair.minimum);
+      const maximumRow = restrictions?.find(row => row.operator === pair.maximum);
+      if ([minimumRow, maximumRow].some(row => row &&
+        RestrictionNumericValue.issue(type, row.operator, row.value, row.__$valueField))) return;
+      const minimum = this.numericValue(minimumRow?.value, integer, pair.length);
+      const maximum = this.numericValue(maximumRow?.value, integer, pair.length);
       if (minimum !== null && maximum !== null && minimum > maximum) {
         conflicts.push({kind: 'pair', minimumOperator: pair.minimum, maximumOperator: pair.maximum, minimum, maximum,
           message: `Minimum ${pair.name} must be less than or equal to maximum ${pair.name}.`});
@@ -95,23 +99,27 @@ export class RestrictionValidationService {
   }
 
   /** Read values without coercion, before an item editor has been opened. */
-  rowsInItem(item: fhir.QuestionnaireItem): {operator: string; value: unknown}[] {
-    const rows = [{operator: 'maxLength', value: item.maxLength as unknown}];
+  rowsInItem(item: fhir.QuestionnaireItem): RestrictionRow[] {
+    const rows: RestrictionRow[] = [{operator: 'maxLength', value: item.maxLength as unknown}];
     const seen = new Set<string>();
     item.extension?.forEach(extension => {
       const mime = item.type === 'attachment' && extension.url === EXTENSION_URL_MIME_TYPE;
       const info = mime ? {operator: 'mimeType', field: 'valueCode'} : extension.url === EXTENSION_URL_REGEX && ['string', 'text'].includes(item.type)
         ? {operator: 'regex', field: 'valueString'} : RestrictionNumericValue.extensionField(item.type, extension);
       if (info && (mime || !seen.has(info.operator))) {
-        rows.push({operator: info.operator, value: extension[info.field]});
+        const row: RestrictionRow = {operator: info.operator, value: extension[info.field]};
+        if (['minValue', 'maxValue'].includes(info.operator) && info.field !== RestrictionNumericValue.expectedField(item.type, info.operator)) {
+          row.__$valueField = info.field;
+        }
+        rows.push(row);
         seen.add(info.operator);
       }
     });
     return rows;
   }
 
-  findNumeric(type: string, rows: {operator: string; value: unknown}[] = []): NumericRestrictionIssue[] {
-    return (rows || []).map(row => RestrictionNumericValue.issue(type, row.operator, row.value)).filter(issue => !!issue);
+  findNumeric(type: string, rows: RestrictionRow[] = []): NumericRestrictionIssue[] {
+    return (rows || []).map(row => RestrictionNumericValue.issue(type, row.operator, row.value, row.__$valueField)).filter(issue => !!issue);
   }
 
   /** Match LHC-Forms' JavaScript pattern and optional /pattern/flags syntax; compile only. */
@@ -142,7 +150,7 @@ export class RestrictionValidationService {
   }
 
   /** Use the same field messages for row tooltips and the item's error summary. */
-  fieldErrors(type: string, rows: {operator: string; value: unknown}[] = []): {operator: string; code: string; message: string; rowIndex?: number}[] {
+  fieldErrors(type: string, rows: RestrictionRow[] = []): {operator: string; code: string; message: string; rowIndex?: number}[] {
     const errors: {operator: string; code: string; message: string; rowIndex?: number}[] = this.findNumeric(type, rows).map(issue => ({operator: issue.operator, code: RestrictionNumericValue.ERROR_CODE, message: issue.message}));
     errors.push(...this.findRegex(type, rows).map(issue => ({operator: issue.operator, code: RestrictionValidationService.REGEX_ERROR_CODE, message: issue.message})));
     errors.push(...this.findMime(type, rows).map(issue => ({operator: issue.operator,

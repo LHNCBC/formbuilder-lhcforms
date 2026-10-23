@@ -309,6 +309,10 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
    */
   onTextChange(value: string): void {
     this.textValue = value ?? '';
+    // An explicit edit corrects the value[x] field; unrelated changes retain the imported field.
+    const originalField = this.formProperty.parent?.getProperty('__$valueField');
+    // The value commit below updates the row with both changes together.
+    if(originalField?.value) originalField.setValue(null, true);
     if (this.isMimeType) {
       const normalizedValue = this.textValue.trim();
       this.mimeTypeInvalid = this.textValue !== '' &&

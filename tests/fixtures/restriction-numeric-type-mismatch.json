@@ -1,0 +1,49 @@
+{
+  "resourceType": "Questionnaire",
+  "title": "Numeric restriction type mismatches",
+  "status": "draft",
+  "item": [
+    {
+      "linkId": "decimal-with-integer-bounds",
+      "text": "Decimal question with integer bounds",
+      "type": "decimal",
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/minValue",
+          "valueInteger": 0,
+          "id": "integer-minimum"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/maxValue",
+          "valueInteger": 10,
+          "id": "integer-maximum"
+        },
+        {
+          "url": "http://example.org/decimal-metadata",
+          "valueString": "Preserve decimal question metadata"
+        }
+      ]
+    },
+    {
+      "linkId": "integer-with-decimal-bounds",
+      "text": "Integer question with decimal bounds",
+      "type": "integer",
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/minValue",
+          "valueDecimal": 0.5,
+          "id": "decimal-minimum"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/maxValue",
+          "valueDecimal": 10.5,
+          "id": "decimal-maximum"
+        },
+        {
+          "url": "http://example.org/integer-metadata",
+          "valueString": "Preserve integer question metadata"
+        }
+      ]
+    }
+  ]
+}

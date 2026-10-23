@@ -4,6 +4,46 @@ import {Util} from './util';
 const url = (name: string) => `http://hl7.org/fhir/StructureDefinition/${name}`;
 
 describe('numeric restriction input', () => {
+  for (const [type, operator, field, value] of [
+    ['decimal', 'minValue', 'valueInteger', 0],
+    ['decimal', 'maxValue', 'valueInteger', 10],
+    ['integer', 'minValue', 'valueDecimal', 0],
+    ['integer', 'maxValue', 'valueDecimal', 10.5]
+  ] as const) {
+    it(`should read and flag ${type} ${operator} stored in ${field} without coercion`, () => {
+      const extension = {url: url(operator), [field]: value};
+      const before = JSON.stringify(extension);
+      expect(Numeric.extensionField(type, extension)).toEqual({operator, field});
+      const sourceType = field === 'valueInteger' ? 'integer' : 'decimal';
+      expect(Numeric.issue(type, operator, value, field)?.message)
+        .toBe(`${Numeric.NAMES[operator]} uses ${sourceType}, but this question requires ${type}.`);
+      expect(JSON.stringify(extension)).toBe(before);
+    });
+  }
+
+  it('should preserve mismatched numeric fields, zero, and metadata through cleanup and R4/R5 conversion', () => {
+    const original: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {linkId: 'details', type: 'group', item: [
+        {linkId: 'decimal', type: 'decimal', extension: [
+          {url: url('minValue'), valueInteger: 0, id: 'integer-minimum'},
+          {url: url('maxValue'), valueInteger: 10},
+          {url: 'http://example.org/metadata', valueString: 'Keep this extension'}
+        ]},
+        {linkId: 'integer', type: 'integer', extension: [
+          {url: url('minValue'), valueDecimal: 0.5},
+          {url: url('maxValue'), valueDecimal: 10.5, id: 'decimal-maximum'}
+        ]}
+      ]}
+    ]};
+    const before = JSON.stringify(original);
+    const cleaned = Util.convertToQuestionnaireJSON(original);
+    expect(cleaned.item).toEqual(original.item);
+    const r5 = Util.convertQuestionnaire(cleaned, 'R5');
+    expect(r5.item).toEqual(original.item);
+    expect(Util.convertQuestionnaire(r5, 'R4').item).toEqual(original.item);
+    expect(JSON.stringify(original)).toBe(before);
+  });
+
   it('should give one short, specific correction for each invalid input', () => {
     for (const [type, operator, value, message] of [
       ['string', 'maxLength', ' ', 'Maximum length cannot be empty.'],

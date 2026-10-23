@@ -2,6 +2,13 @@ import fhir from 'fhir/r4';
 import copy from 'fast-copy';
 import {EXTENSION_URL_MAX_SIZE, EXTENSION_URL_MAX_VALUE, EXTENSION_URL_MIN_LENGTH, EXTENSION_URL_MIN_VALUE} from './constants/constants';
 
+export interface RestrictionRow {
+  operator: string;
+  value: unknown;
+  /** Original numeric field retained until this restriction is explicitly edited. */
+  __$valueField?: string;
+}
+
 export interface NumericRestrictionIssue {
   kind: 'numeric';
   operator: string;
@@ -54,12 +61,17 @@ export class RestrictionNumericValue {
   }
 
   /** Empty fields mean removal; whitespace and other malformed input remain errors. */
-  static issue(type: string, operator: string, value: unknown): NumericRestrictionIssue | null {
+  static issue(type: string, operator: string, value: unknown, valueField?: string): NumericRestrictionIssue | null {
     if (!this.isNumeric(type, operator) || value === null || value === undefined || value === '') return null;
+    const name = this.NAMES[operator];
+    if (['minValue', 'maxValue'].includes(operator) && valueField && valueField !== this.expectedField(type, operator)) {
+      const sourceType = valueField === 'valueInteger' ? 'integer' : 'decimal';
+      return {kind: 'numeric', operator, name, value,
+        message: `${name} uses ${sourceType}, but this question requires ${type}.`};
+    }
     const length = operator === 'minLength' || operator === 'maxLength';
     const integer = length || type === 'integer';
     const number = this.parse(value, integer);
-    const name = this.NAMES[operator];
     if (operator === 'maxSize') {
       if (number !== null && number >= 0 && number <= this.SIZE_MAX) return null;
     } else if (length) {
@@ -112,13 +124,19 @@ export class RestrictionNumericValue {
     return match ? {text: match[1], unit: match[2]} : {text, unit: 'B'};
   }
 
+  static expectedField(type: string, operator: string): string {
+    return operator === 'minLength' || type === 'integer' ? 'valueInteger' : 'valueDecimal';
+  }
+
   static extensionField(type: string, extension: fhir.Extension): {operator: string; field: string} | null {
     const operator = {
       [EXTENSION_URL_MIN_LENGTH]: 'minLength', [EXTENSION_URL_MIN_VALUE]: 'minValue',
       [EXTENSION_URL_MAX_VALUE]: 'maxValue', [EXTENSION_URL_MAX_SIZE]: 'maxSize'
     }[extension.url];
     if (!this.isNumeric(type, operator)) return null;
-    const field = operator === 'minLength' || type === 'integer' ? 'valueInteger' : 'valueDecimal';
+    let field = this.expectedField(type, operator);
+    const alternate = field === 'valueInteger' ? 'valueDecimal' : 'valueInteger';
+    if (['minValue', 'maxValue'].includes(operator) && !(field in extension) && alternate in extension) field = alternate;
     return {operator, field};
   }
 
@@ -138,10 +156,11 @@ export class RestrictionNumericValue {
         const occurrence = occurrences.get(extension.url) || 0;
         occurrences.set(extension.url, occurrence + 1);
         const info = this.extensionField(item.type, extension);
-        if (info && this.issue(item.type, info.operator, extension[info.field])) {
+        if (info && this.issue(item.type, info.operator, extension[info.field], info.field)) {
           entry.extensions.push({url: extension.url, occurrence, field: info.field, value: extension[info.field]});
           // A valid placeholder keeps the extension and its metadata in the normal cleanup path.
-          extension[info.field] = 0;
+          delete extension[info.field];
+          extension[this.expectedField(item.type, info.operator)] = 0;
         }
       });
       if ('maxLength' in entry || entry.extensions.length) retained.push(entry);
@@ -157,7 +176,10 @@ export class RestrictionNumericValue {
       if ('maxLength' in entry) item.maxLength = entry.maxLength as any;
       entry.extensions.forEach(saved => {
         const extension = item.extension?.filter(candidate => candidate.url === saved.url)[saved.occurrence];
-        if (extension) extension[saved.field] = saved.value;
+        if (extension) {
+          Object.keys(extension).filter(key => /^value[A-Z]/.test(key)).forEach(key => delete extension[key]);
+          extension[saved.field] = saved.value;
+        }
       });
     });
     return result;
