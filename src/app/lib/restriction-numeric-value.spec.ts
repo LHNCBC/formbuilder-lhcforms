@@ -49,10 +49,24 @@ describe('numeric restriction input', () => {
       ['string', 'maxLength', ' ', 'Maximum length cannot be empty.'],
       ['integer', 'maxValue', '10abc', 'Maximum value must be numeric.'],
       ['integer', 'minValue', '1.5', 'Minimum value must be a whole number.'],
+      ['integer', 'minValue', '5 ', 'Minimum value cannot contain spaces.'],
+      ['integer', 'minValue', '1,000', 'Minimum value must be entered without commas.'],
+      ['integer', 'minValue', '0x10', 'Minimum value does not support hexadecimal notation.'],
+      ['integer', 'minValue', '1e3', 'Minimum value must be entered without exponent notation.'],
+      ['integer', 'maxValue', '+0XFF', 'Maximum value does not support hexadecimal notation.'],
+      ['integer', 'minValue', '1e999', 'Minimum value must be a finite number.'],
+      ['integer', 'maxValue', '1e10', 'Maximum value is outside the supported range.'],
+      ['decimal', 'minValue', ' 1.5', 'Minimum value cannot contain spaces.'],
+      ['decimal', 'maxValue', '1,000.5', 'Maximum value must be entered without commas.'],
+      ['string', 'maxLength', '1e3', 'Maximum length must be entered without exponent notation.'],
+      ['decimal', 'minLength', '1E+3', 'Minimum length must be entered without exponent notation.'],
       ['string', 'minLength', '-1', 'Minimum length cannot be negative.'],
       ['attachment', 'maxSize', '-1 MB', 'Maximum size cannot be negative.'],
       ['attachment', 'maxSize', '  KB', 'Maximum size cannot be empty.'],
       ['attachment', 'maxSize', 'abc GB', 'Maximum size must be numeric.'],
+      ['attachment', 'maxSize', '5  MB', 'Maximum size cannot contain spaces.'],
+      ['attachment', 'maxSize', '1,000 KB', 'Maximum size must be entered without commas.'],
+      ['attachment', 'maxSize', '0x10 B', 'Maximum size does not support hexadecimal notation.'],
       ['decimal', 'minValue', 'Infinity', 'Minimum value must be a finite number.'],
       ['integer', 'maxValue', '2147483648', 'Maximum value is outside the supported range.'],
       ['attachment', 'maxSize', '1e308 GB', 'Maximum size is outside the supported range.'],
@@ -60,7 +74,7 @@ describe('numeric restriction input', () => {
     ]) expect(Numeric.issue(type, operator, value)?.message).toBe(message);
   });
 
-  for (const invalid of ['10abc', 'abc', ' ', '1.5', '2147483648', '-2147483649', 'Infinity', 'NaN', '1e2']) {
+  for (const invalid of ['10abc', 'abc', ' ', '5 ', '1,000', '0x10', '1.5', '2147483648', '-2147483649', 'Infinity', 'NaN', '1e2']) {
     it(`should retain invalid integer text ${JSON.stringify(invalid)}`, () => {
       expect(Numeric.issue('integer', 'maxValue', invalid)).not.toBeNull();
       expect(Numeric.serialize('integer', 'maxValue', invalid)).toBe(invalid);

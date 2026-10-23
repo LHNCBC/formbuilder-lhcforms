@@ -90,6 +90,9 @@ export class RestrictionNumericValue {
     const size = operator === 'maxSize' ? this.splitSize(value) : null;
     const text = size ? size.text : String(value);
     if (!text.trim()) return 'cannot be empty';
+    if (/\s/.test(text)) return 'cannot contain spaces';
+    if (text.includes(',')) return 'must be entered without commas';
+    if (/^[+-]?0x[0-9a-f]+$/i.test(text)) return 'does not support hexadecimal notation';
     if (/^[+-]?(Infinity|NaN)$/.test(text)) return 'must be a finite number';
     if (!this.DECIMAL_PATTERN.test(text)) return 'must be numeric';
     const number = Number(text);
@@ -97,6 +100,7 @@ export class RestrictionNumericValue {
     if ((length || size) && number < 0) return 'cannot be negative';
     if ((integer && (number < this.INTEGER_MIN || number > this.INTEGER_MAX)) ||
         (size && number * this.SIZE_FACTORS[size.unit] > this.SIZE_MAX)) return 'is outside the supported range';
+    if (integer && /e/i.test(text)) return 'must be entered without exponent notation';
     if (integer && !this.INTEGER_PATTERN.test(text)) return 'must be a whole number';
     if (size && this.parse(text, false) !== null) return 'must be numeric';
     return 'exceeds the supported precision';
