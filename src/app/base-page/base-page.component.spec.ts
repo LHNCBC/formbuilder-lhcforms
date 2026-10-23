@@ -155,6 +155,31 @@ describe('BasePageComponent', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  describe('LOINC loading from the starting screen', () => {
+    for (const loaded of [true, false]) {
+      it(`should ${loaded ? 'open the form editor' : 'stay on the starting screen'} after the questionnaire load ${loaded ? 'succeeds' : 'is canceled'}`, fakeAsync(() => {
+        const incoming: any = {resourceType: 'Questionnaire', status: 'draft', title: 'LOINC sample'};
+        component.startOption = 'existing';
+        component.importOption = 'loinc';
+        spyOn(TestBed.inject(NgbModal), 'open').and.returnValue({result: Promise.resolve('A2-manual-test')} as any);
+        spyOn(component['dataSrv'], 'getLoincFormData').and.returnValue(of(incoming));
+        let finish: (success: boolean) => void;
+        const load = spyOn(component, 'setQuestionnaire').and.returnValue(new Promise(resolve => finish = resolve));
+        const navigate = spyOn(component, 'setStep');
+
+        component.onContinue();
+        flushMicrotasks();
+        expect(load).toHaveBeenCalledOnceWith(incoming);
+        expect(navigate).not.toHaveBeenCalled();
+
+        finish(loaded);
+        flushMicrotasks();
+        if(loaded) expect(navigate).toHaveBeenCalledOnceWith('fl-editor');
+        else expect(navigate).not.toHaveBeenCalled();
+      }));
+    }
+  });
+
   describe('restriction conflict warnings', () => {
     const conflicting: any = {resourceType: 'Questionnaire', status: 'draft', item: [
       {linkId: 'score', text: 'Score', type: 'integer', extension: [

@@ -509,9 +509,11 @@ export class BasePageComponent implements OnInit, OnDestroy {
     }
     else if (this.importOption === 'loinc') {
       this.modalService.open(this.loincSearchDlg).result.then((qId)=>{
-        this.dataSrv.getLoincFormData(qId).subscribe((data) => {
-          this.setQuestionnaire(data);
-          this.setStep('fl-editor');
+        this.dataSrv.getLoincFormData(qId).subscribe(async (data) => {
+          const loaded = await this.setQuestionnaire(data);
+          if(loaded) {
+            this.setStep('fl-editor');
+          }
         });
       }, ()=>{});
     }
