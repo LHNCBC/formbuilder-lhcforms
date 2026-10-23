@@ -1,0 +1,58 @@
+{
+  "resourceType": "Questionnaire",
+  "meta": {
+    "profile": ["http://hl7.org/fhir/5.0/StructureDefinition/Questionnaire"]
+  },
+  "title": "Restriction value field mismatches",
+  "status": "draft",
+  "item": [
+    {
+      "linkId": "size",
+      "text": "Attachment with wrong maximum size field",
+      "type": "attachment",
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/maxSize",
+          "valueInteger": 1024,
+          "id": "original-size"
+        }
+      ]
+    },
+    {
+      "linkId": "length",
+      "text": "Text with wrong minimum length field",
+      "type": "string",
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/minLength",
+          "valueDecimal": 2,
+          "id": "original-length"
+        }
+      ]
+    },
+    {
+      "linkId": "pattern",
+      "text": "Text with wrong regex field",
+      "type": "string",
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/regex",
+          "valueCode": "[abc",
+          "id": "original-pattern"
+        }
+      ]
+    },
+    {
+      "linkId": "mime",
+      "text": "Attachment with wrong MIME field",
+      "type": "attachment",
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/mimeType",
+          "valueString": "application/pdf",
+          "id": "original-mime"
+        }
+      ]
+    }
+  ]
+}

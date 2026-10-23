@@ -330,9 +330,9 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     Object.keys(RestrictionsComponent.optionsDef).forEach((opt) => {
       const optionRestrictions = (restrictions || []).filter((restriction) => {
         return restriction.operator === opt &&
-          restriction.value !== null &&
+          (restriction.__$valueField || (restriction.value !== null &&
           restriction.value !== undefined &&
-          `${restriction.value}` !== '';
+          `${restriction.value}` !== ''));
       });
       if(opt === 'maxLength') {
         this.updateMaxLength(optionRestrictions[0]?.value || null);
@@ -369,12 +369,17 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     restrictions.forEach((restriction, index) => {
       const numeric = RestrictionNumericValue.isNumeric(this.dataType, option);
       const valueField = restriction.__$valueField || fieldInfo.fieldName;
-      const sourceType = restriction.__$valueField === 'valueInteger' ? 'integer' : 'decimal';
-      let value = numeric ? RestrictionNumericValue.serialize(restriction.__$valueField ? sourceType : this.dataType, option, restriction.value) : this.getValue(restriction.value, fieldInfo.fieldType);
+      let value = restriction.__$valueField
+        ? valueField === 'valueInteger' ? RestrictionNumericValue.parse(restriction.value, true) ?? restriction.value
+          : valueField === 'valueDecimal' ? RestrictionNumericValue.parse(restriction.value, false) ?? restriction.value
+            : restriction.value
+        : numeric ? RestrictionNumericValue.serialize(this.dataType, option, restriction.value)
+          : this.getValue(restriction.value, fieldInfo.fieldType);
       if(index < extensionIndices.length) {
         const extension = extensions[extensionIndices[index]];
-        if (numeric && (restriction.__$valueField || RestrictionNumericValue.issue(this.dataType, option, restriction.value)) &&
-          String(extension[valueField]) === restriction.value) value = extension[valueField];
+        const originalText = extension[valueField] === null || extension[valueField] === undefined ? '' : String(extension[valueField]);
+        if ((restriction.__$valueField || (numeric && RestrictionNumericValue.issue(this.dataType, option, restriction.value))) &&
+          originalText === restriction.value) value = extension[valueField];
         const valueFields = Object.keys(extension).filter((key) => /^value/.test(key));
         if(valueFields.length !== 1 || valueFields[0] !== valueField ||
           extension[valueField] !== value) {
@@ -431,10 +436,9 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     const operator = RestrictionsComponent.extUrlToOptionsMap[ext.url];
     const valField = this.getValueFieldName(operator, this.dataType);
     if(valField.fieldName) {
-      const numericField = RestrictionNumericValue.extensionField(this.dataType, ext)?.field;
-      const field = numericField || valField.fieldName;
-      ret = {operator, value: `${ext[field]}`};
-      if(numericField && numericField !== valField.fieldName) ret.__$valueField = numericField;
+      const field = RestrictionNumericValue.valueField(ext, valField.fieldName);
+      ret = {operator, value: ext[field] === null || ext[field] === undefined ? '' : `${ext[field]}`};
+      if(field !== valField.fieldName) ret.__$valueField = field;
     }
     return ret;
   }

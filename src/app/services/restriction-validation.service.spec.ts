@@ -26,6 +26,48 @@ describe('RestrictionValidationService', () => {
     expect(service.findPairs('decimal', editable).length).toBe(1);
   });
 
+  it('should validate all imported value-field mismatches before their editors are opened', () => {
+    const cases = [
+      {type: 'attachment', operator: 'maxSize', field: 'valueInteger', value: 1024,
+        message: 'Maximum size uses integer, but this restriction requires decimal.'},
+      {type: 'string', operator: 'minLength', field: 'valueDecimal', value: 2,
+        message: 'Minimum length uses decimal, but this restriction requires integer.'},
+      {type: 'string', operator: 'regex', field: 'valueCode', value: '[abc',
+        message: 'Regex pattern uses code, but this restriction requires string.'},
+      {type: 'attachment', operator: 'mimeType', field: 'valueString', value: 'application/pdf',
+        message: 'MIME type uses string, but this restriction requires code.'}
+    ];
+    const questionnaire: any = {item: cases.map((entry, index) => ({
+      linkId: String(index), type: entry.type,
+      extension: [{url: `http://hl7.org/fhir/StructureDefinition/${entry.operator}`, [entry.field]: entry.value}]
+    }))};
+    const before = JSON.stringify(questionnaire);
+    expect(service.findAllInQuestionnaire(questionnaire).map(issue => issue.message)).toEqual(cases.map(entry => entry.message));
+    cases.forEach((entry, index) => {
+      const rows = service.rowsInItem(questionnaire.item[index]);
+      const row = rows.find(candidate => candidate.operator === entry.operator);
+      expect(row).toEqual({operator: entry.operator, value: entry.value, __$valueField: entry.field});
+      expect(service.fieldErrors(entry.type, rows).map(error => error.message)).toEqual([entry.message]);
+      // Editing the value corrects its field; the original malformed pattern still needs a syntax fix.
+      delete row.__$valueField;
+      expect(service.fieldErrors(entry.type, rows).map(error => error.message))
+        .toEqual(entry.operator === 'regex' ? ['Regex pattern is invalid.'] : []);
+    });
+    expect(JSON.stringify(questionnaire)).toBe(before);
+  });
+
+  it('should keep a mismatched repeatable MIME occurrence separate from valid neighbors', () => {
+    const rows = [
+      {operator: 'mimeType', value: 'application/pdf'},
+      {operator: 'mimeType', value: 'image/png', __$valueField: 'valueString'},
+      {operator: 'mimeType', value: 'application/pdf'}
+    ];
+    expect(service.fieldErrors('attachment', rows)).toEqual([{
+      operator: 'mimeType', code: RestrictionValidationService.MIME_ERROR_CODE, rowIndex: 1,
+      message: 'MIME type uses string, but this restriction requires code.'
+    }]);
+  });
+
   it('should flag only malformed MIME occurrences and preserve repeatable values and metadata', () => {
     const item: any = {linkId: 'report', type: 'attachment', extension: [
       {url: EXTENSION_URL_MIME_TYPE, valueCode: 'not-a-mime-type', id: 'bad'},

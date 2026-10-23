@@ -107,9 +107,10 @@ export class RestrictionValidationService {
       const info = mime ? {operator: 'mimeType', field: 'valueCode'} : extension.url === EXTENSION_URL_REGEX && ['string', 'text'].includes(item.type)
         ? {operator: 'regex', field: 'valueString'} : RestrictionNumericValue.extensionField(item.type, extension);
       if (info && (mime || !seen.has(info.operator))) {
-        const row: RestrictionRow = {operator: info.operator, value: extension[info.field]};
-        if (['minValue', 'maxValue'].includes(info.operator) && info.field !== RestrictionNumericValue.expectedField(item.type, info.operator)) {
-          row.__$valueField = info.field;
+        const field = RestrictionNumericValue.valueField(extension, info.field);
+        const row: RestrictionRow = {operator: info.operator, value: extension[field]};
+        if (field !== RestrictionNumericValue.expectedField(item.type, info.operator)) {
+          row.__$valueField = field;
         }
         rows.push(row);
         seen.add(info.operator);
@@ -123,9 +124,12 @@ export class RestrictionValidationService {
   }
 
   /** Match LHC-Forms' JavaScript pattern and optional /pattern/flags syntax; compile only. */
-  findRegex(type: string, rows: {operator: string; value: unknown}[] = []): RestrictionRegexIssue[] {
+  findRegex(type: string, rows: RestrictionRow[] = []): RestrictionRegexIssue[] {
     if (!['string', 'text'].includes(type)) return [];
-    const value = rows?.find(row => row.operator === 'regex')?.value;
+    const row = rows?.find(row => row.operator === 'regex');
+    const mismatch = RestrictionNumericValue.fieldMismatch(type, 'regex', row?.__$valueField);
+    if (mismatch) return [{kind: 'regex', operator: 'regex', message: mismatch}];
+    const value = row?.value;
     if (value === null || value === undefined || value === '') return [];
     if (typeof value === 'string') {
       const lastSlash = value.lastIndexOf('/');
@@ -141,14 +145,16 @@ export class RestrictionValidationService {
   }
 
   /** Check every repeatable MIME row, retaining its index so valid neighbors stay unmarked. */
-  findMime(type: string, rows: {operator: string; value: unknown}[] = []): RestrictionMimeIssue[] {
+  findMime(type: string, rows: RestrictionRow[] = []): RestrictionMimeIssue[] {
     if (type !== 'attachment') return [];
-    return (rows || []).flatMap((row, rowIndex) =>
-      row.operator === 'mimeType' && row.value !== null && row.value !== undefined && row.value !== '' && !isValidMimeType(row.value)
+    return (rows || []).flatMap((row, rowIndex) => {
+      const mismatch = RestrictionNumericValue.fieldMismatch(type, 'mimeType', row.__$valueField);
+      return row.operator === 'mimeType' && (mismatch || (row.value !== null && row.value !== undefined && row.value !== '' && !isValidMimeType(row.value)))
         ? [{kind: 'mime' as const, operator: 'mimeType' as const, rowIndex,
-            message: typeof row.value === 'string' && !row.value.trim()
+            message: mismatch || (typeof row.value === 'string' && !row.value.trim()
               ? 'MIME type cannot contain only whitespace.'
-              : 'Enter a valid MIME type, such as application/pdf or image/png.'}] : []);
+              : 'Enter a valid MIME type, such as application/pdf or image/png.')}] : [];
+    });
   }
 
   /** Use the same field messages for row tooltips and the item's error summary. */

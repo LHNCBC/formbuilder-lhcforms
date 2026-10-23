@@ -165,7 +165,7 @@
             "widget": {"id": "restrictions-value"}
           },
           "__$valueField": {
-            "description": "Original numeric restriction field retained until the value is edited.",
+            "description": "Original restriction value field retained until the value is edited.",
             "type": "string",
             "widget": {"id": "hidden"}
           }

@@ -1,11 +1,11 @@
 import fhir from 'fhir/r4';
 import copy from 'fast-copy';
-import {EXTENSION_URL_MAX_SIZE, EXTENSION_URL_MAX_VALUE, EXTENSION_URL_MIME_TYPE, EXTENSION_URL_MIN_LENGTH, EXTENSION_URL_MIN_VALUE} from './constants/constants';
+import {EXTENSION_URL_MAX_SIZE, EXTENSION_URL_MAX_VALUE, EXTENSION_URL_MIME_TYPE, EXTENSION_URL_MIN_LENGTH, EXTENSION_URL_MIN_VALUE, EXTENSION_URL_REGEX} from './constants/constants';
 
 export interface RestrictionRow {
   operator: string;
   value: unknown;
-  /** Original numeric field retained until this restriction is explicitly edited. */
+  /** Original value field retained until this restriction is explicitly edited. */
   __$valueField?: string;
 }
 
@@ -25,7 +25,8 @@ export class RestrictionNumericValue {
   static readonly SIZE_MAX = Number.MAX_SAFE_INTEGER;
   static readonly NAMES = {
     maxLength: 'Maximum length', minLength: 'Minimum length',
-    maxValue: 'Maximum value', minValue: 'Minimum value', maxSize: 'Maximum size'
+    maxValue: 'Maximum value', minValue: 'Minimum value', maxSize: 'Maximum size',
+    regex: 'Regex pattern', mimeType: 'MIME type'
   };
   static readonly SIZE_FACTORS = {B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3};
   private static readonly INTEGER_PATTERN = /^[+-]?[0-9]+$/;
@@ -62,13 +63,11 @@ export class RestrictionNumericValue {
 
   /** Empty fields mean removal; whitespace and other malformed input remain errors. */
   static issue(type: string, operator: string, value: unknown, valueField?: string): NumericRestrictionIssue | null {
-    if (!this.isNumeric(type, operator) || value === null || value === undefined || value === '') return null;
+    if (!this.isNumeric(type, operator)) return null;
     const name = this.NAMES[operator];
-    if (['minValue', 'maxValue'].includes(operator) && valueField && valueField !== this.expectedField(type, operator)) {
-      const sourceType = valueField === 'valueInteger' ? 'integer' : 'decimal';
-      return {kind: 'numeric', operator, name, value,
-        message: `${name} uses ${sourceType}, but this question requires ${type}.`};
-    }
+    const mismatch = this.fieldMismatch(type, operator, valueField);
+    if (mismatch) return {kind: 'numeric', operator, name, value, message: mismatch};
+    if (value === null || value === undefined || value === '') return null;
     const length = operator === 'minLength' || operator === 'maxLength';
     const integer = length || type === 'integer';
     const number = this.parse(value, integer);
@@ -129,7 +128,24 @@ export class RestrictionNumericValue {
   }
 
   static expectedField(type: string, operator: string): string {
+    if (operator === 'regex') return 'valueString';
+    if (operator === 'mimeType') return 'valueCode';
     return operator === 'minLength' || type === 'integer' ? 'valueInteger' : 'valueDecimal';
+  }
+
+  /** Read the actual imported field when the expected field is absent. */
+  static valueField(extension: fhir.Extension, expected: string): string {
+    return expected in extension ? expected
+      : Object.keys(extension).find(key => /^value[A-Z]/.test(key)) || expected;
+  }
+
+  /** Describe storage-type mismatches independently of the value's syntax. */
+  static fieldMismatch(type: string, operator: string, field?: string): string | null {
+    const expected = this.expectedField(type, operator);
+    if (!field || field === expected) return null;
+    const typeName = (name: string) => name.charAt(5).toLowerCase() + name.slice(6);
+    const owner = ['minValue', 'maxValue'].includes(operator) ? 'this question' : 'this restriction';
+    return `${this.NAMES[operator]} uses ${typeName(field)}, but ${owner} requires ${typeName(expected)}.`;
   }
 
   static extensionField(type: string, extension: fhir.Extension): {operator: string; field: string} | null {
@@ -138,13 +154,11 @@ export class RestrictionNumericValue {
       [EXTENSION_URL_MAX_VALUE]: 'maxValue', [EXTENSION_URL_MAX_SIZE]: 'maxSize'
     }[extension.url];
     if (!this.isNumeric(type, operator)) return null;
-    let field = this.expectedField(type, operator);
-    const alternate = field === 'valueInteger' ? 'valueDecimal' : 'valueInteger';
-    if (['minValue', 'maxValue'].includes(operator) && !(field in extension) && alternate in extension) field = alternate;
+    const field = this.valueField(extension, this.expectedField(type, operator));
     return {operator, field};
   }
 
-  /** Protect invalid numbers and whitespace MIME values during cleanup and version conversion. */
+  /** Protect invalid numbers, mismatched fields, and whitespace MIME values during conversion. */
   static preserve<T extends fhir.Questionnaire>(source: T, operation: (safe: T) => T): T {
     const safe = copy(source);
     const retained: {path: number[]; maxLength?: unknown; extensions: {url: string; occurrence: number; field: string; value: unknown}[]}[] = [];
@@ -159,12 +173,17 @@ export class RestrictionNumericValue {
       item.extension?.forEach(extension => {
         const occurrence = occurrences.get(extension.url) || 0;
         occurrences.set(extension.url, occurrence + 1);
-        // A non-empty MIME value made only of whitespace is invalid text to retain.
-        // Use a valid code temporarily so cleanup and converters keep its container and metadata.
-        if (item.type === 'attachment' && extension.url === EXTENSION_URL_MIME_TYPE &&
-          typeof extension.valueCode === 'string' && extension.valueCode !== '' && !extension.valueCode.trim()) {
-          entry.extensions.push({url: extension.url, occurrence, field: 'valueCode', value: extension.valueCode});
-          extension.valueCode = 'application/octet-stream';
+        const operator = item.type === 'attachment' && extension.url === EXTENSION_URL_MIME_TYPE ? 'mimeType'
+          : ['string', 'text'].includes(item.type) && extension.url === EXTENSION_URL_REGEX ? 'regex' : null;
+        const expected = operator && this.expectedField(item.type, operator);
+        const field = operator && this.valueField(extension, expected);
+        const whitespaceMime = operator === 'mimeType' && typeof extension.valueCode === 'string' &&
+          extension.valueCode !== '' && !extension.valueCode.trim();
+        if (operator && (this.fieldMismatch(item.type, operator, field) || whitespaceMime)) {
+          entry.extensions.push({url: extension.url, occurrence, field, value: extension[field]});
+          delete extension[field];
+          // Valid placeholders keep the containers and metadata through cleanup and converters.
+          extension[expected] = operator === 'mimeType' ? 'application/octet-stream' : '.*';
           return;
         }
         const info = this.extensionField(item.type, extension);

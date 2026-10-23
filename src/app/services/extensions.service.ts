@@ -611,13 +611,18 @@ export class ExtensionsService {
       const numericType = newValue.url === EXTENSION_URL_MAX_SIZE ? 'attachment'
         : 'valueInteger' in newValue ? 'integer' : 'decimal';
       const numericField = RestrictionNumericValue.extensionField(numericType, newValue);
+      const expectedTextField = newValue.url === EXTENSION_URL_MIME_TYPE ? 'valueCode'
+        : newValue.url === EXTENSION_URL_REGEX ? 'valueString' : null;
+      const actualTextField = expectedTextField && RestrictionNumericValue.valueField(newValue, expectedTextField);
+      const mismatchedTextField = actualTextField && actualTextField !== expectedTextField;
       const whitespaceMime = newValue.url === EXTENSION_URL_MIME_TYPE &&
         typeof newValue.valueCode === 'string' && newValue.valueCode !== '' && !newValue.valueCode.trim();
-      const invalidValue = whitespaceMime ? {field: 'valueCode', value: newValue.valueCode}
-        : numericField && RestrictionNumericValue.issue(numericType, numericField.operator, newValue[numericField.field])
+      const invalidValue = mismatchedTextField ? {field: actualTextField, value: newValue[actualTextField]}
+        : whitespaceMime ? {field: 'valueCode', value: newValue.valueCode}
+        : numericField && RestrictionNumericValue.issue(numericType, numericField.operator, newValue[numericField.field], numericField.field)
           ? {field: numericField.field, value: newValue[numericField.field]} : null;
       Util.eliminateEmptyFields(newValue);
-      // Whitespace-only numeric or MIME text is an error to retain, rather than an empty extension.
+      // Retain invalid primitives and mismatched fields while cleaning unrelated empty metadata.
       if (invalidValue) newValue[invalidValue.field] = invalidValue.value;
       const valueX = Object.keys(newValue).find((key) => {
         return key.startsWith('value');

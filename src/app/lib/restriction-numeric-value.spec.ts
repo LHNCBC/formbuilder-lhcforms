@@ -44,6 +44,30 @@ describe('numeric restriction input', () => {
     expect(JSON.stringify(original)).toBe(before);
   });
 
+  it('should retain mismatched numeric, regex, and MIME fields through cleanup and R4/R5 conversion', () => {
+    const original: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {linkId: 'size', type: 'attachment', extension: [{url: url('maxSize'), valueInteger: 0, id: 'size-id'}]},
+      {linkId: 'length', type: 'string', extension: [{url: url('minLength'), valueDecimal: 2.5, id: 'length-id'}]},
+      {linkId: 'pattern', type: 'text', extension: [{url: url('regex'), valueCode: '[abc', id: 'pattern-id'}]},
+      {linkId: 'mime', type: 'attachment', extension: [
+        {url: url('mimeType'), valueString: ' ', id: 'space'},
+        {url: url('mimeType'), valueCode: 'application/pdf', id: 'valid'},
+        {url: url('mimeType'), valueString: ' application/pdf ', id: 'mismatched'}
+      ]},
+      {linkId: 'empty-fields', type: 'string', extension: [
+        {url: url('minLength'), valueDecimal: '', id: 'empty-number'},
+        {url: url('regex'), valueCode: '', id: 'empty-pattern'}
+      ]}
+    ]};
+    const before = JSON.stringify(original);
+    const cleaned = Util.convertToQuestionnaireJSON(original);
+    expect(cleaned.item).toEqual(original.item);
+    const r5 = Util.convertQuestionnaire(cleaned, 'R5');
+    expect(r5.item).toEqual(original.item);
+    expect(Util.convertQuestionnaire(r5, 'R4').item).toEqual(original.item);
+    expect(JSON.stringify(original)).toBe(before);
+  });
+
   it('should give one short, specific correction for each invalid input', () => {
     for (const [type, operator, value, message] of [
       ['string', 'maxLength', ' ', 'Maximum length cannot be empty.'],

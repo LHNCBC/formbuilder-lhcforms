@@ -323,6 +323,20 @@ describe('ExtensionsService', () => {
       });
     }
 
+    it('should preserve unexpected empty value fields while preparing restrictions for editing', () => {
+      for (const [url, field, value] of [
+        [EXTENSION_URL_MAX_SIZE, 'valueInteger', ' '],
+        [EXTENSION_URL_MIN_LENGTH, 'valueDecimal', ''],
+        [EXTENSION_URL_REGEX, 'valueCode', null],
+        [EXTENSION_URL_MIME_TYPE, 'valueString', '\t']
+      ]) {
+        const result: any = service.updateExtension({url, [field as string]: value, id: 'keep'} as any);
+        expect(result[field as string]).toBe(value);
+        expect(result.id).toBe('keep');
+        expect(result.__$valueType).toBe(field);
+      }
+    });
+
     it('should return null/undefined for null or undefined input', () => {
       expect(service.updateExtension(null)).toBeNull();
       expect(service.updateExtension(undefined)).toBeUndefined();

@@ -206,6 +206,7 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
         // guard skips the initial (undefined -> operator) assignment so values loaded
         // from an existing questionnaire are preserved.
         if (previousOperator && operator !== previousOperator) {
+          this.clearOriginalField();
           this.setValueGuarded(null);
         }
         this.syncFromModel();
@@ -266,7 +267,8 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
         this.mimeTypeInvalid = this.textValue !== '' &&
           !this.fhirService.isValidMimeType(this.textValue);
         // Loading an invalid value must not clear it or shift repeatable extension metadata.
-        if (!this.mimeTypeInvalid && normalizedValue !== this.textValue) {
+        if (!this.formProperty.parent?.getProperty('__$valueField')?.value &&
+          !this.mimeTypeInvalid && normalizedValue !== this.textValue) {
           this.textValue = normalizedValue;
           this.setValueGuarded(normalizedValue === '' ? null : normalizedValue);
         }
@@ -299,7 +301,14 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
   private commitSize(): void {
     const byteString = RestrictionNumericValue.sizeToStored(this.sizeValue === null ? '' : String(this.sizeValue), this.sizeUnit);
     this.maxSizeInvalid = !!RestrictionNumericValue.issue('attachment', 'maxSize', byteString);
+    this.clearOriginalField();
     this.setValueGuarded(byteString);
+  }
+
+  /** Correct the stored value field together with an explicit value, unit, or operator edit. */
+  private clearOriginalField(): void {
+    const originalField = this.formProperty.parent?.getProperty('__$valueField');
+    if(originalField?.value) originalField.setValue(null, true);
   }
 
   /**
@@ -310,9 +319,8 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
   onTextChange(value: string): void {
     this.textValue = value ?? '';
     // An explicit edit corrects the value[x] field; unrelated changes retain the imported field.
-    const originalField = this.formProperty.parent?.getProperty('__$valueField');
     // The value commit below updates the row with both changes together.
-    if(originalField?.value) originalField.setValue(null, true);
+    this.clearOriginalField();
     if (this.isMimeType) {
       const normalizedValue = this.textValue.trim();
       this.mimeTypeInvalid = this.textValue !== '' &&
