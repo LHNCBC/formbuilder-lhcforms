@@ -309,6 +309,20 @@ describe('ExtensionsService', () => {
       expect(result.__$stringify).toBe(JSON.stringify(' '));
     });
 
+    for (const value of [' ', '\t', ' \t\r\n']) {
+      it(`should retain MIME text ${JSON.stringify(value)} while preparing imported extensions for editing`, () => {
+        const result: any = service.updateExtension({
+          url: 'http://hl7.org/fhir/StructureDefinition/mimeType', valueCode: value, id: 'preserve-id', extension: []
+        });
+        expect(result.valueCode).toBe(value);
+        expect(result.id).toBe('preserve-id');
+        expect(result.extension).toBeUndefined();
+        expect(result.__$isValueX).toBeTrue();
+        expect(result.__$valueType).toBe('valueCode');
+        expect(result.__$stringify).toBe(JSON.stringify(value));
+      });
+    }
+
     it('should return null/undefined for null or undefined input', () => {
       expect(service.updateExtension(null)).toBeNull();
       expect(service.updateExtension(undefined)).toBeUndefined();

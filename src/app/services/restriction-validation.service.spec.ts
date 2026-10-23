@@ -41,17 +41,21 @@ describe('RestrictionValidationService', () => {
     expect(errors.map(error => error.rowIndex)).toEqual([0, 2]);
     expect(errors.every(error => error.code === RestrictionValidationService.MIME_ERROR_CODE)).toBeTrue();
     expect(service.findAllInQuestionnaire(questionnaire).map(issue => [issue.name, issue.message])).toEqual([
-      ['Mime type', 'Mime type "not-a-mime-type" is invalid.'],
-      ['Mime type', 'Mime type "text/plain; missing-value" is invalid.']
+      ['Mime type', 'Enter a valid MIME type, such as application/pdf or image/png.'],
+      ['Mime type', 'Enter a valid MIME type, such as application/pdf or image/png.']
     ]);
     expect(service.findMime('string', editable)).toEqual([]);
     expect(JSON.stringify(questionnaire)).toBe(before);
   });
 
   it('should accept valid MIME parameters and empty-field removal while flagging unregistered or blank text', () => {
-    const values = ['text/plain; charset="utf-8"', ' application/pdf ', '', null, undefined, 'text/xxxx', ' '];
+    const values = ['text/plain; charset="utf-8"', ' application/pdf ', '', null, undefined, 'text/xxxx', ' ', '\t', ' \t\r\n'];
     const errors = service.findMime('attachment', values.map(value => ({operator: 'mimeType', value})));
-    expect(errors.map(error => error.rowIndex)).toEqual([5, 6]);
+    expect(errors.map(error => error.rowIndex)).toEqual([5, 6, 7, 8]);
+    expect(errors.map(error => error.message)).toEqual([
+      'Enter a valid MIME type, such as application/pdf or image/png.',
+      ...Array(3).fill('MIME type cannot contain only whitespace.')
+    ]);
   });
 
   for (const pattern of ['[abc', '(test', 'a{2,1}', '*abc', '\\', '/[abc/i', '/test/zz', '/test/ii']) {

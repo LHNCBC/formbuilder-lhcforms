@@ -139,4 +139,26 @@ describe('numeric restriction input', () => {
     expect(Util.convertQuestionnaire(r5, 'R4').item).toEqual(original.item);
     expect(JSON.stringify(original)).toBe(before);
   });
+
+  it('should preserve each whitespace MIME occurrence, valid neighbors, and metadata through cleanup and R4/R5 conversion', () => {
+    const original: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {linkId: 'details', type: 'group', item: [
+        {linkId: 'file', type: 'attachment', extension: [
+          {url: url('mimeType'), valueCode: ' ', id: 'space'},
+          {url: url('mimeType'), valueCode: 'application/pdf', id: 'valid-first'},
+          {url: url('mimeType'), valueCode: '\t', id: 'tab'},
+          {url: url('mimeType'), valueCode: 'application/pdf', id: 'valid-repeat'},
+          {url: url('mimeType'), valueCode: ' \t\r\n', id: 'mixed-whitespace'},
+          {url: 'http://example.org/metadata', valueString: 'Keep this extension'}
+        ]}
+      ]}
+    ]};
+    const before = JSON.stringify(original);
+    const cleaned = Util.convertToQuestionnaireJSON(original);
+    expect(cleaned.item).toEqual(original.item);
+    const r5 = Util.convertQuestionnaire(cleaned, 'R5');
+    expect(r5.item).toEqual(original.item);
+    expect(Util.convertQuestionnaire(r5, 'R4').item).toEqual(original.item);
+    expect(JSON.stringify(original)).toBe(before);
+  });
 });

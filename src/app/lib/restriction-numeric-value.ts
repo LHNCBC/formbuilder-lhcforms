@@ -1,6 +1,6 @@
 import fhir from 'fhir/r4';
 import copy from 'fast-copy';
-import {EXTENSION_URL_MAX_SIZE, EXTENSION_URL_MAX_VALUE, EXTENSION_URL_MIN_LENGTH, EXTENSION_URL_MIN_VALUE} from './constants/constants';
+import {EXTENSION_URL_MAX_SIZE, EXTENSION_URL_MAX_VALUE, EXTENSION_URL_MIME_TYPE, EXTENSION_URL_MIN_LENGTH, EXTENSION_URL_MIN_VALUE} from './constants/constants';
 
 export interface RestrictionRow {
   operator: string;
@@ -144,7 +144,7 @@ export class RestrictionNumericValue {
     return {operator, field};
   }
 
-  /** Protect invalid primitives while normal cleanup and version conversion process their containers. */
+  /** Protect invalid numbers and whitespace MIME values during cleanup and version conversion. */
   static preserve<T extends fhir.Questionnaire>(source: T, operation: (safe: T) => T): T {
     const safe = copy(source);
     const retained: {path: number[]; maxLength?: unknown; extensions: {url: string; occurrence: number; field: string; value: unknown}[]}[] = [];
@@ -159,6 +159,14 @@ export class RestrictionNumericValue {
       item.extension?.forEach(extension => {
         const occurrence = occurrences.get(extension.url) || 0;
         occurrences.set(extension.url, occurrence + 1);
+        // A non-empty MIME value made only of whitespace is invalid text to retain.
+        // Use a valid code temporarily so cleanup and converters keep its container and metadata.
+        if (item.type === 'attachment' && extension.url === EXTENSION_URL_MIME_TYPE &&
+          typeof extension.valueCode === 'string' && extension.valueCode !== '' && !extension.valueCode.trim()) {
+          entry.extensions.push({url: extension.url, occurrence, field: 'valueCode', value: extension.valueCode});
+          extension.valueCode = 'application/octet-stream';
+          return;
+        }
         const info = this.extensionField(item.type, extension);
         if (info && this.issue(item.type, info.operator, extension[info.field], info.field)) {
           entry.extensions.push({url: extension.url, occurrence, field: info.field, value: extension[info.field]});

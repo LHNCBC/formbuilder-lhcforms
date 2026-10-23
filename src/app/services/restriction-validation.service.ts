@@ -146,7 +146,9 @@ export class RestrictionValidationService {
     return (rows || []).flatMap((row, rowIndex) =>
       row.operator === 'mimeType' && row.value !== null && row.value !== undefined && row.value !== '' && !isValidMimeType(row.value)
         ? [{kind: 'mime' as const, operator: 'mimeType' as const, rowIndex,
-            message: `Mime type ${JSON.stringify(row.value)} is invalid.`}] : []);
+            message: typeof row.value === 'string' && !row.value.trim()
+              ? 'MIME type cannot contain only whitespace.'
+              : 'Enter a valid MIME type, such as application/pdf or image/png.'}] : []);
   }
 
   /** Use the same field messages for row tooltips and the item's error summary. */

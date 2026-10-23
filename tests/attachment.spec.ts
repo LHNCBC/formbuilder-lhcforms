@@ -1142,15 +1142,20 @@ test.describe('attachment data type', () => {
       page, '/item/0/extension', MIME_TYPE_URL, [], 'R4');
   });
 
-  for (const version of ['R4', 'R5']) {
-    test(`should preserve imported malformed MIME restrictions through ${version} Preview, export, reimport, and correction`, async ({page}, testInfo) => {
+  for (const [fixtureName, version] of [
+    ['attachment-malformed-mime.json', 'R4'], ['attachment-malformed-mime.json', 'R5'],
+    ['attachment-whitespace-mime.json', 'R4'], ['attachment-whitespace-mime.json', 'R5']
+  ]) {
+    test(`should preserve imported MIME restrictions from ${fixtureName} through ${version} Preview, export, reimport, and correction`, async ({page}, testInfo) => {
       await (await PWUtils.getItemTextField(page)).fill('Current question');
-      const fixture = await PWUtils.uploadFile(page, 'attachment-malformed-mime.json', true);
+      const fixture = await PWUtils.uploadFile(page, fixtureName, true);
+      const importedMimeValues = fixture.item[1].item[0].extension
+        .filter(extension => extension.url === MIME_TYPE_URL).map(extension => extension.valueCode);
       const review = page.getByRole('dialog', {name: 'Review restriction issues', exact: true});
-      const messages = [
-        'Mime type "not-a-mime-type" is invalid.',
-        'Mime type "text/plain; missing-value" is invalid.'
-      ];
+      const message = fixtureName === 'attachment-whitespace-mime.json'
+        ? 'MIME type cannot contain only whitespace.'
+        : 'Enter a valid MIME type, such as application/pdf or image/png.';
+      const messages = [message, message];
       await expect(review.locator('tbody td:last-child')).toHaveText(messages);
       await expect(review).not.toContainText('duplicated restriction');
       await review.getByRole('button', {name: 'Continue import', exact: true}).click();
@@ -1190,7 +1195,7 @@ test.describe('attachment data type', () => {
       const restrictions = page.locator('lfb-restrictions');
       const inputs = restrictions.locator('input[list]');
       await expect(inputs).toHaveCount(4);
-      for (const [index, text] of ['not-a-mime-type', 'application/pdf', 'application/pdf', 'text/plain; missing-value'].entries()) {
+      for (const [index, text] of importedMimeValues.entries()) {
         await expect(inputs.nth(index)).toHaveValue(text);
         if (index === 0 || index === 3) await expect(inputs.nth(index)).toHaveAttribute('aria-invalid', 'true');
         else await expect(inputs.nth(index)).not.toHaveAttribute('aria-invalid', 'true');
@@ -1214,6 +1219,38 @@ test.describe('attachment data type', () => {
     });
   }
 
+  test('should retain whitespace MIME text entered in the editor until it is cleared', async ({page}) => {
+    await PWUtils.selectDataType(page, 'attachment');
+    const restrictions = page.locator('lfb-restrictions');
+    await restrictions.locator('[for^="booleanControlled_Yes"]').click();
+    await restrictions.getByRole('combobox').selectOption({label: 'Mime type'});
+    const input = restrictions.locator('input[list]');
+    await input.fill(' ');
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await expect(restrictions.locator('.error-column [role="alert"]')).toHaveText('MIME type cannot contain only whitespace.');
+    await expect(page.locator('tree-root fa-icon#error')).toHaveCount(1);
+    for (const version of ['R4', 'R5']) {
+      expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, version)).item[0].extension).toEqual([
+        {url: MIME_TYPE_URL, valueCode: ' '}
+      ]);
+    }
+    await PWUtils.clickMenuBarButton(page, 'Preview');
+    const preview = page.locator('lfb-preview-dlg');
+    const warning = preview.locator('.preview-restriction-warning');
+    await expect(warning).toContainText('1 restriction issue.');
+    await warning.getByRole('button', {name: 'Show issues', exact: true}).click();
+    await expect(warning).toContainText('MIME type cannot contain only whitespace.');
+    await preview.getByRole('button', {name: 'Close', exact: true}).click();
+    await PWUtils.clickMenuBarDropdownItem(page, 'Export', 'Export to file in FHIR R5 format');
+    const exportReview = page.getByRole('dialog', {name: 'Invalid restrictions', exact: true});
+    await expect(exportReview).toContainText('MIME type cannot contain only whitespace.');
+    await exportReview.getByRole('button', {name: 'Cancel', exact: true}).click();
+    await input.fill('');
+    await expect(input).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('tree-root fa-icon#error')).toHaveCount(0);
+    expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).item[0].extension).toBeUndefined();
+  });
+
   test('should retain and flag invalid MIME types and normalize a valid value', async ({ page }) => {
     await PWUtils.selectDataType(page, 'attachment');
     await PWUtils.expectDataTypeValue(page, /attachment/);
@@ -1225,7 +1262,7 @@ test.describe('attachment data type', () => {
     await mimeTypeInput.fill('text/xxxx');
     await expect(mimeTypeInput).toHaveAttribute('aria-invalid', 'true');
     await page.locator('lfb-restrictions .error-column .errors').hover();
-    await expect(page.locator('.mat-mdc-tooltip-show .mat-mdc-tooltip-surface')).toHaveText('Mime type "text/xxxx" is invalid.');
+    await expect(page.locator('.mat-mdc-tooltip-show .mat-mdc-tooltip-surface')).toHaveText('Enter a valid MIME type, such as application/pdf or image/png.');
     await mimeTypeInput.hover();
     await PWUtils.assertExtensionsInQuestionnaire(
       page, '/item/0/extension', MIME_TYPE_URL, [{url: MIME_TYPE_URL, valueCode: 'text/xxxx'}], 'R4');
