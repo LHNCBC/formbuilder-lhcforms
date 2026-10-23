@@ -3,7 +3,7 @@ import {NgbActiveModal} from '@ng-bootstrap/ng-bootstrap';
 import {EXTENSION_URL_MAX_SIZE} from '../../constants/constants';
 import type {RestrictionImportDuplicate, RestrictionImportIssue} from '../../../services/restriction-import.service';
 
-/** Review duplicate and invalid restrictions together before importing. */
+/** Review duplicate, unsupported, and invalid restrictions together before importing. */
 @Component({
   selector: 'lfb-restriction-import-dlg',
   templateUrl: './restriction-import-dlg.component.html'
@@ -14,6 +14,7 @@ export class RestrictionImportDlgComponent {
   @Input() hasNumericErrors = false;
 
   get hasDuplicates(): boolean { return this.issues.some(issue => !!issue.duplicate); }
+  get hasUnsupported(): boolean { return this.issues.some(issue => !!issue.unsupported); }
   get hasValidationErrors(): boolean { return this.issues.some(issue => issue.messages.length > 0); }
 
   /** Display the first imported value, using exact size units for attachment limits. */

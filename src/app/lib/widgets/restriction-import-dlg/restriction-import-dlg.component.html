@@ -2,6 +2,9 @@
   <h4 id="restrictionImportTitle" class="modal-title text-white">Review restriction issues</h4>
 </div>
 <div class="modal-body">
+  @if (hasUnsupported) {
+    <p>Restrictions not supported for a question's data type will be removed when you continue importing.</p>
+  }
   @if (hasDuplicates) {
     <p>For each question with duplicate restrictions, the first occurrence of each duplicated
       restriction will be retained. Additional occurrences will be removed.</p>
@@ -29,6 +32,9 @@
             </th>
             <td>{{issue.name}}</td>
             <td class="text-break">
+              @if (issue.unsupported) {
+                <div>Not supported for {{issue.item.type}} questions; will be removed.</div>
+              }
               @if (issue.duplicate; as duplicate) {
                 <div>Defined {{duplicate.count}} times. Keep first value: <strong>{{valueToKeep(duplicate)}}</strong>.</div>
               }

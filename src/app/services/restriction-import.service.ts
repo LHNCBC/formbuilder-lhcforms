@@ -5,7 +5,7 @@ import copy from 'fast-copy';
 import {firstValueFrom} from 'rxjs';
 import {RestrictionNumericValue} from '../lib/restriction-numeric-value';
 import {
-  EXTENSION_URL_MAX_SIZE, EXTENSION_URL_MAX_VALUE,
+  EXTENSION_URL_MAX_SIZE, EXTENSION_URL_MAX_VALUE, EXTENSION_URL_MIME_TYPE,
   EXTENSION_URL_MIN_LENGTH, EXTENSION_URL_MIN_VALUE, EXTENSION_URL_REGEX
 } from '../lib/constants/constants';
 import {RestrictionImportDlgComponent} from '../lib/widgets/restriction-import-dlg/restriction-import-dlg.component';
@@ -19,6 +19,23 @@ const duplicateRestrictionNames: Record<string, string> = {
   [EXTENSION_URL_REGEX]: 'Regex pattern'
 };
 
+const restrictionOperators: Record<string, string> = {
+  [EXTENSION_URL_MAX_SIZE]: 'maxSize',
+  [EXTENSION_URL_MAX_VALUE]: 'maxValue',
+  [EXTENSION_URL_MIN_VALUE]: 'minValue',
+  [EXTENSION_URL_MIN_LENGTH]: 'minLength',
+  [EXTENSION_URL_REGEX]: 'regex',
+  [EXTENSION_URL_MIME_TYPE]: 'mimeType'
+};
+
+/** Match the current restriction editor; other item types need a separate support decision. */
+function isUnsupported(type: string, operator: string): boolean {
+  if (!['attachment', 'string', 'text', 'integer', 'decimal'].includes(type)) return false;
+  return !RestrictionNumericValue.isNumeric(type, operator) &&
+    !(operator === 'regex' && ['string', 'text'].includes(type)) &&
+    !(operator === 'mimeType' && type === 'attachment');
+}
+
 export interface RestrictionImportDuplicate {
   item: fhir.QuestionnaireItem;
   name: string;
@@ -31,6 +48,7 @@ export interface RestrictionImportIssue {
   item: fhir.QuestionnaireItem;
   name: string;
   operator: string;
+  unsupported?: boolean;
   duplicate?: RestrictionImportDuplicate;
   messages: string[];
 }
@@ -43,13 +61,15 @@ export class RestrictionImportService {
 
   /**
    * Review duplicates and validation errors throughout a questionnaire, including nested items.
-   * Continuing keeps the first occurrence of each singular restriction; all MIME values are preserved.
+   * Continuing removes unsupported restrictions and keeps the first supported singular restriction.
+   * Supported invalid values and all attachment MIME values are preserved.
    * @param questionnaire - The incoming questionnaire; it is never modified.
    * @returns A resolved copy, or null when the import is canceled.
    */
   async resolve(questionnaire: fhir.Questionnaire): Promise<fhir.Questionnaire | null> {
     const resolved = copy(questionnaire);
     const duplicates: RestrictionImportDuplicate[] = [];
+    const unsupported: {item: fhir.QuestionnaireItem; operator: string; url?: string}[] = [];
     const issues: RestrictionImportIssue[] = [];
     let hasNumericErrors = false;
     const visit = (items: fhir.QuestionnaireItem[] = []) => {
@@ -62,12 +82,25 @@ export class RestrictionImportService {
           }
           return rows.get(key);
         };
+        if ('maxLength' in item && isUnsupported(item.type, 'maxLength')) {
+          rowFor('maxLength').unsupported = true;
+          unsupported.push({item, operator: 'maxLength'});
+        }
+        Object.entries(restrictionOperators).forEach(([url, operator]) => {
+          if (isUnsupported(item.type, operator) && item.extension?.some(extension => extension.url === url)) {
+            rowFor(operator).unsupported = true;
+            unsupported.push({item, operator, url});
+          }
+        });
         Object.entries(duplicateRestrictionNames).forEach(([url, name]) => {
+          const operator = restrictionOperators[url];
+          // Every unsupported occurrence will be removed, so no value is advertised as retained.
+          if (isUnsupported(item.type, operator)) return;
           const extensions = item.extension?.filter((extension) => extension.url === url) || [];
           if (extensions.length > 1) {
             const duplicate = {item, url, name, count: extensions.length};
             duplicates.push(duplicate);
-            rowFor(url.slice(url.lastIndexOf('/') + 1)).duplicate = duplicate;
+            rowFor(operator).duplicate = duplicate;
           }
         });
         // Read singular restrictions' first occurrences and every repeatable MIME value.
@@ -94,6 +127,14 @@ export class RestrictionImportService {
         return null;
       }
     }
+    unsupported.forEach(({item, operator, url}) => {
+      if (operator === 'maxLength') {
+        delete item.maxLength;
+      } else {
+        item.extension = item.extension.filter(extension => extension.url !== url);
+        if (!item.extension.length) delete item.extension;
+      }
+    });
     duplicates.forEach((duplicate) => {
       const firstIndex = duplicate.item.extension.findIndex((extension) => extension.url === duplicate.url);
       duplicate.item.extension = duplicate.item.extension.filter((extension, index) =>

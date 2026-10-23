@@ -31,12 +31,12 @@ describe('RestrictionImportService', () => {
     };
   }
 
-  for (const {url, field, first, second} of [
-    {url: EXTENSION_URL_MAX_SIZE, field: 'valueDecimal', first: 5242880, second: 10485760},
-    {url: EXTENSION_URL_MAX_VALUE, field: 'valueInteger', first: 5, second: 10},
-    {url: EXTENSION_URL_MIN_VALUE, field: 'valueDecimal', first: -1.5, second: 0},
-    {url: EXTENSION_URL_MIN_LENGTH, field: 'valueInteger', first: 1, second: 2},
-    {url: EXTENSION_URL_REGEX, field: 'valueString', first: '[a-z]+', second: '[A-Z]+'}
+  for (const {type, url, field, first, second} of [
+    {type: 'attachment', url: EXTENSION_URL_MAX_SIZE, field: 'valueDecimal', first: 5242880, second: 10485760},
+    {type: 'integer', url: EXTENSION_URL_MAX_VALUE, field: 'valueInteger', first: 5, second: 10},
+    {type: 'decimal', url: EXTENSION_URL_MIN_VALUE, field: 'valueDecimal', first: -1.5, second: 0},
+    {type: 'string', url: EXTENSION_URL_MIN_LENGTH, field: 'valueInteger', first: 1, second: 2},
+    {type: 'string', url: EXTENSION_URL_REGEX, field: 'valueString', first: '[a-z]+', second: '[A-Z]+'}
   ]) {
     it(`should warn and keep the first ${url.split('/').pop()} on a nested item`, async () => {
       const extensions = [
@@ -44,6 +44,7 @@ describe('RestrictionImportService', () => {
         {url: 'http://example.org/unrelated', valueString: 'keep'}
       ] as fhir.Extension[];
       const input = questionnaire(extensions);
+      input.item[0].item[0].type = type as fhir.QuestionnaireItem['type'];
       const original = JSON.stringify(input);
 
       const resolved = await service.resolve(input);
@@ -165,5 +166,92 @@ describe('RestrictionImportService', () => {
     expect(await service.resolve(questionnaire([
       {url: EXTENSION_URL_MAX_SIZE, valueDecimal: 5}, {url: EXTENSION_URL_MAX_SIZE, valueDecimal: 10}
     ]))).toBeNull();
+  });
+
+  it('should review unsupported attachment restrictions and remove them only after confirmation', async () => {
+    const input = questionnaire([
+      {url: EXTENSION_URL_MIN_LENGTH, valueInteger: 2},
+      {url: EXTENSION_URL_MIN_VALUE, valueInteger: 0},
+      {url: EXTENSION_URL_MAX_VALUE, valueInteger: 10},
+      {url: EXTENSION_URL_REGEX, valueString: '[a-z]+'},
+      {url: EXTENSION_URL_REGEX, valueString: '[A-Z]+'},
+      {url: EXTENSION_URL_MAX_SIZE, valueDecimal: '-1 MB' as any, id: 'preserve'},
+      {url: EXTENSION_URL_MIME_TYPE, valueCode: 'application/pdf'},
+      {url: EXTENSION_URL_MIME_TYPE, valueCode: 'application/pdf'},
+      {url: 'http://example.org/metadata', valueString: 'keep'}
+    ]);
+    input.item[0].item[0].maxLength = 0;
+    const before = JSON.stringify(input);
+
+    // Inspection and cleanup must wait for the user's decision.
+    let confirm: (result: boolean) => void;
+    modal.open.and.returnValue({componentInstance: instance,
+      result: new Promise<boolean>(resolve => confirm = resolve), hidden: of(undefined)} as any);
+    const pending = service.resolve(input);
+    expect(instance.issues.filter(issue => issue.unsupported).map(issue => issue.operator)).toEqual([
+      'maxValue', 'minValue', 'maxLength', 'minLength', 'regex'
+    ]);
+    expect(instance.issues.some(issue => issue.duplicate)).toBeFalse();
+    expect(instance.issues[0].item.maxLength).toBe(0);
+    expect(instance.issues[0].item.extension.length).toBe(9);
+    confirm(true);
+    const resolved = await pending;
+
+    expect(resolved.item[0].item[0].maxLength).toBeUndefined();
+    expect(resolved.item[0].item[0].extension).toEqual(input.item[0].item[0].extension.slice(5));
+    expect(instance.hasNumericErrors).toBeTrue();
+    expect(instance.issues.find(issue => issue.operator === 'maxSize').messages).toEqual(['Maximum size cannot be negative.']);
+    expect(JSON.stringify(input)).toBe(before);
+  });
+
+  for (const type of ['string', 'text', 'integer', 'decimal'] as const) {
+    it(`should remove only restrictions unsupported by ${type} questions`, async () => {
+      const input = questionnaire([
+        {url: EXTENSION_URL_MAX_SIZE, valueDecimal: 100},
+        {url: EXTENSION_URL_MIME_TYPE, valueCode: 'application/pdf'},
+        {url: EXTENSION_URL_REGEX, valueString: '[a-z]+'},
+        {url: EXTENSION_URL_MIN_LENGTH, valueInteger: 1},
+        {url: EXTENSION_URL_MAX_VALUE, valueInteger: 10},
+        {url: 'http://example.org/metadata', valueString: 'keep'}
+      ]);
+      const item = input.item[0].item[0];
+      item.type = type;
+      item.maxLength = 20;
+      // Keep numeric field validation separate from unsupported-operator validation.
+      if (type === 'decimal') item.extension[4] = {url: EXTENSION_URL_MAX_VALUE, valueDecimal: 10};
+      const resolved = await service.resolve(input);
+      const number = ['integer', 'decimal'].includes(type);
+      expect(instance.issues.filter(issue => issue.unsupported).map(issue => issue.operator)).toEqual(
+        number ? ['maxSize', 'regex', 'mimeType'] : ['maxSize', 'maxValue', 'mimeType']);
+      expect(resolved.item[0].item[0]).toEqual({...item, extension: [
+        ...(number ? [] : [item.extension[2]]), item.extension[3],
+        ...(number ? [item.extension[4]] : []), item.extension[5]
+      ]});
+    });
+  }
+
+  it('should leave other item types unchanged pending their restriction support decisions', async () => {
+    for (const type of ['url', 'date', 'dateTime', 'time', 'coding', 'boolean', 'group', 'display'] as const) {
+      const input = questionnaire([{url: EXTENSION_URL_REGEX, valueString: '[a-z]+'}]);
+      input.item[0].item[0].type = type as fhir.QuestionnaireItem['type'];
+      input.item[0].item[0].maxLength = 10;
+      expect(await service.resolve(input)).toEqual(input);
+    }
+    expect(modal.open).not.toHaveBeenCalled();
+  });
+
+  it('should cancel unsupported-only import without removing any incoming values', async () => {
+    modal.open.and.returnValue({componentInstance: instance, result: Promise.resolve(false), hidden: of(undefined)} as any);
+    const input = questionnaire([{url: EXTENSION_URL_REGEX, valueString: '[a-z]+'}]);
+    input.item[0].item[0].maxLength = 10;
+    const before = JSON.stringify(input);
+    expect(await service.resolve(input)).toBeNull();
+    expect(instance.issues.every(issue => issue.unsupported && !issue.duplicate && !issue.messages.length)).toBeTrue();
+    expect(JSON.stringify(input)).toBe(before);
+  });
+
+  it('should omit the extension array if all imported extensions are removed', async () => {
+    const resolved = await service.resolve(questionnaire([{url: EXTENSION_URL_REGEX, valueString: '[a-z]+'}]));
+    expect(resolved.item[0].item[0].extension).toBeUndefined();
   });
 });
