@@ -387,12 +387,14 @@ export class BasePageComponent implements OnInit, OnDestroy {
    * @param questionnaire - Input FHIR questionnaire
    * @param confirmSubjectTypeImport - Whether to ask how to handle imported subjectType values invalid in internal R5.
    * @param clearCardinalitySelections - Whether to clear choices associated with the previous Questionnaire.
+   * @param confirmRestrictionImport - Whether to review restriction issues before loading imported content.
    * @return True when the questionnaire was loaded; false when the import was canceled.
    */
   async setQuestionnaire(
     questionnaire: fhir.Questionnaire,
     confirmSubjectTypeImport = false,
-    clearCardinalitySelections = true
+    clearCardinalitySelections = true,
+    confirmRestrictionImport = true
   ): Promise<boolean> {
     let q = this.formService.convertToR5(questionnaire);
     if(confirmSubjectTypeImport) {
@@ -401,11 +403,13 @@ export class BasePageComponent implements OnInit, OnDestroy {
         return false;
       }
     }
-    if(clearCardinalitySelections) {
+    if(confirmRestrictionImport) {
       q = await this.restrictionImportService.resolve(q);
       if(!q) {
         return false;
       }
+    }
+    if(clearCardinalitySelections) {
       this.extensionCardinalityService.clearSelections();
     }
     this.questionnaire = this.formService.updateFhirQuestionnaire(q);
@@ -443,7 +447,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
     Object.keys(fieldsObj).forEach((f) => {
       q[f] = fieldsObj[f];
     });
-    this.setQuestionnaire(q, false, false);
+    this.setQuestionnaire(q, false, false, false);
   }
 
   /**
@@ -468,13 +472,23 @@ export class BasePageComponent implements OnInit, OnDestroy {
   /**
    * Handle continue button.
    */
-  onContinue() {
+  async onContinue() {
     if(this.startOption === 'from_autosave') {
-      let state = this.formService.autoLoad('state');
-      state = Util.isGuidingStep(state) ? state : 'fl-editor';
-      state = state === 'home' ? 'fl-editor' : state;
-      this.formService.setGuidingStep(state);
-      this.setQuestionnaire(this.formService.autoLoadForm());
+      try {
+        let state = this.formService.autoLoad('state');
+        state = Util.isGuidingStep(state) ? state : 'fl-editor';
+        state = state === 'home' ? 'fl-editor' : state;
+        const saved = this.formService.autoLoadForm();
+        if(!saved || saved.resourceType !== 'Questionnaire' ||
+          !await this.setQuestionnaire(saved, false, true, false)) {
+          throw new Error('The saved questionnaire could not be loaded.');
+        }
+        this.formService.setGuidingStep(state);
+      } catch {
+        this.formService.showMessage('Unable to restore saved form',
+          'Your saved form could not be restored. The saved copy has not been changed. Please try again.',
+          MessageType.DANGER);
+      }
     }
     else if (this.startOption === 'scratch') {
       this.setStep('fl-editor');

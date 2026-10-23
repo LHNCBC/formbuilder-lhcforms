@@ -66,12 +66,74 @@ describe('BasePageComponent', () => {
   it('should preserve extension cardinality selections when applying server-assigned fields', () => {
     const cardinalityService = TestBed.inject(ExtensionCardinalityService);
     const clearSelectionsSpy = spyOn(cardinalityService, 'clearSelections');
+    const review = spyOn(TestBed.inject(RestrictionImportService), 'resolve');
     component.questionnaire = {resourceType: 'Questionnaire', status: 'draft'};
 
     component.setFieldsAndInvokeChangeDetection({id: 'server-assigned-id'});
 
     expect(clearSelectionsSpy).not.toHaveBeenCalled();
+    expect(review).not.toHaveBeenCalled();
     expect(component.questionnaire.id).toBe('server-assigned-id');
+  });
+
+  describe('resuming autosaved work', () => {
+    const saved: any = {resourceType: 'Questionnaire', status: 'draft', title: 'My saved form', item: [
+      {linkId: 'score', text: 'My work', type: 'integer', extension: [
+        {url: 'http://hl7.org/fhir/StructureDefinition/minValue', valueInteger: '10abc'}
+      ]}
+    ]};
+    let formService: FormService;
+
+    beforeEach(() => {
+      formService = TestBed.inject(FormService);
+      component.startOption = 'from_autosave';
+      spyOn(formService, 'autoLoad').and.returnValue('item-editor');
+      spyOn(formService, 'autoLoadForm').and.returnValue(structuredClone(saved));
+    });
+
+    it('should restore invalid restriction text without import review and reset previous cardinality choices', async () => {
+      const review = spyOn(TestBed.inject(RestrictionImportService), 'resolve');
+      const clear = spyOn(TestBed.inject(ExtensionCardinalityService), 'clearSelections');
+
+      await component.onContinue();
+
+      expect(review).not.toHaveBeenCalled();
+      expect(clear).toHaveBeenCalledOnceWith();
+      expect(component.formValue.item[0].extension[0]).toEqual(jasmine.objectContaining(saved.item[0].extension[0]));
+      expect(component.guidingStep).toBe('item-editor');
+    });
+
+    it('should wait for restoration to succeed before opening the saved editor', async () => {
+      let finish: (loaded: boolean) => void;
+      spyOn(component, 'setQuestionnaire').and.returnValue(new Promise(resolve => finish = resolve));
+      const navigate = spyOn(formService, 'setGuidingStep');
+
+      const continuing = component.onContinue();
+      expect(navigate).not.toHaveBeenCalled();
+      finish(true);
+      await continuing;
+
+      expect(navigate).toHaveBeenCalledOnceWith('item-editor');
+    });
+
+    for (const outcome of ['declined', 'failed', 'missing']) {
+      it(`should stay on the starting screen and keep the saved copy when restoration is ${outcome}`, async () => {
+        const load = spyOn(component, 'setQuestionnaire');
+        if(outcome === 'failed') load.and.rejectWith(new Error('Conversion failed'));
+        else load.and.resolveTo(false);
+        if(outcome === 'missing') (formService.autoLoadForm as jasmine.Spy).and.returnValue(null);
+        const navigate = spyOn(formService, 'setGuidingStep');
+        const save = spyOn(formService, 'autoSave');
+        const showMessage = spyOn(formService, 'showMessage');
+
+        await component.onContinue();
+
+        expect(navigate).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+        expect(showMessage).toHaveBeenCalledOnceWith('Unable to restore saved form',
+          jasmine.stringMatching('The saved copy has not been changed'), jasmine.anything());
+      });
+    }
   });
 
   it('should leave the current form and cardinality choices unchanged when restriction review is canceled', async () => {
