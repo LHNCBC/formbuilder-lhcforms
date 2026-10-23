@@ -20,11 +20,6 @@ lfb-preview-dlg .preview-restriction-warning .table {
   --bs-table-border-color: var(--bs-warning-border-subtle);
 }
 
-/* The dialog content owns vertical scrolling, including the JSON editor. */
-lfb-preview-dlg .CodeMirror {
-  height: auto;
-}
-
 .custom-header::after {
   content: none;
 }

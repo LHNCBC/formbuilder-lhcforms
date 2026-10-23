@@ -14,7 +14,7 @@ import {FHIRServer, FhirService} from '../../../services/fhir.service';
 import {FormService} from '../../../services/form.service';
 import {FHIR_VERSIONS, FHIR_VERSION_TYPE, Util} from "../../util";
 import {fhirPrimitives} from "../../../fhir";
-import {CodemirrorModule} from "@ctrl/ngx-codemirror";
+import {CodemirrorModule, CodemirrorComponent} from "@ctrl/ngx-codemirror";
 import {
   BehaviorSubject,
   merge,
@@ -85,6 +85,7 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
 
 
   @ViewChild('lhcForm', {read: ElementRef}) wcForm: ElementRef;
+  @ViewChild('dlgContent', {static: false, read: ElementRef}) dlgContent: ElementRef;
   restrictionIssues: QuestionnaireRestrictionIssue[] = [];
   hasNumericRestrictionIssues = false;
   showRestrictionIssues = false;
@@ -108,8 +109,6 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
   };
 
   codeMirrorModel: string = '';
-  // Render the complete document so the dialog can scroll the warning and JSON together.
-  readonly jsonViewportMargin = Infinity;
 
   fhirValidationMsg =
     "Select the 'View/Validate Questionnaire JSON' tab to access a feature that validates your " +
@@ -262,6 +261,19 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
           this.showNoErrorsMsg[format] = !this.validationErrors[format].length;
         }
       });
+  }
+
+  /** Size the JSON editor to the dialog while keeping CodeMirror's viewport rendering. */
+  codeMirrorLoaded(cm: CodemirrorComponent) {
+    const height = this.calculateJSONElementHeight();
+    if(height > 0) {
+      cm.codeMirror.setSize(null, height);
+    }
+  }
+
+  /** Allow space for the two tab headers, validation toolbar, and dialog padding. */
+  calculateJSONElementHeight() {
+    return this.dlgContent ? this.dlgContent.nativeElement.offsetHeight - 160 : 0;
   }
 
   /**

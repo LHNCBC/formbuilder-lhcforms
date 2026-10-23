@@ -91,7 +91,8 @@ test.describe('preview-dlg-component.spec.ts', () => {
         await page.keyboard.press('Space');
         await expect(details).toBeVisible();
         await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-        await expect.poll(verticalScrollers).toEqual(['MAT-DIALOG-CONTENT']);
+        // The warning itself must not introduce nested vertical scrolling.
+        await expect(warning.locator('.table-responsive')).toHaveCSS('overflow-y', 'hidden');
         await preview.getByRole('button', {name: 'Copy questionnaire to clipboard'}).click();
         expect(JSON.parse(await PWUtils.getClipboardContent(page)).item).toEqual(questionnaire.item);
         await content.evaluate(el => el.scrollTop = 0);
@@ -100,6 +101,46 @@ test.describe('preview-dlg-component.spec.ts', () => {
         await expect(preview).toHaveCount(0);
       }
     });
+  });
+
+  test('should render a bounded JSON viewport for a large questionnaire and copy the complete document', async ({page}) => {
+    await page.goto('/');
+    await new MainPO(page).loadFLPage();
+    const questionnaire = {
+      resourceType: 'Questionnaire', status: 'draft', title: 'Large JSON preview',
+      item: Array.from({length: 1000}, (_, index) => ({
+        linkId: `question-${index}`, text: `Question ${index}`, type: 'string', maxLength: 40
+      }))
+    };
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'large-preview.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(questionnaire))
+    });
+    await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue(questionnaire.title);
+    await PWUtils.clickMenuBarButton(page, 'Preview');
+    const preview = page.locator('lfb-preview-dlg');
+    await preview.getByRole('tab', {name: 'View/Validate Questionnaire JSON', exact: true}).click();
+    for (const version of ['R4', 'R5']) {
+      await preview.getByRole('tab', {name: `${version} Version`, exact: true}).click();
+      const editor = preview.locator('.CodeMirror');
+      await expect(editor).toHaveCount(1);
+      await expect(editor).toBeVisible();
+      const dimensions = await editor.evaluate((element: any) => ({
+        documentLines: element.CodeMirror.lineCount(),
+        renderedLines: element.querySelectorAll('.CodeMirror-line').length,
+        height: element.getBoundingClientRect().height,
+        dialogHeight: element.closest('mat-dialog-content').getBoundingClientRect().height
+      }));
+      expect(dimensions.documentLines).toBeGreaterThan(6000);
+      expect(dimensions.renderedLines).toBeLessThan(200);
+      expect(dimensions.height).toBeGreaterThan(0);
+      expect(dimensions.height).toBeLessThanOrEqual(dimensions.dialogHeight);
+      await editor.evaluate((element: any) => element.CodeMirror.scrollIntoView({
+        line: element.CodeMirror.lineCount() - 1, ch: 0
+      }));
+      await expect.poll(() => editor.evaluate((element: any) => element.CodeMirror.getViewport().from)).toBeGreaterThan(1000);
+      await preview.getByRole('button', {name: 'Copy questionnaire to clipboard'}).click();
+      expect(JSON.parse(await PWUtils.getClipboardContent(page)).item).toEqual(questionnaire.item);
+    }
   });
 
   test.describe('Run validations', () => {

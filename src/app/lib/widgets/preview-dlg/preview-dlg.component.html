@@ -3,7 +3,7 @@
     <mat-icon class="close-icon">close</mat-icon>
   </button>
 </h2>
-<mat-dialog-content class="lfb-mat-tab-content">
+<mat-dialog-content #dlgContent class="lfb-mat-tab-content">
   @if (restrictionIssues.length) {
     <ngb-alert type="warning" class="preview-restriction-warning mb-3 py-2"
       [dismissible]="false" aria-labelledby="previewRestrictionIssuesTitle">
@@ -160,13 +160,13 @@
   <ng-template #jsonQ>
     <div class="overlay-container">
       <ngx-codemirror
+        (codeMirrorLoaded)="codeMirrorLoaded($event)"
         [ngModel]="codeMirrorModel"
       [options]="{
         lineNumbers: true,
         theme: 'idea code-editor',
         mode: {name: 'application/ld+json'},
         readOnly: true,
-        viewportMargin: jsonViewportMargin,
         lineWrapping: true,
         foldGutter: true,
         gutters: ['CodeMirror-linenumbers', 'CodeMirror-foldgutter']
