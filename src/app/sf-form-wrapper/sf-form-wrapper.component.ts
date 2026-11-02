@@ -94,7 +94,15 @@ export class SfFormWrapperComponent implements OnInit, OnChanges, AfterViewInit,
   private cdr = inject(ChangeDetectorRef);
   private restrictionValidationService = inject(RestrictionValidationService);
 
-  /** Mark invalid restriction fields, retaining errors belonging to other validators. */
+  /**
+   * Validate the current item's restrictions and update each row's value field errors,
+   * retaining errors from other validators. Update the item's validation status and
+   * emit the restriction validation results through validationErrorsChanged.
+   * @param value - Restriction rows from the '__$restrictions' field.
+   * @param arrayProperty - Form array containing the restriction rows whose value field errors are updated.
+   * @param rootProperty - Root form property providing the item's type and linkId.
+   * @returns Array of restriction validation errors if validation fails, or null if it passes.
+   */
   validateRestrictions(value: any[], arrayProperty: ArrayProperty, rootProperty: PropertyGroup): any[] | null {
     const type = rootProperty.getProperty('type')?.value;
     const fieldErrors = this.restrictionValidationService.fieldErrors(type, value);

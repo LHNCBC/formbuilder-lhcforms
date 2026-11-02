@@ -32,13 +32,27 @@ export class RestrictionNumericValue {
   private static readonly INTEGER_PATTERN = /^[+-]?[0-9]+$/;
   private static readonly DECIMAL_PATTERN = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]{1,9})?$/;
 
+  /**
+   * Check whether the restriction operator requires a numeric value for the given item type.
+   * Supports maxSize for attachments, minLength/maxLength for string, text, integer, and
+   * decimal items, and minValue/maxValue for integer and decimal items.
+   * @param type - FHIR Questionnaire item type.
+   * @param operator - Restriction operator to check.
+   * @returns True if the operator is a supported numeric restriction for the item type; otherwise, false.
+   */
   static isNumeric(type: string, operator: string): boolean {
     if (operator === 'maxSize') return type === 'attachment';
     if (operator === 'minLength' || operator === 'maxLength') return ['string', 'text', 'integer', 'decimal'].includes(type);
     return ['minValue', 'maxValue'].includes(operator) && ['integer', 'decimal'].includes(type);
   }
 
-  /** Compare decimal spellings without expanding an exponent or discarding significant digits. */
+  /**
+   * Normalize decimal text for comparison without expanding exponents or discarding significant digits.
+   * Remove leading and trailing zeros, adjusting the exponent to preserve the value.
+   * @param text - Decimal text to normalize.
+   * @returns Signed significant digits followed by an exponent, '0' for zero,
+   * or an empty string if the text does not match the decimal pattern.
+   */
   private static normalizedDecimal(text: string): string {
     const match = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(text);
     if (!match) return '';
@@ -49,7 +63,14 @@ export class RestrictionNumericValue {
     return `${match[1] === '-' ? '-' : ''}${digits}e${Number(match[4] || 0) - (match[3]?.length || 0) + trailing}`;
   }
 
-  /** Return a number only when the entire input can be represented without changing its value. */
+  /**
+   * Parse an entire numeric string or number, rejecting nonfinite values and precision loss.
+   * Integer mode requires whole-number notation within the signed 32-bit range;
+   * decimal mode also accepts fractional and exponent notation.
+   * @param value - Input to parse; only numbers and strings are accepted.
+   * @param integer - Whether to enforce integer notation and the signed 32-bit range.
+   * @returns Parsed number, or null if the syntax, range, or precision is unsupported.
+   */
   static parse(value: unknown, integer: boolean): number | null {
     if (typeof value !== 'number' && typeof value !== 'string') return null;
     const text = String(value);
@@ -61,7 +82,16 @@ export class RestrictionNumericValue {
     return this.normalizedDecimal(text) === this.normalizedDecimal(String(number)) ? number : null;
   }
 
-  /** Empty fields mean removal; whitespace and other malformed input remain errors. */
+  /**
+   * Validate a numeric restriction's storage field, syntax, range, and precision.
+   * After checking the storage field, treat null, undefined, and empty strings as removal.
+   * @param type - FHIR Questionnaire item type.
+   * @param operator - Restriction operator to validate.
+   * @param value - Restriction value to validate.
+   * @param valueField - Optional imported FHIR value field name to check for a storage-type mismatch.
+   * @returns Numeric restriction issue, or null if the restriction is valid, empty with
+   * no storage-type mismatch, or not a supported numeric restriction for the item type.
+   */
   static issue(type: string, operator: string, value: unknown, valueField?: string): NumericRestrictionIssue | null {
     if (!this.isNumeric(type, operator)) return null;
     const name = this.NAMES[operator];
@@ -84,7 +114,15 @@ export class RestrictionNumericValue {
     return {kind: 'numeric', operator, name, value, message};
   }
 
-  /** Give one concise correction, shared by the dialog, item summary, and field tooltip. */
+  /**
+   * Describe why an invalid numeric restriction value was rejected, choosing the first matching reason.
+   * For maxSize, inspect the numeric text and account for the stored unit when checking the range.
+   * @param operator - Restriction operator associated with the invalid value.
+   * @param value - Invalid restriction value to describe.
+   * @param integer - Whether integer notation and the signed 32-bit range are required.
+   * @param length - Whether the restriction is a length that must be nonnegative.
+   * @returns Reason phrase to append to the restriction's display name.
+   */
   private static invalidReason(operator: string, value: unknown, integer: boolean, length: boolean): string {
     const size = operator === 'maxSize' ? this.splitSize(value) : null;
     const text = size ? size.text : String(value);
@@ -105,12 +143,26 @@ export class RestrictionNumericValue {
     return 'exceeds the supported precision';
   }
 
+  /**
+   * Convert a numeric restriction value for storage while retaining invalid input for correction.
+   * @param type - FHIR Questionnaire item type.
+   * @param operator - Numeric restriction operator associated with the value.
+   * @param value - Restriction input to serialize.
+   * @returns Null for an empty string, undefined, or null; the original input if numeric
+   * validation reports an issue; otherwise, the result of converting the input with Number.
+   */
   static serialize(type: string, operator: string, value: unknown): any {
     if (value === '' || value === undefined || value === null) return null;
     return this.issue(type, operator, value) ? value : Number(value);
   }
 
-  /** Invalid size strings include the selected unit; valid sizes continue to be stored in bytes. */
+  /**
+   * Convert a valid nonnegative size to rounded bytes, retaining invalid input with its selected unit.
+   * @param text - Numeric size input before applying the unit.
+   * @param unit - Selected size unit: B, KB, MB, or GB, using powers of 1024.
+   * @returns Byte count as a string when valid and within SIZE_MAX, null for empty input,
+   * or the original text followed by a space and the unit when invalid.
+   */
   static sizeToStored(text: string, unit: string): string | null {
     if (text === '') return null;
     const number = this.parse(text, false);
@@ -121,33 +173,72 @@ export class RestrictionNumericValue {
     return `${text} ${unit}`;
   }
 
+  /**
+   * Split a stored size into text and a recognized trailing unit without parsing the numeric text.
+   * @param value - Stored size value, converted to a string before splitting.
+   * @returns Text and unit when the string ends with a space followed by B, KB, MB, or GB;
+   * otherwise, the entire string as text with B as the default unit.
+   */
   static splitSize(value: unknown): {text: string; unit: string} {
     const text = String(value);
     const match = /^([\s\S]*) (B|KB|MB|GB)$/.exec(text);
     return match ? {text: match[1], unit: match[2]} : {text, unit: 'B'};
   }
 
+  /**
+   * Determine the expected FHIR value field for a restriction's item type and operator.
+   * @param type - FHIR Questionnaire item type.
+   * @param operator - Restriction operator whose storage field is needed.
+   * @returns valueString for regex, valueCode for mimeType, valueInteger for minLength
+   * or integer items, and valueDecimal otherwise.
+   */
   static expectedField(type: string, operator: string): string {
     if (operator === 'regex') return 'valueString';
     if (operator === 'mimeType') return 'valueCode';
     return operator === 'minLength' || type === 'integer' ? 'valueInteger' : 'valueDecimal';
   }
 
-  /** Read the actual imported field when the expected field is absent. */
+  /**
+   * Locate an extension's value field, preferring the expected field when present.
+   * @param extension - FHIR extension to inspect.
+   * @param expected - Expected FHIR value field name.
+   * @returns Expected field if present; otherwise, the first key matching value followed
+   * by an uppercase letter, falling back to the expected name if no such key exists.
+   */
   static valueField(extension: fhir.Extension, expected: string): string {
     return expected in extension ? expected
       : Object.keys(extension).find(key => /^value[A-Z]/.test(key)) || expected;
   }
 
-  /** Describe storage-type mismatches independently of the value's syntax. */
+  /**
+   * Describe a mismatch between the imported and expected FHIR value fields,
+   * independently of the stored value's syntax.
+   * @param type - FHIR Questionnaire item type.
+   * @param operator - Restriction operator whose expected field is checked.
+   * @param field - Optional imported FHIR value field name.
+   * @returns Mismatch message, or null if the field is absent, empty, or matches the expected field.
+   */
   static fieldMismatch(type: string, operator: string, field?: string): string | null {
     const expected = this.expectedField(type, operator);
     if (!field || field === expected) return null;
+    /**
+     * Extract a FHIR type name from a value field name.
+     * @param name - FHIR field name beginning with 'value'.
+     * @returns Type name with its initial character lowercased, such as 'integer'.
+     */
     const typeName = (name: string) => name.charAt(5).toLowerCase() + name.slice(6);
     const owner = ['minValue', 'maxValue'].includes(operator) ? 'this question' : 'this restriction';
     return `${this.NAMES[operator]} uses ${typeName(field)}, but ${owner} requires ${typeName(expected)}.`;
   }
 
+  /**
+   * Identify a supported numeric restriction extension and locate its value field.
+   * Recognize minLength, minValue, maxValue, and maxSize extension URLs.
+   * @param type - FHIR Questionnaire item type used to check whether the operator is supported.
+   * @param extension - FHIR extension to inspect.
+   * @returns Restriction operator and value field name, or null if the extension URL
+   * is unrecognized or the operator is unsupported for the item type.
+   */
   static extensionField(type: string, extension: fhir.Extension): {operator: string; field: string} | null {
     const operator = {
       [EXTENSION_URL_MIN_LENGTH]: 'minLength', [EXTENSION_URL_MIN_VALUE]: 'minValue',
@@ -158,10 +249,24 @@ export class RestrictionNumericValue {
     return {operator, field};
   }
 
-  /** Protect invalid numbers, mismatched fields, and whitespace MIME values during conversion. */
+  /**
+   * Preserve invalid numeric restrictions, mismatched restriction value fields, and whitespace-only
+   * MIME values while processing a copy of a questionnaire. Temporarily substitute valid placeholders,
+   * then restore retained values in surviving items and extensions using item paths and URL occurrences.
+   * @param source - Questionnaire to copy and process.
+   * @param operation - Conversion or cleanup applied to the copy containing valid placeholders.
+   * @returns Operation result with retained restriction values and original field names restored
+   * wherever their items and matching extensions still exist.
+   */
   static preserve<T extends fhir.Questionnaire>(source: T, operation: (safe: T) => T): T {
     const safe = copy(source);
     const retained: {path: number[]; maxLength?: unknown; extensions: {url: string; occurrence: number; field: string; value: unknown}[]}[] = [];
+    /**
+     * Recursively retain invalid restriction values and replace them with valid placeholders.
+     * @param items - Items in the copied questionnaire to inspect; defaults to an empty array.
+     * @param path - Index path to the containing item; defaults to the questionnaire root.
+     * @returns Nothing; updates the copied items and the retained-value collection.
+     */
     const visit = (items: fhir.QuestionnaireItem[] = [], path: number[] = []) => items.forEach((item, index) => {
       const itemPath = [...path, index];
       const entry: typeof retained[number] = {path: itemPath, extensions: []};

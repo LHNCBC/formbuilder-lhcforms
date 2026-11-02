@@ -52,7 +52,12 @@ export class RestrictionsOperatorComponent extends SelectComponent implements On
     });
   }
 
-  /** Offer this row's selection and operators that are not already used by another row. */
+  /**
+   * Get operators for the current item type, excluding those selected in other rows.
+   * MIME type restrictions can be repeated for attachment items.
+   * @returns Available operator options with their extension URLs and display labels,
+   * or an empty array when no options are defined for the current item type.
+   */
   get availableOptions(): {extUrl: string, display: string}[] {
     const otherOperators = new Set(
       (this.formProperty.parent.parent.properties as PropertyGroup[])
