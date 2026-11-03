@@ -44,8 +44,8 @@ export class RestrictionConflictsComponent {
           The original values will be retained if you continue.
           @if (hasNumericErrors) { Some values are not valid FHIR. }</p>
       } @else {
-        <p>These questions have minimum restrictions greater than their maximum restrictions.
-          Both values will be retained if you continue.</p>
+        <p>These questions have restrictions that cannot be satisfied together.
+          The original values will be retained if you continue.</p>
       }
       <p>The exported questionnaire will contain these validation errors.</p>
       <lfb-restriction-conflicts [conflicts]="conflicts" />
@@ -63,5 +63,5 @@ export class RestrictionConflictDlgComponent {
   @Input() conflicts: QuestionnaireRestrictionIssue[] = [];
 
   get hasNumericErrors(): boolean { return this.conflicts.some(issue => issue.kind === 'numeric'); }
-  get hasInputErrors(): boolean { return this.conflicts.some(issue => issue.kind !== 'pair'); }
+  get hasInputErrors(): boolean { return this.conflicts.some(issue => issue.kind !== 'pair' && issue.kind !== 'valueLength'); }
 }

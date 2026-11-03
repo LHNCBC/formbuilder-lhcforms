@@ -4,6 +4,48 @@ import {Util} from './util';
 const url = (name: string) => `http://hl7.org/fhir/StructureDefinition/${name}`;
 
 describe('numeric restriction input', () => {
+  it('should count signs and find an integer answer anywhere in the allowed range', () => {
+    expect(Numeric.fitsLength(100, Numeric.INTEGER_MAX, 2, true)).toBeFalse();
+    expect(Numeric.fitsLength(99, Numeric.INTEGER_MAX, 2, true)).toBeTrue();
+    expect(Numeric.fitsLength(Numeric.INTEGER_MIN, -100, 3, true)).toBeFalse();
+    expect(Numeric.fitsLength(Numeric.INTEGER_MIN, -99, 3, true)).toBeTrue();
+    expect(Numeric.fitsLength(-100, -1, 2, true)).toBeTrue();
+    expect(Numeric.fitsLength(0, 10, 3, true)).toBeTrue();
+    expect(Numeric.fitsLength(Numeric.INTEGER_MIN, Numeric.INTEGER_MAX, 0, true)).toBeFalse();
+    expect(Numeric.fitsLength(Numeric.INTEGER_MIN, Numeric.INTEGER_MIN, 11, true)).toBeTrue();
+  });
+
+  it('should account for fractional answers, exponent notation, and rounding at length boundaries', () => {
+    for (const [minimum, maximum, length, expected] of [
+      [100, Number.MAX_VALUE, 2, false],
+      [100, Number.MAX_VALUE, 3, true],
+      [1000, Number.MAX_VALUE, 3, true], // 1e3
+      [1e10, Number.MAX_VALUE, 3, false], // Three characters can reach only 9e9.
+      [1e10, Number.MAX_VALUE, 4, true],
+      [0.1, 0.9, 1, false],
+      [0.1, 0.9, 2, true], // .1
+      [1.01, 1.02, 3, false],
+      [1.01, 1.02, 4, true],
+      [0.07, 0.07, 3, true],
+      [0.099, 0.1, 2, true], // .1 fits although the lower bound does not.
+      [0.0001, 0.01, 3, true], // A later power of ten (.01) has a shorter spelling.
+      [0.0001, 0.0099, 3, false],
+      [99.9, 100, 3, true],
+      [-100, -100, 3, false],
+      [-100, -1, 2, true],
+      [-0.9, -0.1, 2, false],
+      [-0.9, -0.1, 3, true], // -.1
+      [Number.MIN_VALUE, Number.MIN_VALUE, 5, false],
+      [Number.MIN_VALUE, Number.MIN_VALUE, 6, true], // 5e-324
+      [Number.MAX_VALUE, Number.MAX_VALUE, 21, true],
+      [0.0000010000000000000002, 0.0000010000000000000002, 25, true],
+      [1.2345, 1.2345, Numeric.INTEGER_MAX, true]
+    ] as const) {
+      expect(Numeric.fitsLength(minimum, maximum, length, false))
+        .withContext(`${minimum} through ${maximum}, length ${length}`).toBe(expected);
+    }
+  });
+
   for (const [type, operator, field, value] of [
     ['decimal', 'minValue', 'valueInteger', 0],
     ['decimal', 'maxValue', 'valueInteger', 10],

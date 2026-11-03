@@ -8,6 +8,78 @@ describe('RestrictionValidationService', () => {
     {operator: length ? 'maxLength' : 'maxValue', value: maximum}
   ];
 
+  for (const type of ['integer', 'decimal']) {
+    it(`should mark both ${type} value and length fields when no answer can fit`, () => {
+      const restrictions = [{operator: 'minValue', value: '100'}, {operator: 'maxLength', value: '2'}];
+      const before = JSON.stringify(restrictions);
+      const message = 'Minimum value 100 cannot be entered within Maximum length 2.';
+      expect(service.fieldErrors(type, restrictions)).toEqual([
+        {operator: 'minValue', code: RestrictionValidationService.ERROR_CODE, message},
+        {operator: 'maxLength', code: RestrictionValidationService.ERROR_CODE, message}
+      ]);
+      expect(service.findValueLength(type, [...restrictions].reverse())).toEqual(service.findValueLength(type, restrictions));
+      restrictions[0].value = '99';
+      expect(service.fieldErrors(type, restrictions)).toEqual([]);
+      restrictions[0].value = '100';
+      expect(JSON.stringify(restrictions)).toBe(before);
+    });
+
+    it(`should accept ${type} maximum values with long answers, padding, and a feasible negative range`, () => {
+      expect(service.fieldErrors(type, [{operator: 'maxValue', value: 10}, {operator: 'minLength', value: 3}])).toEqual([]);
+      expect(service.fieldErrors(type, [...rows(0, 10), ...rows(3, 3, true)])).toEqual([]);
+      expect(service.fieldErrors(type, [...rows(-100, -1), {operator: 'maxLength', value: 2}])).toEqual([]);
+    });
+
+    it(`should reject negative ${type} bounds that leave no room for the minus sign`, () => {
+      const message = 'Maximum value -100 cannot be entered within Maximum length 3.';
+      expect(service.fieldErrors(type, [{operator: 'maxValue', value: -100}, {operator: 'maxLength', value: 3}])).toEqual([
+        {operator: 'maxValue', code: RestrictionValidationService.ERROR_CODE, message},
+        {operator: 'maxLength', code: RestrictionValidationService.ERROR_CODE, message}
+      ]);
+    });
+  }
+
+  it('should check the entire decimal range rather than just the spelling of either bound', () => {
+    const restrictions = [...rows(0.1, 0.9), {operator: 'maxLength', value: 1}];
+    expect(service.findValueLength('decimal', restrictions)).toEqual([{
+      kind: 'valueLength', operators: ['minValue', 'maxValue', 'maxLength'],
+      message: 'No value between 0.1 and 0.9 can be entered within Maximum length 1.'
+    }]);
+    restrictions[2].value = 2;
+    expect(service.fieldErrors('decimal', restrictions)).toEqual([]);
+    expect(service.findValueLength('decimal', [...rows(0.099, 0.1), {operator: 'maxLength', value: 2}])).toEqual([]);
+    expect(service.findValueLength('decimal', [{operator: 'minValue', value: 1000}, {operator: 'maxLength', value: 3}])).toEqual([]);
+    expect(service.findValueLength('integer', [{operator: 'minValue', value: 1000}, {operator: 'maxLength', value: 3}]).length).toBe(1);
+  });
+
+  it('should leave malformed or mismatched bounds to numeric validation and existing pair conflicts', () => {
+    for (const value of ['abc', '', null, ' ', 'Infinity']) {
+      expect(service.findValueLength('decimal', [{operator: 'minValue', value}, {operator: 'maxLength', value: 2}])).toEqual([]);
+      expect(service.findValueLength('decimal', [{operator: 'minValue', value: 100}, {operator: 'maxLength', value}])).toEqual([]);
+    }
+    expect(service.findValueLength('decimal', [{operator: 'minValue', value: 100, __$valueField: 'valueInteger'},
+      {operator: 'maxLength', value: 2}])).toEqual([]);
+    expect(service.findValueLength('integer', [...rows(100, 10), {operator: 'maxLength', value: 2}])).toEqual([]);
+    expect(service.findValueLength('integer', [...rows(100, 200), ...rows(3, 2, true)])).toEqual([]);
+    expect(service.findValueLength('string', [{operator: 'minValue', value: 100}, {operator: 'maxLength', value: 2}])).toEqual([]);
+  });
+
+  it('should scan unvisited nested numeric value/length conflicts using first occurrences without changing them', () => {
+    const item: any = {linkId: 'score', type: 'integer', maxLength: 2, extension: [
+      {url: EXTENSION_URL_MIN_VALUE, valueInteger: 100, id: 'keep'},
+      {url: EXTENSION_URL_MIN_VALUE, valueInteger: 0}
+    ]};
+    const questionnaire: any = {item: [{type: 'group', linkId: 'details', item: [item]}]};
+    const before = JSON.stringify(questionnaire);
+    const issues = service.findAllInQuestionnaire(questionnaire);
+    expect(issues.map(issue => [issue.kind, issue.operator, issue.message])).toEqual([
+      ['valueLength', 'minValue', 'Minimum value 100 cannot be entered within Maximum length 2.'],
+      ['valueLength', 'maxLength', 'Minimum value 100 cannot be entered within Maximum length 2.']
+    ]);
+    expect(issues.every(issue => issue.item === item)).toBeTrue();
+    expect(JSON.stringify(questionnaire)).toBe(before);
+  });
+
   it('should report numeric field mismatches consistently without comparing mismatched bounds', () => {
     const item: any = {linkId: 'decimal', type: 'decimal', extension: [
       {url: EXTENSION_URL_MIN_VALUE, valueInteger: 20, id: 'keep'},

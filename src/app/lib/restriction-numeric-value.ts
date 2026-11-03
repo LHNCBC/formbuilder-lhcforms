@@ -83,6 +83,56 @@ export class RestrictionNumericValue {
   }
 
   /**
+   * Check whether a finite numeric answer in an inclusive range can fit a character limit.
+   * Count signs and decimal points, allowing leading-dot decimals and exponent notation as
+   * LHC-Forms does. Minimum length needs no extra check because leading zeros can pad an answer.
+   * @param minimum - Inclusive lower bound, within the supported numeric range.
+   * @param maximum - Inclusive upper bound, within the supported numeric range.
+   * @param maxLength - Maximum number of input characters.
+   * @param integer - Whether answers must use integer notation.
+   * @returns True if at least one numeric answer in the range fits the character limit.
+   */
+  static fitsLength(minimum: number, maximum: number, maxLength: number, integer: boolean): boolean {
+    if (maxLength < 1 || minimum > maximum) return false;
+    if (minimum <= 0 && maximum >= 0) return true;
+    // Reflect negative ranges so the search uses positive magnitudes; reserve the minus sign.
+    if (maximum < 0) return this.fitsLength(-maximum, -minimum, maxLength - 1, integer);
+    if (integer) return Math.ceil(minimum) <= maximum && String(Math.ceil(minimum)).length <= maxLength;
+
+    // A later integer or power of ten can have a shorter spelling than the lower bound.
+    const whole = Math.ceil(minimum);
+    if (whole <= maximum && String(whole).length <= maxLength) return true;
+    const lowerExponent = Number(minimum.toExponential().split('e')[1]);
+    for (let exponent = lowerExponent + 1; exponent <= 308; exponent++) {
+      if (Number(`1e${exponent}`) > maximum) break;
+      const fixedLength = exponent >= 0 ? exponent + 1 : 1 - exponent;
+      if (Math.min(fixedLength, 2 + String(exponent).length) <= maxLength) return true;
+    }
+
+    // At each precision, the first coefficient in the range is near the rounded lower bound.
+    // Include both neighbors to account for rounding and transitions across powers of ten.
+    // Seventeen significant digits suffice to represent any finite JavaScript number.
+    for (let precision = 1; precision <= 17; precision++) {
+      const [mantissa, exponent] = minimum.toExponential(precision - 1).split('e');
+      const rounded = BigInt(mantissa.replace('.', ''));
+      const scale = Number(exponent) - precision + 1;
+      for (const coefficient of [rounded - 1n, rounded, rounded + 1n]) {
+        if (coefficient <= 0n) continue;
+        const value = Number(`${coefficient}e${scale}`);
+        if (!Number.isFinite(value) || value < minimum || value > maximum) continue;
+        const rawDigits = String(coefficient);
+        const digits = rawDigits.replace(/0+$/, '');
+        const power = scale + rawDigits.length - digits.length;
+        const fixedLength = power >= 0 ? digits.length + power
+          : digits.length + power > 0 ? digits.length + 1 : 1 - power;
+        const exponentLength = power === 0 ? digits.length : digits.length + 1 + String(power).length;
+        if (Math.min(fixedLength, exponentLength) <= maxLength) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
    * Validate a numeric restriction's storage field, syntax, range, and precision.
    * After checking the storage field, treat null, undefined, and empty strings as removal.
    * @param type - FHIR Questionnaire item type.

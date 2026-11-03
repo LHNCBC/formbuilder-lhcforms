@@ -26,6 +26,12 @@ export interface RestrictionPairConflict {
   message: string;
 }
 
+export interface RestrictionValueLengthConflict {
+  kind: 'valueLength';
+  operators: string[];
+  message: string;
+}
+
 export interface QuestionnaireRestrictionConflict extends RestrictionPairConflict {
   item: fhir.QuestionnaireItem;
 }
@@ -42,7 +48,8 @@ export const RESTRICTION_LABELS: Readonly<Record<string, string>> = {
 export const RESTRICTION_ORDER = Object.keys(RESTRICTION_LABELS);
 
 export type QuestionnaireRestrictionIssue = (
-  (RestrictionPairConflict & {operator: string}) | NumericRestrictionIssue | RestrictionRegexIssue | RestrictionMimeIssue
+  ((RestrictionPairConflict | RestrictionValueLengthConflict) & {operator: string}) |
+  NumericRestrictionIssue | RestrictionRegexIssue | RestrictionMimeIssue
 ) & {item: fhir.QuestionnaireItem; name: string};
 
 /** Validate restriction input without changing the author's values. */
@@ -82,6 +89,47 @@ export class RestrictionValidationService {
       }
     });
     return conflicts;
+  }
+
+  /**
+   * Find numeric ranges that cannot be entered within the maximum character length.
+   * Leave malformed bounds and existing minimum/maximum pair conflicts to their own checks.
+   * @param type - FHIR Questionnaire item type; only integer and decimal are checked.
+   * @param rows - Restriction rows, using the first occurrence of each singular operator.
+   * @returns Conflicts identifying the value bounds and length field that need correction.
+   */
+  findValueLength(type: string, rows: RestrictionRow[] = []): RestrictionValueLengthConflict[] {
+    if (!['integer', 'decimal'].includes(type) || this.findPairs(type, rows).length) return [];
+    const read = (operator: string): number | null => {
+      const row = rows?.find(row => row.operator === operator);
+      return !row || RestrictionNumericValue.issue(type, operator, row.value, row.__$valueField) ? null
+        : this.numericValue(row.value, operator === 'maxLength' || type === 'integer', operator === 'maxLength');
+    };
+    const length = read('maxLength');
+    if (length === null) return [];
+    const integer = type === 'integer';
+    const lowest = integer ? RestrictionNumericValue.INTEGER_MIN : -Number.MAX_VALUE;
+    const highest = integer ? RestrictionNumericValue.INTEGER_MAX : Number.MAX_VALUE;
+    const minimum = read('minValue') ?? lowest;
+    const maximum = read('maxValue') ?? highest;
+    const fits = (lower: number, upper: number) => RestrictionNumericValue.fitsLength(lower, upper, length, integer);
+    if (fits(minimum, maximum)) return [];
+    let operators: string[];
+    let message: string;
+    if (!fits(lowest, highest)) {
+      operators = ['maxLength'];
+      message = `Maximum length ${length} does not allow a numeric answer.`;
+    } else if (!fits(minimum, highest)) {
+      operators = ['minValue', 'maxLength'];
+      message = `Minimum value ${minimum} cannot be entered within Maximum length ${length}.`;
+    } else if (!fits(lowest, maximum)) {
+      operators = ['maxValue', 'maxLength'];
+      message = `Maximum value ${maximum} cannot be entered within Maximum length ${length}.`;
+    } else {
+      operators = ['minValue', 'maxValue', 'maxLength'];
+      message = `No value between ${minimum} and ${maximum} can be entered within Maximum length ${length}.`;
+    }
+    return [{kind: 'valueLength', operators, message}];
   }
 
   /** Describe the correction relative to the field carrying the error. */
@@ -168,6 +216,10 @@ export class RestrictionValidationService {
         operator, code: RestrictionValidationService.ERROR_CODE, message: this.messageForOperator(conflict, operator)
       }));
     });
+    this.findValueLength(type, rows).forEach(conflict => {
+      conflict.operators.forEach(operator => errors.push({operator, code: RestrictionValidationService.ERROR_CODE,
+        message: conflict.message}));
+    });
     return errors;
   }
 
@@ -179,7 +231,9 @@ export class RestrictionValidationService {
         [conflict.minimumOperator, conflict.maximumOperator].map(operator => ({
           ...conflict, operator, message: this.messageForOperator(conflict, operator)
         })));
-      const itemIssues = [...pairs, ...this.findNumeric(item.type, rows), ...this.findRegex(item.type, rows), ...this.findMime(item.type, rows)]
+      const valueLengths = this.findValueLength(item.type, rows).flatMap(conflict =>
+        conflict.operators.map(operator => ({...conflict, operator})));
+      const itemIssues = [...pairs, ...valueLengths, ...this.findNumeric(item.type, rows), ...this.findRegex(item.type, rows), ...this.findMime(item.type, rows)]
         .map(issue => ({...issue, item, name: RESTRICTION_LABELS[issue.operator]}))
         .sort((a, b) => RESTRICTION_ORDER.indexOf(a.operator) - RESTRICTION_ORDER.indexOf(b.operator));
       issues.push(...itemIssues);

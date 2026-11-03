@@ -22,6 +22,36 @@ test.describe('restriction pair validation', () => {
     await expect(page.locator('.spinner-border')).not.toBeVisible();
   });
 
+  for (const type of ['integer', 'decimal']) {
+    for (const minimumFirst of [true, false]) {
+      test(`should validate mixed value/length restrictions for ${type} with ${minimumFirst ? 'value' : 'length'} entered first`, async ({page}) => {
+        await PWUtils.selectDataType(page, type);
+        await page.locator('lfb-restrictions [for^="booleanControlled_Yes"]').click();
+        const entries = [{label: 'Minimum value', value: '100'}, {label: 'Maximum length', value: '2'}];
+        if (!minimumFirst) entries.reverse();
+        await add(page, 0, entries[0].label, entries[0].value);
+        await add(page, 1, entries[1].label, entries[1].value);
+        const message = 'Minimum value 100 cannot be entered within Maximum length 2.';
+        await expect(itemErrorMessages(page)).toHaveText([message, message]);
+        await expect(rows(page).locator('[aria-invalid="true"]')).toHaveCount(2);
+        await expect(page.locator('tree-root fa-icon#error')).toHaveCount(1);
+        await rows(page).nth(0).locator('.error-column .errors').hover();
+        await expect(tooltip(page)).toHaveText(message);
+        await rows(page).nth(minimumFirst ? 1 : 0).getByRole('textbox').fill('3');
+        await expect(itemErrorMessages(page)).toHaveCount(0);
+        await expect(rows(page).locator('[aria-invalid="true"]')).toHaveCount(0);
+        await expect(page.locator('tree-root fa-icon#error')).toHaveCount(0);
+
+        // Switching to maxValue/minLength must not turn a valid <=10 answer into a conflict.
+        await rows(page).nth(minimumFirst ? 0 : 1).getByRole('combobox').selectOption({label: 'Maximum value'});
+        await rows(page).nth(minimumFirst ? 0 : 1).getByRole('textbox').fill('10');
+        await rows(page).nth(minimumFirst ? 1 : 0).getByRole('combobox').selectOption({label: 'Minimum length'});
+        await expect(itemErrorMessages(page)).toHaveCount(0);
+        await expect(page.locator('tree-root fa-icon#error')).toHaveCount(0);
+      });
+    }
+  }
+
   for (const type of ['string', 'text', 'integer', 'decimal']) {
     for (const kind of type === 'integer' || type === 'decimal' ? ['value', 'length'] : ['length']) {
       for (const minimumFirst of [true, false]) {
@@ -146,6 +176,44 @@ test.describe('questionnaire restriction conflicts', () => {
   test.beforeEach(async ({page}) => {
     await page.goto('/');
     await new MainPO(page).loadFLPage();
+  });
+
+  test('should review unvisited value/length conflicts and preserve them in Preview and R4/R5 exports', async ({page}, testInfo) => {
+    const questionnaire = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {linkId: 'details', text: 'Details', type: 'group', item: ['integer', 'decimal'].map(type => ({
+        linkId: type, text: type, type, maxLength: 2, extension: [
+          {url: 'http://hl7.org/fhir/StructureDefinition/minValue',
+            [type === 'integer' ? 'valueInteger' : 'valueDecimal']: 100, id: 'preserve-bound'}
+        ]
+      }))}
+    ]};
+    await page.locator('input[type="file"]').setInputFiles({name: 'value-length.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(questionnaire))});
+    await expect(importReview(page).locator('tbody tr')).toHaveCount(4);
+    await expect(importReview(page)).toContainText('Minimum value 100 cannot be entered within Maximum length 2.');
+    await importReview(page).getByRole('button', {name: 'Continue import'}).click();
+    await page.getByRole('button', {name: 'Preview', exact: true}).click();
+    await page.locator('lfb-preview-dlg .preview-restriction-warning').getByRole('button', {name: 'Show issues', exact: true}).click();
+    await expect(page.locator('lfb-preview-dlg .preview-restriction-warning tbody tr')).toHaveCount(4);
+    await page.locator('mat-dialog-actions').getByRole('button', {name: 'Close', exact: true}).click();
+    for (const version of ['R4', 'R5']) {
+      await PWUtils.clickMenuBarDropdownItem(page, 'Export', `Export to file in FHIR ${version} format`);
+      await expect(warning(page)).toContainText('restrictions that cannot be satisfied together');
+      await expect(warning(page).locator('tbody tr')).toHaveCount(4);
+      const downloadPromise = page.waitForEvent('download');
+      await warning(page).getByRole('button', {name: 'Export anyway'}).click();
+      const download = await downloadPromise;
+      const output = testInfo.outputPath(`value-length.${version}.json`);
+      await download.saveAs(output);
+      expect(JSON.parse(await fs.readFile(output, 'utf8')).item).toEqual(questionnaire.item);
+    }
+    await PWUtils.clickButton(page, 'Toolbar with button groups', 'Edit questions');
+    await expect(page.locator('tree-root fa-icon#error')).toHaveCount(1);
+    await PWUtils.clickAndToggleTreeNode(page, 'Details');
+    await expect(page.locator('tree-root fa-icon#error')).toHaveCount(3);
+    await PWUtils.clickTreeNode(page, 'integer');
+    await expect(rows(page).locator('[aria-invalid="true"]')).toHaveCount(2);
+    expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).item).toEqual(questionnaire.item);
   });
 
   test('should warn before opening any item and retain both values in Preview and R4/R5 downloads', async ({page}, testInfo) => {
