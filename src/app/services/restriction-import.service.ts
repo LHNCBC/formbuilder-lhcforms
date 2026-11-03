@@ -3,7 +3,7 @@ import {NgbModal} from '@ng-bootstrap/ng-bootstrap';
 import fhir from 'fhir/r4';
 import copy from 'fast-copy';
 import {firstValueFrom} from 'rxjs';
-import {RestrictionNumericValue} from '../lib/restriction-numeric-value';
+import {RestrictionNumericUtil} from '../lib/restriction-numeric-util';
 import {
   EXTENSION_URL_MAX_SIZE, EXTENSION_URL_MAX_VALUE, EXTENSION_URL_MIME_TYPE,
   EXTENSION_URL_MIN_LENGTH, EXTENSION_URL_MIN_VALUE, EXTENSION_URL_REGEX
@@ -31,7 +31,7 @@ const restrictionOperators: Record<string, string> = {
 /** Match the current restriction editor; other item types need a separate support decision. */
 function isUnsupported(type: string, operator: string): boolean {
   if (!['attachment', 'string', 'text', 'integer', 'decimal'].includes(type)) return false;
-  return !RestrictionNumericValue.isNumeric(type, operator) &&
+  return !RestrictionNumericUtil.isNumeric(type, operator) &&
     !(operator === 'regex' && ['string', 'text'].includes(type)) &&
     !(operator === 'mimeType' && type === 'attachment');
 }
@@ -107,7 +107,7 @@ export class RestrictionImportService {
         const errors = this.restrictionValidationService.fieldErrors(item.type,
           this.restrictionValidationService.rowsInItem(item));
         errors.forEach(error => rowFor(error.operator, error.rowIndex).messages.push(error.message));
-        hasNumericErrors ||= errors.some(error => error.code === RestrictionNumericValue.ERROR_CODE);
+        hasNumericErrors ||= errors.some(error => error.code === RestrictionNumericUtil.ERROR_CODE);
         issues.push(...Array.from(rows.values()).sort((a, b) =>
           RESTRICTION_ORDER.indexOf(a.operator) - RESTRICTION_ORDER.indexOf(b.operator)));
         visit(item.item);

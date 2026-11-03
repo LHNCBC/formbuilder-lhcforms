@@ -12,7 +12,7 @@ import {AcceptChange} from '../restrictions-operator/restrictions-operator.compo
 import {ExtensionsService} from '../../../services/extensions.service';
 import {FormService} from '../../../services/form.service';
 import {RestrictionValidationService} from '../../../services/restriction-validation.service';
-import {RestrictionNumericValue} from '../../restriction-numeric-value';
+import {RestrictionNumericUtil} from '../../restriction-numeric-util';
 import {IsDisabledPipe} from '../../pipes/is-disabled.pipe';
 import {BooleanControlledComponent} from '../boolean-controlled/boolean-controlled.component';
 import {AppFormElementComponent} from '../form-element/form-element.component';
@@ -313,8 +313,8 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
    */
   updateMaxLength(maxLength: string) {
     const property = this.formProperty.root.getProperty('maxLength');
-    let value = RestrictionNumericValue.serialize(this.dataType, 'maxLength', maxLength);
-    if (RestrictionNumericValue.issue(this.dataType, 'maxLength', maxLength) && String(property.value) === maxLength) value = property.value;
+    let value = RestrictionNumericUtil.serialize(this.dataType, 'maxLength', maxLength);
+    if (RestrictionNumericUtil.issue(this.dataType, 'maxLength', maxLength) && String(property.value) === maxLength) value = property.value;
     // NumberProperty.setValue() truncates malformed text; reset() preserves the supplied primitive.
     property.reset(value, false);
   }
@@ -367,18 +367,18 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     let changed = false;
 
     restrictions.forEach((restriction, index) => {
-      const numeric = RestrictionNumericValue.isNumeric(this.dataType, option);
+      const numeric = RestrictionNumericUtil.isNumeric(this.dataType, option);
       const valueField = restriction.__$valueField || fieldInfo.fieldName;
       let value = restriction.__$valueField
-        ? valueField === 'valueInteger' ? RestrictionNumericValue.parse(restriction.value, true) ?? restriction.value
-          : valueField === 'valueDecimal' ? RestrictionNumericValue.parse(restriction.value, false) ?? restriction.value
+        ? valueField === 'valueInteger' ? RestrictionNumericUtil.parse(restriction.value, true) ?? restriction.value
+          : valueField === 'valueDecimal' ? RestrictionNumericUtil.parse(restriction.value, false) ?? restriction.value
             : restriction.value
-        : numeric ? RestrictionNumericValue.serialize(this.dataType, option, restriction.value)
+        : numeric ? RestrictionNumericUtil.serialize(this.dataType, option, restriction.value)
           : this.getValue(restriction.value, fieldInfo.fieldType);
       if(index < extensionIndices.length) {
         const extension = extensions[extensionIndices[index]];
         const originalText = extension[valueField] === null || extension[valueField] === undefined ? '' : String(extension[valueField]);
-        if ((restriction.__$valueField || (numeric && RestrictionNumericValue.issue(this.dataType, option, restriction.value))) &&
+        if ((restriction.__$valueField || (numeric && RestrictionNumericUtil.issue(this.dataType, option, restriction.value))) &&
           originalText === restriction.value) value = extension[valueField];
         const valueFields = Object.keys(extension).filter((key) => /^value/.test(key));
         if(valueFields.length !== 1 || valueFields[0] !== valueField ||
@@ -412,10 +412,10 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     let ret: number | string = value;
     switch (valueType) {
       case 'integer':
-        ret = RestrictionNumericValue.parse(value, true) ?? value;
+        ret = RestrictionNumericUtil.parse(value, true) ?? value;
         break;
       case 'decimal':
-        ret = RestrictionNumericValue.parse(value, false) ?? value;
+        ret = RestrictionNumericUtil.parse(value, false) ?? value;
         break;
       case 'date':
       case 'dateTime':
@@ -436,7 +436,7 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     const operator = RestrictionsComponent.extUrlToOptionsMap[ext.url];
     const valField = this.getValueFieldName(operator, this.dataType);
     if(valField.fieldName) {
-      const field = RestrictionNumericValue.valueField(ext, valField.fieldName);
+      const field = RestrictionNumericUtil.valueField(ext, valField.fieldName);
       ret = {operator, value: ext[field] === null || ext[field] === undefined ? '' : `${ext[field]}`};
       if(field !== valField.fieldName) ret.__$valueField = field;
     }

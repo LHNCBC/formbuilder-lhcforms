@@ -18,7 +18,7 @@ export interface NumericRestrictionIssue {
 }
 
 /** Strict numeric conversion and lossless handling of invalid restriction input. */
-export class RestrictionNumericValue {
+export class RestrictionNumericUtil {
   static readonly ERROR_CODE = 'RESTRICTION_NUMBER_INVALID';
   static readonly INTEGER_MIN = -2147483648;
   static readonly INTEGER_MAX = 2147483647;

@@ -32,7 +32,7 @@ import {
 import {ObservationLinkPeriodComponent} from "../lib/widgets/observation-link-period/observation-link-period.component";
 import {ObservationExtractComponent} from "../lib/widgets/observation-extract/observation-extract.component";
 import {Util} from "../lib/util";
-import {RestrictionNumericValue} from '../lib/restriction-numeric-value';
+import {RestrictionNumericUtil} from '../lib/restriction-numeric-util';
 
 export type ExtensionEditorScope = 'form' | 'item';
 
@@ -610,16 +610,16 @@ export class ExtensionsService {
       // so that the dialog can handle it correctly.
       const numericType = newValue.url === EXTENSION_URL_MAX_SIZE ? 'attachment'
         : 'valueInteger' in newValue ? 'integer' : 'decimal';
-      const numericField = RestrictionNumericValue.extensionField(numericType, newValue);
+      const numericField = RestrictionNumericUtil.extensionField(numericType, newValue);
       const expectedTextField = newValue.url === EXTENSION_URL_MIME_TYPE ? 'valueCode'
         : newValue.url === EXTENSION_URL_REGEX ? 'valueString' : null;
-      const actualTextField = expectedTextField && RestrictionNumericValue.valueField(newValue, expectedTextField);
+      const actualTextField = expectedTextField && RestrictionNumericUtil.valueField(newValue, expectedTextField);
       const mismatchedTextField = actualTextField && actualTextField !== expectedTextField;
       const whitespaceMime = newValue.url === EXTENSION_URL_MIME_TYPE &&
         typeof newValue.valueCode === 'string' && newValue.valueCode !== '' && !newValue.valueCode.trim();
       const invalidValue = mismatchedTextField ? {field: actualTextField, value: newValue[actualTextField]}
         : whitespaceMime ? {field: 'valueCode', value: newValue.valueCode}
-        : numericField && RestrictionNumericValue.issue(numericType, numericField.operator, newValue[numericField.field], numericField.field)
+        : numericField && RestrictionNumericUtil.issue(numericType, numericField.operator, newValue[numericField.field], numericField.field)
           ? {field: numericField.field, value: newValue[numericField.field]} : null;
       Util.eliminateEmptyFields(newValue);
       // Retain invalid primitives and mismatched fields while cleaning unrelated empty metadata.

@@ -23,7 +23,7 @@ import {
 import { HttpClient } from '@angular/common/http';
 import JSON5 from 'json5';
 import { firstValueFrom } from 'rxjs';
-import {RestrictionNumericValue} from './restriction-numeric-value';
+import {RestrictionNumericUtil} from './restriction-numeric-util';
 
 
 declare var LForms: any;
@@ -645,7 +645,7 @@ export class Util {
    * @param fhirQInternal - Questionnaire object used in the form builder.
    */
   static convertToQuestionnaireJSON(fhirQInternal) {
-    const value = RestrictionNumericValue.preserve(fhirQInternal, (value) => {
+    const value = RestrictionNumericUtil.preserve(fhirQInternal, (value) => {
       traverse(value).forEach(function (node) {
         this.before(function () {
           if(node && Array.isArray(node)) {
@@ -1021,7 +1021,7 @@ export class Util {
     let ret = initialQ;
     const v = Util.detectFHIRVersion(initialQ);
     if(v !== version) {
-      ret = RestrictionNumericValue.preserve(initialQ, (safe) => {
+      ret = RestrictionNumericUtil.preserve(initialQ, (safe) => {
         const resp: any = convert(safe, v, version);
         // Remove tags added by the converter.
         Util.removeElementsFromArray(resp?.data?.meta?.tag, (tag: fhir.Coding) => {

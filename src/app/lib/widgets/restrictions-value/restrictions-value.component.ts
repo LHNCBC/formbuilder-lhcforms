@@ -3,7 +3,7 @@ import {FormsModule} from '@angular/forms';
 import {FhirService} from '../../../services/fhir.service';
 import {LfbControlWidgetComponent} from '../lfb-control-widget/lfb-control-widget.component';
 import {RestrictionValidationService} from '../../../services/restriction-validation.service';
-import {RestrictionNumericValue} from '../../restriction-numeric-value';
+import {RestrictionNumericUtil} from '../../restriction-numeric-util';
 
 /**
  * A size unit option used by the "Maximum size" restriction helper.
@@ -249,9 +249,9 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
         // Keep the currently selected unit so the dropdown does not jump around.
       }
       else {
-        this.maxSizeInvalid = !!RestrictionNumericValue.issue('attachment', 'maxSize', value);
+        this.maxSizeInvalid = !!RestrictionNumericUtil.issue('attachment', 'maxSize', value);
         if(this.maxSizeInvalid) {
-          const original = RestrictionNumericValue.splitSize(value);
+          const original = RestrictionNumericUtil.splitSize(value);
           this.sizeValue = original.text;
           this.sizeUnit = original.unit;
           return;
@@ -299,8 +299,8 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
    * Convert the current size value + unit to bytes and store it on the form property.
    */
   private commitSize(): void {
-    const byteString = RestrictionNumericValue.sizeToStored(this.sizeValue === null ? '' : String(this.sizeValue), this.sizeUnit);
-    this.maxSizeInvalid = !!RestrictionNumericValue.issue('attachment', 'maxSize', byteString);
+    const byteString = RestrictionNumericUtil.sizeToStored(this.sizeValue === null ? '' : String(this.sizeValue), this.sizeUnit);
+    this.maxSizeInvalid = !!RestrictionNumericUtil.issue('attachment', 'maxSize', byteString);
     this.clearOriginalField();
     this.setValueGuarded(byteString);
   }

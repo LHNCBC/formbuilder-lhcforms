@@ -1,7 +1,7 @@
 import {Injectable} from '@angular/core';
 import fhir from 'fhir/r4';
-import {NumericRestrictionIssue, RestrictionNumericValue, RestrictionRow} from '../lib/restriction-numeric-value';
-import {isValidMimeType} from '../lib/mime-type';
+import {NumericRestrictionIssue, RestrictionNumericUtil, RestrictionRow} from '../lib/restriction-numeric-util';
+import {isValidMimeType} from '../lib/mime-type-util';
 import {EXTENSION_URL_MIME_TYPE, EXTENSION_URL_REGEX} from '../lib/constants/constants';
 
 export interface RestrictionRegexIssue {
@@ -58,11 +58,11 @@ export class RestrictionValidationService {
   static readonly ERROR_CODE = 'RESTRICTION_PAIR_CONFLICT';
   static readonly REGEX_ERROR_CODE = 'RESTRICTION_REGEX_INVALID';
   static readonly MIME_ERROR_CODE = 'RESTRICTION_MIME_INVALID';
-  static readonly ERROR_CODES = [RestrictionValidationService.ERROR_CODE, RestrictionNumericValue.ERROR_CODE, RestrictionValidationService.REGEX_ERROR_CODE, RestrictionValidationService.MIME_ERROR_CODE];
+  static readonly ERROR_CODES = [RestrictionValidationService.ERROR_CODE, RestrictionNumericUtil.ERROR_CODE, RestrictionValidationService.REGEX_ERROR_CODE, RestrictionValidationService.MIME_ERROR_CODE];
 
   /** Only complete, finite numeric inputs participate in pair comparisons. */
   private numericValue(value: unknown, integer: boolean, length: boolean): number | null {
-    const number = RestrictionNumericValue.parse(value, integer);
+    const number = RestrictionNumericUtil.parse(value, integer);
     return number !== null && (!length || number >= 0) ? number : null;
   }
 
@@ -80,7 +80,7 @@ export class RestrictionValidationService {
       const minimumRow = restrictions?.find(row => row.operator === pair.minimum);
       const maximumRow = restrictions?.find(row => row.operator === pair.maximum);
       if ([minimumRow, maximumRow].some(row => row &&
-        RestrictionNumericValue.issue(type, row.operator, row.value, row.__$valueField))) return;
+        RestrictionNumericUtil.issue(type, row.operator, row.value, row.__$valueField))) return;
       const minimum = this.numericValue(minimumRow?.value, integer, pair.length);
       const maximum = this.numericValue(maximumRow?.value, integer, pair.length);
       if (minimum !== null && maximum !== null && minimum > maximum) {
@@ -102,17 +102,17 @@ export class RestrictionValidationService {
     if (!['integer', 'decimal'].includes(type) || this.findPairs(type, rows).length) return [];
     const read = (operator: string): number | null => {
       const row = rows?.find(row => row.operator === operator);
-      return !row || RestrictionNumericValue.issue(type, operator, row.value, row.__$valueField) ? null
+      return !row || RestrictionNumericUtil.issue(type, operator, row.value, row.__$valueField) ? null
         : this.numericValue(row.value, operator === 'maxLength' || type === 'integer', operator === 'maxLength');
     };
     const length = read('maxLength');
     if (length === null) return [];
     const integer = type === 'integer';
-    const lowest = integer ? RestrictionNumericValue.INTEGER_MIN : -Number.MAX_VALUE;
-    const highest = integer ? RestrictionNumericValue.INTEGER_MAX : Number.MAX_VALUE;
+    const lowest = integer ? RestrictionNumericUtil.INTEGER_MIN : -Number.MAX_VALUE;
+    const highest = integer ? RestrictionNumericUtil.INTEGER_MAX : Number.MAX_VALUE;
     const minimum = read('minValue') ?? lowest;
     const maximum = read('maxValue') ?? highest;
-    const fits = (lower: number, upper: number) => RestrictionNumericValue.fitsLength(lower, upper, length, integer);
+    const fits = (lower: number, upper: number) => RestrictionNumericUtil.fitsLength(lower, upper, length, integer);
     if (fits(minimum, maximum)) return [];
     let operators: string[];
     let message: string;
@@ -153,11 +153,11 @@ export class RestrictionValidationService {
     item.extension?.forEach(extension => {
       const mime = item.type === 'attachment' && extension.url === EXTENSION_URL_MIME_TYPE;
       const info = mime ? {operator: 'mimeType', field: 'valueCode'} : extension.url === EXTENSION_URL_REGEX && ['string', 'text'].includes(item.type)
-        ? {operator: 'regex', field: 'valueString'} : RestrictionNumericValue.extensionField(item.type, extension);
+        ? {operator: 'regex', field: 'valueString'} : RestrictionNumericUtil.extensionField(item.type, extension);
       if (info && (mime || !seen.has(info.operator))) {
-        const field = RestrictionNumericValue.valueField(extension, info.field);
+        const field = RestrictionNumericUtil.valueField(extension, info.field);
         const row: RestrictionRow = {operator: info.operator, value: extension[field]};
-        if (field !== RestrictionNumericValue.expectedField(item.type, info.operator)) {
+        if (field !== RestrictionNumericUtil.expectedField(item.type, info.operator)) {
           row.__$valueField = field;
         }
         rows.push(row);
@@ -168,14 +168,14 @@ export class RestrictionValidationService {
   }
 
   findNumeric(type: string, rows: RestrictionRow[] = []): NumericRestrictionIssue[] {
-    return (rows || []).map(row => RestrictionNumericValue.issue(type, row.operator, row.value, row.__$valueField)).filter(issue => !!issue);
+    return (rows || []).map(row => RestrictionNumericUtil.issue(type, row.operator, row.value, row.__$valueField)).filter(issue => !!issue);
   }
 
   /** Match LHC-Forms' JavaScript pattern and optional /pattern/flags syntax; compile only. */
   findRegex(type: string, rows: RestrictionRow[] = []): RestrictionRegexIssue[] {
     if (!['string', 'text'].includes(type)) return [];
     const row = rows?.find(row => row.operator === 'regex');
-    const mismatch = RestrictionNumericValue.fieldMismatch(type, 'regex', row?.__$valueField);
+    const mismatch = RestrictionNumericUtil.fieldMismatch(type, 'regex', row?.__$valueField);
     if (mismatch) return [{kind: 'regex', operator: 'regex', message: mismatch}];
     const value = row?.value;
     if (value === null || value === undefined || value === '') return [];
@@ -196,7 +196,7 @@ export class RestrictionValidationService {
   findMime(type: string, rows: RestrictionRow[] = []): RestrictionMimeIssue[] {
     if (type !== 'attachment') return [];
     return (rows || []).flatMap((row, rowIndex) => {
-      const mismatch = RestrictionNumericValue.fieldMismatch(type, 'mimeType', row.__$valueField);
+      const mismatch = RestrictionNumericUtil.fieldMismatch(type, 'mimeType', row.__$valueField);
       return row.operator === 'mimeType' && (mismatch || (row.value !== null && row.value !== undefined && row.value !== '' && !isValidMimeType(row.value)))
         ? [{kind: 'mime' as const, operator: 'mimeType' as const, rowIndex,
             message: mismatch || (typeof row.value === 'string' && !row.value.trim()
@@ -207,7 +207,7 @@ export class RestrictionValidationService {
 
   /** Use the same field messages for row tooltips and the item's error summary. */
   fieldErrors(type: string, rows: RestrictionRow[] = []): {operator: string; code: string; message: string; rowIndex?: number}[] {
-    const errors: {operator: string; code: string; message: string; rowIndex?: number}[] = this.findNumeric(type, rows).map(issue => ({operator: issue.operator, code: RestrictionNumericValue.ERROR_CODE, message: issue.message}));
+    const errors: {operator: string; code: string; message: string; rowIndex?: number}[] = this.findNumeric(type, rows).map(issue => ({operator: issue.operator, code: RestrictionNumericUtil.ERROR_CODE, message: issue.message}));
     errors.push(...this.findRegex(type, rows).map(issue => ({operator: issue.operator, code: RestrictionValidationService.REGEX_ERROR_CODE, message: issue.message})));
     errors.push(...this.findMime(type, rows).map(issue => ({operator: issue.operator,
       code: RestrictionValidationService.MIME_ERROR_CODE, message: issue.message, rowIndex: issue.rowIndex})));

@@ -9,7 +9,7 @@ import {
 import { AnswerOptionService } from './answer-option.service';
 import { FormProperty } from '@lhncbc/ngx-schema-form';
 import {RestrictionValidationService} from './restriction-validation.service';
-import {RestrictionNumericValue} from '../lib/restriction-numeric-value';
+import {RestrictionNumericUtil} from '../lib/restriction-numeric-util';
 
 interface EnableWhenFieldValidationObject {
   canonicalPath: string;
@@ -123,7 +123,7 @@ export class ValidationService {
       error.code, '#/__$restrictions', error.message,
       node ? Util.getIndexPath(node).join('.') : '', [{linkId: item.linkId, id: item.id}]
     )) : null;
-    for (const [key, code] of [['restrictionPairs', RestrictionValidationService.ERROR_CODE], ['restrictionNumbers', RestrictionNumericValue.ERROR_CODE], ['restrictionRegex', RestrictionValidationService.REGEX_ERROR_CODE], ['restrictionMime', RestrictionValidationService.MIME_ERROR_CODE]]) {
+    for (const [key, code] of [['restrictionPairs', RestrictionValidationService.ERROR_CODE], ['restrictionNumbers', RestrictionNumericUtil.ERROR_CODE], ['restrictionRegex', RestrictionValidationService.REGEX_ERROR_CODE], ['restrictionMime', RestrictionValidationService.MIME_ERROR_CODE]]) {
       const matching = errors?.filter(error => error.code === code);
       if (isSchemaFormValidation || matching?.length) {
         this.formService.updateValidationStatus(item.id, item.linkId, key, matching?.length ? matching : null);

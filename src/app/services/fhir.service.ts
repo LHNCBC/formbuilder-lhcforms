@@ -3,7 +3,7 @@ import Client from 'fhirclient/lib/Client';
 import * as fhirClient from 'fhirclient';
 import {defer, from, mergeMap, Observable, of, Subject, timeout, TimeoutError} from 'rxjs';
 import fhir from 'fhir/r4';
-import {isValidMimeType} from '../lib/mime-type';
+import {isValidMimeType} from '../lib/mime-type-util';
 import {fhirPrimitives} from '../fhir';
 import {FormService} from './form.service';
 import {FHIR_VERSION_TYPE, Util} from '../lib/util';

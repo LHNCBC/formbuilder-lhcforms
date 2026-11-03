@@ -1,4 +1,4 @@
-import {RestrictionNumericValue as Numeric} from './restriction-numeric-value';
+import {RestrictionNumericUtil as Numeric} from './restriction-numeric-util';
 import {Util} from './util';
 
 const url = (name: string) => `http://hl7.org/fhir/StructureDefinition/${name}`;
