@@ -15,6 +15,33 @@ async function addRestriction(page: Page, index: number, label: string, value: s
   await row.getByRole('textbox').fill(value);
 }
 
+/** Seed live rows directly: normal questionnaire loading already folds singular extensions into one row. */
+async function seedRestrictionRows(page: Page, rows: {operator: string; value: string}[]): Promise<void> {
+  await page.evaluate(rows => {
+    const appRef = window['appRef'];
+    // The existing test hook exposes ApplicationRef in both development and production-style builds.
+    // Locate the restrictions component in its Angular view arrays to exercise the defensive case.
+    const pending = [appRef.components[0].hostView['_lView']];
+    const visited = new Set<any>();
+    while (pending.length) {
+      const view = pending.pop();
+      if (!Array.isArray(view) || visited.has(view)) continue;
+      visited.add(view);
+      for (const candidate of view) {
+        if (Array.isArray(candidate)) pending.push(candidate);
+        else if (candidate?.formProperty?.schema?.widget?.id === 'restrictions' &&
+          typeof candidate.updateRelevantExtensions === 'function') {
+          candidate.formProperty.setValue(rows, false);
+          candidate.cdr.markForCheck();
+          appRef.tick();
+          return;
+        }
+      }
+    }
+    throw new Error('Restrictions component was not found in the active Angular views.');
+  }, rows);
+}
+
 async function expectDecimalExport(page: Page): Promise<void> {
   for (const version of ['R4', 'R5']) {
     const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, version);
@@ -100,6 +127,76 @@ test.describe('restriction availability', () => {
       {url: 'http://hl7.org/fhir/StructureDefinition/minLength', valueInteger: 3},
       {url: 'http://hl7.org/fhir/StructureDefinition/regex', valueString: '[a-z]+'}
     ]));
+  });
+
+  for (const type of ['string', 'integer', 'decimal']) {
+    test(`should retain duplicate ${type} selections and flag both rows until corrected`, async ({page}) => {
+      await PWUtils.selectDataType(page, type);
+      const restrictions = page.locator('lfb-restrictions');
+      await restrictions.locator('[for^="booleanControlled_Yes"]').click();
+      await addRestriction(page, 0, 'Maximum length', '40');
+      await seedRestrictionRows(page, [
+        {operator: 'maxLength', value: '40'}, {operator: 'maxLength', value: '7'}
+      ]);
+      const rows = restrictions.locator('tbody tr');
+      const message = 'Maximum length can only be defined once. Remove the duplicate restriction.';
+      await expect(rows).toHaveCount(2);
+      for (const row of await rows.all()) {
+        await expect(row.getByRole('combobox').locator('option:checked')).toHaveText('Maximum length');
+        await expect(row.getByRole('textbox')).toHaveAttribute('aria-invalid', 'true');
+        await expect(row.locator('[role="alert"]')).toHaveText(message);
+      }
+      await expect(page.locator('tree-root fa-icon#error')).toHaveCount(1);
+      await rows.nth(1).getByRole('textbox').fill('5');
+      await expect(rows.nth(0).getByRole('textbox')).toHaveValue('40');
+      await expect(rows.nth(1).getByRole('textbox')).toHaveValue('5');
+      await expect(rows.locator('.error-column .errors')).toHaveCount(2);
+      // Removing the duplicate applies the surviving value and clears its field/tree errors.
+      const removeFirst = type === 'decimal';
+      const survivingValue = removeFirst ? '5' : '40';
+      await rows.nth(removeFirst ? 0 : 1).getByRole('button', {name: 'Remove this row', exact: true}).click();
+      await page.getByRole('dialog', {name: 'Confirm deletion'}).getByRole('button', {name: 'Delete', exact: true}).click();
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first().getByRole('combobox').locator('option:checked')).toHaveText('Maximum length');
+      await expect(rows.first().getByRole('textbox')).toHaveValue(survivingValue);
+      await expect(rows.locator('[aria-invalid="true"]')).toHaveCount(0);
+      await expect(page.locator('tree-root fa-icon#error')).toHaveCount(0);
+      expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).item[0].maxLength).toBe(Number(survivingValue));
+    });
+  }
+
+  test('should clear a duplicate error when its operator changes and keep new rows unselected', async ({page}) => {
+    const restrictions = page.locator('lfb-restrictions');
+    await restrictions.locator('[for^="booleanControlled_Yes"]').click();
+    await seedRestrictionRows(page, [
+      {operator: 'maxLength', value: '40'}, {operator: 'maxLength', value: '7'}
+    ]);
+    const rows = restrictions.locator('tbody tr');
+    await expect(rows.locator('.error-column .errors')).toHaveCount(2);
+    await rows.nth(1).getByRole('combobox').selectOption({label: 'Minimum length'});
+    await rows.nth(1).getByRole('textbox').fill('2');
+    await expect(rows.locator('.error-column .errors')).toHaveCount(0);
+    await expect(page.locator('tree-root fa-icon#error')).toHaveCount(0);
+    await restrictions.getByRole('button', {name: 'Add new restriction'}).click();
+    await expect(rows.nth(2).getByRole('combobox').locator('option')).toHaveText(['Regex pattern']);
+    await expect(rows.nth(2).getByRole('combobox').locator('option:checked')).toHaveCount(0);
+    await expect(rows.nth(2).getByRole('textbox')).toBeDisabled();
+  });
+
+  test('should keep repeatable MIME selections valid and reject unsupported selections on a type change', async ({page}) => {
+    await PWUtils.selectDataType(page, 'attachment');
+    const restrictions = page.locator('lfb-restrictions');
+    await restrictions.locator('[for^="booleanControlled_Yes"]').click();
+    await seedRestrictionRows(page, [
+      {operator: 'mimeType', value: 'application/pdf'}, {operator: 'mimeType', value: 'application/pdf'}
+    ]);
+    const rows = restrictions.locator('tbody tr');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.locator('option:checked')).toHaveText(['Mime type', 'Mime type']);
+    await expect(rows.locator('.error-column .errors')).toHaveCount(0);
+    await PWUtils.selectDataType(page, 'string');
+    await expect(restrictions.getByRole('combobox').locator('option')).not.toContainText(['Mime type']);
+    await expect(page.locator('tree-root fa-icon#error')).toHaveCount(0);
   });
 
   test('should keep restrictions available when switching an integer item to decimal', async ({page}) => {

@@ -17,6 +17,12 @@ export interface RestrictionMimeIssue {
   message: string;
 }
 
+export interface RestrictionDuplicateIssue {
+  operator: string;
+  rowIndex: number;
+  message: string;
+}
+
 export interface RestrictionPairConflict {
   kind: 'pair';
   minimumOperator: string;
@@ -58,7 +64,27 @@ export class RestrictionValidationService {
   static readonly ERROR_CODE = 'RESTRICTION_PAIR_CONFLICT';
   static readonly REGEX_ERROR_CODE = 'RESTRICTION_REGEX_INVALID';
   static readonly MIME_ERROR_CODE = 'RESTRICTION_MIME_INVALID';
-  static readonly ERROR_CODES = [RestrictionValidationService.ERROR_CODE, RestrictionNumericUtil.ERROR_CODE, RestrictionValidationService.REGEX_ERROR_CODE, RestrictionValidationService.MIME_ERROR_CODE];
+  static readonly DUPLICATE_ERROR_CODE = 'RESTRICTION_DUPLICATE';
+  static readonly ERROR_CODES = [RestrictionValidationService.ERROR_CODE, RestrictionNumericUtil.ERROR_CODE, RestrictionValidationService.REGEX_ERROR_CODE, RestrictionValidationService.MIME_ERROR_CODE, RestrictionValidationService.DUPLICATE_ERROR_CODE];
+
+  /**
+   * Flag each live editor row that repeats a supported singular restriction.
+   * Imported extensions follow the separate first-occurrence import policy.
+   * @param type - FHIR Questionnaire item type used to determine supported restrictions.
+   * @param rows - Live restriction rows, including any duplicate or empty values.
+   * @returns Duplicate messages with row indices so every affected field is marked.
+   */
+  findDuplicates(type: string, rows: RestrictionRow[] = []): RestrictionDuplicateIssue[] {
+    const singularRows = (rows || []).map((row, rowIndex) => ({...row, rowIndex})).filter(row =>
+      RestrictionNumericUtil.isNumeric(type, row.operator) ||
+      (row.operator === 'regex' && ['string', 'text'].includes(type)));
+    const counts = new Map<string, number>();
+    singularRows.forEach(row => counts.set(row.operator, (counts.get(row.operator) || 0) + 1));
+    return singularRows.filter(row => counts.get(row.operator) > 1).map(row => ({
+      operator: row.operator, rowIndex: row.rowIndex,
+      message: `${RESTRICTION_LABELS[row.operator]} can only be defined once. Remove the duplicate restriction.`
+    }));
+  }
 
   /** Only complete, finite numeric inputs participate in pair comparisons. */
   private numericValue(value: unknown, integer: boolean, length: boolean): number | null {
@@ -218,6 +244,8 @@ export class RestrictionValidationService {
     errors.push(...this.findRegex(type, rows).map(issue => ({operator: issue.operator, code: RestrictionValidationService.REGEX_ERROR_CODE, message: issue.message})));
     errors.push(...this.findMime(type, rows).map(issue => ({operator: issue.operator,
       code: RestrictionValidationService.MIME_ERROR_CODE, message: issue.message, rowIndex: issue.rowIndex})));
+    errors.push(...this.findDuplicates(type, rows).map(issue => ({...issue,
+      code: RestrictionValidationService.DUPLICATE_ERROR_CODE})));
     this.findPairs(type, rows).forEach(conflict => {
       [conflict.minimumOperator, conflict.maximumOperator].forEach(operator => errors.push({
         operator, code: RestrictionValidationService.ERROR_CODE, message: this.messageForOperator(conflict, operator)

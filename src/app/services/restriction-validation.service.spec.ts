@@ -8,6 +8,40 @@ describe('RestrictionValidationService', () => {
     {operator: length ? 'maxLength' : 'maxValue', value: maximum}
   ];
 
+  for (const [type, operator, value] of [
+    ['string', 'maxLength', '40'], ['text', 'minLength', '2'], ['string', 'regex', '[a-z]+'],
+    ['integer', 'maxValue', '10'], ['decimal', 'minValue', '1.5'], ['attachment', 'maxSize', '1024']
+  ]) {
+    it(`should flag every duplicate ${operator} row for ${type}, including an empty duplicate`, () => {
+      const restrictions = [
+        {operator, value}, {operator: '', value: ''}, {operator, value: ''}, {operator, value}
+      ];
+      const before = JSON.stringify(restrictions);
+      const errors = service.fieldErrors(type, restrictions).filter(error => error.code === RestrictionValidationService.DUPLICATE_ERROR_CODE);
+      expect(errors.map(error => error.rowIndex)).toEqual([0, 2, 3]);
+      expect(errors.every(error => error.operator === operator && error.message.endsWith('can only be defined once. Remove the duplicate restriction.'))).toBeTrue();
+      expect(service.findDuplicates(type, restrictions.slice(0, 2))).toEqual([]);
+      expect(JSON.stringify(restrictions)).toBe(before);
+    });
+  }
+
+  it('should allow repeated MIME restrictions and ignore unsupported or unselected operators', () => {
+    expect(service.findDuplicates('attachment', [
+      {operator: 'mimeType', value: 'application/pdf'}, {operator: 'mimeType', value: 'application/pdf'},
+      {operator: '', value: ''}, {operator: '', value: ''}
+    ])).toEqual([]);
+    expect(service.findDuplicates('string', [{operator: 'minValue', value: '1'}, {operator: 'minValue', value: '2'}])).toEqual([]);
+    expect(service.findDuplicates('date', [{operator: 'maxLength', value: '4'}, {operator: 'maxLength', value: '5'}])).toEqual([]);
+  });
+
+  it('should index duplicate fields independently of unrelated restrictions', () => {
+    expect(service.fieldErrors('string', [
+      {operator: 'maxLength', value: '40'}, {operator: 'regex', value: '[a-z]+'}, {operator: 'maxLength', value: '7'}
+    ])).toEqual([0, 2].map(rowIndex => ({operator: 'maxLength', rowIndex,
+      code: RestrictionValidationService.DUPLICATE_ERROR_CODE,
+      message: 'Maximum length can only be defined once. Remove the duplicate restriction.'})));
+  });
+
   it('should keep a stringified non-string regex invalid until its original-type marker is cleared', () => {
     for (const value of [123, 0, false, true, []]) {
       const row = {operator: 'regex', value: String(value), __$valueType: typeof value};

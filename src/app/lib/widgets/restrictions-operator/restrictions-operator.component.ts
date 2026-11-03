@@ -53,7 +53,8 @@ export class RestrictionsOperatorComponent extends SelectComponent implements On
   }
 
   /**
-   * Get operators for the current item type, excluding those selected in other rows.
+   * Get operators for the current item type, retaining this row's selection and
+   * excluding other operators selected in another row.
    * MIME type restrictions can be repeated for attachment items.
    * @returns Available operator options with their extension URLs and display labels,
    * or an empty array when no options are defined for the current item type.
@@ -67,7 +68,7 @@ export class RestrictionsOperatorComponent extends SelectComponent implements On
     const attachment = this.formProperty.root.getProperty('type').value === 'attachment';
     return (this.options || []).filter((option) => {
       const operator = this.getOption(option.extUrl);
-      return (attachment && operator === 'mimeType') || !otherOperators.has(operator);
+      return operator === this.model || (attachment && operator === 'mimeType') || !otherOperators.has(operator);
     });
   }
 
