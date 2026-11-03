@@ -304,15 +304,17 @@ export class RestrictionNumericUtil {
   /**
    * Preserve invalid numeric restrictions, mismatched restriction value fields, and whitespace-only
    * MIME values while processing a copy of a questionnaire. Temporarily substitute valid placeholders,
-   * then restore retained values in surviving items and extensions using item paths and URL occurrences.
+   * then restore retained values using verified item paths, unique linkIds, and extension URL occurrences.
    * @param source - Questionnaire to copy and process.
    * @param operation - Conversion or cleanup applied to the copy containing valid placeholders.
    * @returns Operation result with retained restriction values and original field names restored
-   * wherever their items and matching extensions still exist.
+   * wherever their items are uniquely identified by linkId and matching extensions still exist.
+   * Skip items with missing, changed, or ambiguous identifiers.
    */
   static preserve<T extends fhir.Questionnaire>(source: T, operation: (safe: T) => T): T {
     const safe = copy(source);
-    const retained: {path: number[]; maxLength?: unknown; extensions: {url: string; occurrence: number; field: string; value: unknown}[]}[] = [];
+    const retained: {path: number[]; linkId: string; maxLength?: unknown; extensions: {url: string; occurrence: number; field: string; value: unknown}[]}[] = [];
+    const sourceLinkIdCounts = new Map<string, number>();
     /**
      * Recursively retain invalid restriction values and replace them with valid placeholders.
      * @param items - Items in the copied questionnaire to inspect; defaults to an empty array.
@@ -321,7 +323,10 @@ export class RestrictionNumericUtil {
      */
     const visit = (items: fhir.QuestionnaireItem[] = [], path: number[] = []) => items.forEach((item, index) => {
       const itemPath = [...path, index];
-      const entry: typeof retained[number] = {path: itemPath, extensions: []};
+      if (typeof item.linkId === 'string' && item.linkId) {
+        sourceLinkIdCounts.set(item.linkId, (sourceLinkIdCounts.get(item.linkId) || 0) + 1);
+      }
+      const entry: typeof retained[number] = {path: itemPath, linkId: item.linkId, extensions: []};
       if (this.issue(item.type, 'maxLength', item.maxLength)) {
         entry.maxLength = item.maxLength;
         item.maxLength = 0;
@@ -356,11 +361,29 @@ export class RestrictionNumericUtil {
     });
     visit(safe?.item);
     const result = operation(safe);
+    if (!retained.length) return result;
+    const resultItems = new Map<string, fhir.QuestionnaireItem | null>();
+    /**
+     * Index converted items by identity, marking duplicate identifiers as ambiguous.
+     * @param items - Converted items to index, including their descendants.
+     * @returns Nothing; populates the identity index used for restoration.
+     */
+    const indexItems = (items: fhir.QuestionnaireItem[] = []): void => items.forEach(item => {
+      if (typeof item.linkId === 'string' && item.linkId) {
+        resultItems.set(item.linkId, resultItems.has(item.linkId) ? null : item);
+      }
+      indexItems(item.item);
+    });
+    indexItems(result.item);
     retained.forEach(entry => {
+      if (sourceLinkIdCounts.get(entry.linkId) !== 1) return;
+      const matchingItem = resultItems.get(entry.linkId);
+      if (!matchingItem) return;
       let items = result.item;
       let item: fhir.QuestionnaireItem;
       entry.path.forEach(index => {item = items?.[index]; items = item?.item;});
-      if (!item) return;
+      // Cleanup can remove preceding items, and conversion can move items across groups.
+      if (item?.linkId !== entry.linkId) item = matchingItem;
       if ('maxLength' in entry) item.maxLength = entry.maxLength as any;
       entry.extensions.forEach(saved => {
         const extension = item.extension?.filter(candidate => candidate.url === saved.url)[saved.occurrence];

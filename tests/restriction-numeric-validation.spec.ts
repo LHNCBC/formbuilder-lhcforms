@@ -58,6 +58,42 @@ async function upload(page: Page, questionnaire: object) {
   await page.locator('input[type="file"]').setInputFiles({name: 'invalid-numbers.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(questionnaire))});
 }
 
+test('should retain restriction values on their own questions when cleanup removes an earlier empty item', async ({page}, testInfo) => {
+  await page.goto('/');
+  await new MainPO(page).loadFLPage();
+  const fixture = await PWUtils.uploadFile(page, 'restriction-item-position.json');
+  await expect(importReview(page).locator('tbody tr')).toHaveCount(1);
+  await expect(importReview(page)).toContainText('linkId: A');
+  await importReview(page).getByRole('button', {name: 'Continue import'}).click();
+  await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue(fixture.title);
+  const expected = [{linkId: 'A', maxLength: 'bad'}, {linkId: 'B', maxLength: 10}];
+  const values = (questionnaire: any) => questionnaire.item.map(({linkId, maxLength}) => ({linkId, maxLength}));
+  await page.getByRole('button', {name: 'Preview', exact: true}).click();
+  const previewWarning = page.locator('lfb-preview-dlg .preview-restriction-warning');
+  await previewWarning.getByRole('button', {name: 'Show issues', exact: true}).click();
+  await expect(previewWarning.locator('tbody tr')).toHaveCount(1);
+  await expect(previewWarning).toContainText('linkId: A');
+  await expect(previewWarning).not.toContainText('linkId: B');
+  await page.getByText('View/Validate Questionnaire JSON', {exact: true}).first().click();
+  for (const version of ['R4', 'R5']) {
+    await page.getByText(version + ' Version', {exact: true}).click();
+    await page.getByRole('button', {name: 'Copy questionnaire to clipboard'}).click();
+    expect(values(JSON.parse(await PWUtils.getClipboardContent(page)))).toEqual(expected);
+  }
+  await page.locator('mat-dialog-actions').getByRole('button', {name: 'Close', exact: true}).click();
+  for (const version of ['R4', 'R5']) {
+    await PWUtils.clickMenuBarDropdownItem(page, 'Export', `Export to file in FHIR ${version} format`);
+    await expect(warning(page).locator('tbody tr')).toHaveCount(1);
+    await expect(warning(page)).toContainText('linkId: A');
+    await expect(warning(page)).not.toContainText('linkId: B');
+    const downloadPromise = page.waitForEvent('download');
+    await warning(page).getByRole('button', {name: 'Export anyway'}).click();
+    const output = testInfo.outputPath(`item-position.${version}.json`);
+    await (await downloadPromise).saveAs(output);
+    expect(values(JSON.parse(await fs.readFile(output, 'utf8')))).toEqual(expected);
+  }
+});
+
 test('should warn for unvisited items and preserve invalid text in Preview, downloads, and reopened editors', async ({page}, testInfo) => {
   await page.goto('/');
   await new MainPO(page).loadFLPage();

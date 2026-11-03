@@ -4,6 +4,107 @@ import {Util} from './util';
 const url = (name: string) => `http://hl7.org/fhir/StructureDefinition/${name}`;
 
 describe('numeric restriction input', () => {
+  it('should restore a retained maximum length to its own question after cleanup removes a preceding empty item', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {}, {linkId: 'A', type: 'string', maxLength: 'bad'}, {linkId: 'B', type: 'string', maxLength: 10}
+    ]};
+    const before = JSON.stringify(source);
+    expect(Util.convertToQuestionnaireJSON(source).item).toEqual(source.item.slice(1));
+    expect(JSON.stringify(source)).toBe(before);
+  });
+
+  it('should restore retained values after sibling reordering without overwriting another question', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {linkId: 'A', type: 'string', maxLength: 'bad'}, {linkId: 'B', type: 'string', maxLength: 10}
+    ]};
+    const before = JSON.stringify(source);
+    const result = Numeric.preserve(source, safe => {
+      safe.item.reverse();
+      return safe;
+    });
+    expect(result.item).toEqual([source.item[1], source.item[0]]);
+    expect(JSON.stringify(source)).toBe(before);
+  });
+
+  it('should skip a removed or renamed question instead of restoring its restriction onto a replacement', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {linkId: 'A', type: 'string', maxLength: 'bad'}, {linkId: 'B', type: 'string', maxLength: 10}
+    ]};
+    expect(Numeric.preserve(source, safe => {
+      safe.item.shift();
+      return safe;
+    }).item).toEqual([source.item[1]]);
+    expect(Numeric.preserve(source, safe => {
+      safe.item[0].linkId = 'replacement';
+      return safe;
+    }).item).toEqual([{linkId: 'replacement', type: 'string', maxLength: 0}, source.item[1]]);
+  });
+
+  it('should retain nested values and original FHIR fields after cleanup shifts parent and child positions', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [{}, {
+      linkId: 'group', type: 'group', item: [{}, {linkId: 'A', type: 'string', maxLength: 'bad', extension: [
+        {url: url('minLength'), valueInteger: '-1', id: 'length'},
+        {url: url('regex'), valueCode: '[abc', id: 'original-field'}
+      ]}]
+    }]};
+    const before = JSON.stringify(source);
+    expect(Util.convertToQuestionnaireJSON(source).item).toEqual([{
+      ...source.item[1], item: [source.item[1].item[1]]
+    }]);
+    expect(JSON.stringify(source)).toBe(before);
+  });
+
+  it('should restore numeric and repeatable MIME values to a question moved into another group', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {linkId: 'group-a', type: 'group', item: [{linkId: 'A', type: 'attachment', extension: [
+        {url: url('maxSize'), valueDecimal: '-1 MB', id: 'size'},
+        {url: url('mimeType'), valueCode: ' ', id: 'mime-space'},
+        {url: url('mimeType'), valueCode: '\t', id: 'mime-tab'}
+      ]}]},
+      {linkId: 'group-b', type: 'group', item: [{linkId: 'B', type: 'attachment', extension: [
+        {url: url('maxSize'), valueDecimal: 2048, id: 'valid-size'}
+      ]}]}
+    ]};
+    const before = JSON.stringify(source);
+    const result = Numeric.preserve(source, safe => {
+      safe.item[1].item.unshift(safe.item[0].item.shift());
+      safe.item.reverse();
+      return safe;
+    });
+    expect(result.item[0].item).toEqual([source.item[0].item[0], source.item[1].item[0]]);
+    expect(JSON.stringify(source)).toBe(before);
+  });
+
+  it('should skip ambiguous source linkIds even if conversion leaves only one matching question', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {linkId: 'duplicate', type: 'string', maxLength: 'bad'}, {linkId: 'duplicate', type: 'string', maxLength: 10}
+    ]};
+    expect(Numeric.preserve(source, safe => {
+      safe.item.shift();
+      return safe;
+    }).item).toEqual([{linkId: 'duplicate', type: 'string', maxLength: 10}]);
+  });
+
+  it('should skip ambiguous result linkIds even when the original position still matches', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {linkId: 'A', type: 'string', maxLength: 'bad'}
+    ]};
+    expect(Numeric.preserve(source, safe => {
+      safe.item.push({...safe.item[0]});
+      return safe;
+    }).item.map(item => item.maxLength)).toEqual([0, 0]);
+  });
+
+  it('should skip missing linkIds instead of assigning their retained values by position', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {type: 'string', maxLength: 'bad'}, {linkId: 'B', type: 'string', maxLength: 10}
+    ]};
+    expect(Numeric.preserve(source, safe => {
+      safe.item.reverse();
+      return safe;
+    }).item).toEqual([source.item[1], {type: 'string', maxLength: 0}]);
+  });
+
   it('should count signs and find an integer answer anywhere in the allowed range', () => {
     expect(Numeric.fitsLength(100, Numeric.INTEGER_MAX, 2, true)).toBeFalse();
     expect(Numeric.fitsLength(99, Numeric.INTEGER_MAX, 2, true)).toBeTrue();
