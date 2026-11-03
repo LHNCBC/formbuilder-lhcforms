@@ -10,6 +10,21 @@ Institutes of Health (NIH)](https://www.nih.gov). It includes a preview of the
 generated form using [LHC-Forms](https://lhncbc.github.io/lforms/)
 widget.
 
+## Minimum and maximum value restrictions
+
+Form Builder currently supports editing and validating Minimum/Maximum value
+restrictions only for integer and decimal questions. The FHIR
+[`minValue` extension](https://hl7.org/fhir/extensions/StructureDefinition-minValue.html)
+also permits date, dateTime, time, and Quantity values; these additional types are
+not currently supported by Form Builder's Minimum/Maximum value editor or validation.
+Import review identifies unsupported restrictions, and continuing removes them.
+
+For numeric questions, validation also checks whether any answer within the allowed
+value range can fit the Maximum length. Length counts input characters, including
+signs and decimal points; decimal answers may use exponent notation. Minimum length
+does not imply a minimum numeric value: for example, `-10`, `1.5`, and integer input
+`010` each have three characters and satisfy Maximum value 10.
+
 ## Regex pattern restrictions
 
 For string and text questions, Form Builder checks regex syntax using the browser's

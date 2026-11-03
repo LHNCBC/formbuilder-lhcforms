@@ -2,6 +2,22 @@
 
 This project follows [Semantic Versioning](http://semver.org/).
 
+## [12.11.0] 2026-10-23
+### Added
+- Minimum/Maximum value and Minimum/Maximum length restrictions for decimal questions.
+- Restriction validation in the question editor and tree, including numeric formats
+  and ranges, conflicting bounds or value/length combinations, regex syntax, MIME
+  types, and FHIR value fields.
+
+### Changed
+- Import reviews restriction issues before removing duplicate singular restrictions
+  and unsupported restrictions. Supported invalid values remain available for correction;
+  canceling leaves the current questionnaire unchanged.
+- Preview displays an expandable restriction warning. File and FHIR server exports
+  warn about restriction errors and allow users to cancel or export anyway.
+- Invalid restriction values and their original FHIR fields and metadata are
+  preserved during editing, preview, and export for later correction.
+
 ## [12.10.0] 2026-10-20
 ### Added
 - Support for choosing the LHC-Forms version to load from the NLM server, or
