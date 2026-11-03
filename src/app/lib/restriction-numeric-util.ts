@@ -7,6 +7,8 @@ export interface RestrictionRow {
   value: unknown;
   /** Original value field retained until this restriction is explicitly edited. */
   __$valueField?: string;
+  /** Original non-string text restriction type retained until this value is explicitly edited. */
+  __$valueType?: string;
 }
 
 export interface NumericRestrictionIssue {

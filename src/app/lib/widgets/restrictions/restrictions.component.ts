@@ -330,7 +330,7 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     Object.keys(RestrictionsComponent.optionsDef).forEach((opt) => {
       const optionRestrictions = (restrictions || []).filter((restriction) => {
         return restriction.operator === opt &&
-          (restriction.__$valueField || (restriction.value !== null &&
+          (restriction.__$valueField || restriction.__$valueType || (restriction.value !== null &&
           restriction.value !== undefined &&
           `${restriction.value}` !== ''));
       });
@@ -378,7 +378,8 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
       if(index < extensionIndices.length) {
         const extension = extensions[extensionIndices[index]];
         const originalText = extension[valueField] === null || extension[valueField] === undefined ? '' : String(extension[valueField]);
-        if ((restriction.__$valueField || (numeric && RestrictionNumericUtil.issue(this.dataType, option, restriction.value))) &&
+        if ((restriction.__$valueField || restriction.__$valueType ||
+          (numeric && RestrictionNumericUtil.issue(this.dataType, option, restriction.value))) &&
           originalText === restriction.value) value = extension[valueField];
         const valueFields = Object.keys(extension).filter((key) => /^value/.test(key));
         if(valueFields.length !== 1 || valueFields[0] !== valueField ||
@@ -439,6 +440,10 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
       const field = RestrictionNumericUtil.valueField(ext, valField.fieldName);
       ret = {operator, value: ext[field] === null || ext[field] === undefined ? '' : `${ext[field]}`};
       if(field !== valField.fieldName) ret.__$valueField = field;
+      // The textbox needs display text, but that must not validate or rewrite an imported
+      // non-string primitive. Its original value remains in the extension until edited.
+      if(['regex', 'mimeType'].includes(operator) && ext[field] !== null && ext[field] !== undefined &&
+        typeof ext[field] !== 'string') ret.__$valueType = typeof ext[field];
     }
     return ret;
   }

@@ -178,7 +178,14 @@ export class RestrictionValidationService {
     const mismatch = RestrictionNumericUtil.fieldMismatch(type, 'regex', row?.__$valueField);
     if (mismatch) return [{kind: 'regex', operator: 'regex', message: mismatch}];
     const value = row?.value;
-    if (value === null || value === undefined || value === '') return [];
+    if (!row?.__$valueType && (value === null || value === undefined || value === '')) return [];
+    const valueType = row?.__$valueType || typeof value;
+    if (valueType !== 'string') {
+      const description = {number: 'a number', boolean: 'a true/false value', object: 'an object or list'}[valueType]
+        || 'a non-text value';
+      return [{kind: 'regex', operator: 'regex', message:
+        `Regex pattern must be text, but the imported value is ${description}. Re-enter the pattern to correct it.`}];
+    }
     if (typeof value === 'string') {
       const lastSlash = value.lastIndexOf('/');
       const delimited = value.startsWith('/') && lastSlash > 0;
@@ -197,9 +204,9 @@ export class RestrictionValidationService {
     if (type !== 'attachment') return [];
     return (rows || []).flatMap((row, rowIndex) => {
       const mismatch = RestrictionNumericUtil.fieldMismatch(type, 'mimeType', row.__$valueField);
-      return row.operator === 'mimeType' && (mismatch || (row.value !== null && row.value !== undefined && row.value !== '' && !isValidMimeType(row.value)))
+      return row.operator === 'mimeType' && (mismatch || row.__$valueType || (row.value !== null && row.value !== undefined && row.value !== '' && !isValidMimeType(row.value)))
         ? [{kind: 'mime' as const, operator: 'mimeType' as const, rowIndex,
-            message: mismatch || (typeof row.value === 'string' && !row.value.trim()
+            message: mismatch || (!row.__$valueType && typeof row.value === 'string' && !row.value.trim()
               ? 'MIME type cannot contain only whitespace.'
               : 'Enter a valid MIME type, such as application/pdf or image/png.')}] : [];
     });

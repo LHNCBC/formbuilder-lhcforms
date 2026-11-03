@@ -11,6 +11,66 @@ const warning = (page: Page) => page.getByRole('dialog', {name: 'Invalid restric
 const tooltip = (page: Page) => page.locator('.mat-mdc-tooltip-show .mat-mdc-tooltip-surface').filter({hasText: message});
 const itemErrors = (page: Page) => page.locator('mat-sidenav-content > div.mt-1 > ul > li.text-danger > ul > li');
 
+for (const [type, rawValue] of [['string', 123], ['text', false]] as const) {
+  test(`should retain imported ${type} regex primitive ${rawValue} and its errors until explicitly corrected`, async ({page}, testInfo) => {
+    const description = typeof rawValue === 'number' ? 'a number' : 'a true/false value';
+    const primitiveMessage = `Regex pattern must be text, but the imported value is ${description}. Re-enter the pattern to correct it.`;
+    await page.goto('/');
+    await new MainPO(page).loadFLPage();
+    const extension = {url, valueString: rawValue, id: 'original'};
+    const questionnaire = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {linkId: 'probe', text: 'Regex probe', type, extension: [extension]}
+    ]};
+    await page.locator('lfb-base-page input[type="file"]').setInputFiles({name: 'regex-primitive.json',
+      mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(questionnaire))});
+    await expect(importReview(page)).toContainText(primitiveMessage);
+    await importReview(page).getByRole('button', {name: 'Continue import'}).click();
+    await PWUtils.clickMenuBarButton(page, 'Edit questions');
+    const patternRow = rows(page).filter({has: page.locator('option:checked', {hasText: 'Regex pattern'})});
+    const input = patternRow.getByRole('textbox');
+    await expect(input).toHaveValue(String(rawValue));
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await expect(itemErrors(page)).toHaveText([primitiveMessage]);
+    await expect(patternRow.locator('[role="alert"]')).toHaveText(primitiveMessage);
+    await expect(page.locator('tree-root fa-icon#error')).toHaveCount(1);
+    await (await PWUtils.getItemTextField(page)).fill('Regex probe renamed');
+    await page.getByRole('button', {name: 'Add new restriction', exact: true}).click();
+    await rows(page).last().getByRole('combobox').selectOption({label: 'Maximum length'});
+    await rows(page).last().getByRole('textbox').fill('4');
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await expect(itemErrors(page)).toHaveText([primitiveMessage]);
+    for (const version of ['R4', 'R5']) {
+      const item = (await PWUtils.getQuestionnaireJSONWithoutUI(page, version)).item[0];
+      expect(item.extension).toEqual([extension]);
+      expect(item.maxLength).toBe(4);
+    }
+    await page.getByRole('button', {name: 'Preview', exact: true}).click();
+    await expect(page.locator('lfb-preview-dlg .preview-restriction-warning')).toContainText('1 restriction issue.');
+    await page.locator('lfb-preview-dlg .preview-restriction-warning').getByRole('button', {name: 'Show issues', exact: true}).click();
+    await expect(page.locator('lfb-preview-dlg .preview-restriction-warning')).toContainText(primitiveMessage);
+    await page.locator('lfb-preview-dlg').getByRole('button', {name: 'Close', exact: true}).click();
+    for (const version of ['R4', 'R5']) {
+      await PWUtils.clickMenuBarDropdownItem(page, 'Export', `Export to file in FHIR ${version} format`);
+      await expect(warning(page)).toContainText(primitiveMessage);
+      const downloadPromise = page.waitForEvent('download');
+      await warning(page).getByRole('button', {name: 'Export anyway'}).click();
+      const output = testInfo.outputPath(`regex-primitive.${version}.json`);
+      await (await downloadPromise).saveAs(output);
+      expect(JSON.parse(await fs.readFile(output, 'utf8')).item[0].extension).toEqual([extension]);
+    }
+    // Retyping the displayed text is an explicit correction even if it looks identical.
+    await input.press('ControlOrMeta+A');
+    await input.pressSequentially(String(rawValue));
+    await expect(input).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(itemErrors(page)).toHaveCount(0);
+    await expect(page.locator('tree-root fa-icon#error')).toHaveCount(0);
+    expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).item[0].extension)
+      .toEqual([{url, valueString: String(rawValue), id: 'original'}]);
+    await input.fill('');
+    expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).item[0].extension).toBeUndefined();
+  });
+}
+
 async function start(page: Page, type: string) {
   await page.goto('/');
   await new MainPO(page).loadILPage();

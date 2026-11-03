@@ -268,6 +268,7 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
           !this.fhirService.isValidMimeType(this.textValue);
         // Loading an invalid value must not clear it or shift repeatable extension metadata.
         if (!this.formProperty.parent?.getProperty('__$valueField')?.value &&
+          !this.formProperty.parent?.getProperty('__$valueType')?.value &&
           !this.mimeTypeInvalid && normalizedValue !== this.textValue) {
           this.textValue = normalizedValue;
           this.setValueGuarded(normalizedValue === '' ? null : normalizedValue);
@@ -305,10 +306,12 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
     this.setValueGuarded(byteString);
   }
 
-  /** Correct the stored value field together with an explicit value, unit, or operator edit. */
+  /** Clear imported field/type markers together with an explicit value, unit, or operator edit. */
   private clearOriginalField(): void {
-    const originalField = this.formProperty.parent?.getProperty('__$valueField');
-    if(originalField?.value) originalField.setValue(null, true);
+    for (const name of ['__$valueField', '__$valueType']) {
+      const original = this.formProperty.parent?.getProperty(name);
+      if(original?.value) original.setValue(null, true);
+    }
   }
 
   /**

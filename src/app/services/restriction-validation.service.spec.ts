@@ -8,6 +8,37 @@ describe('RestrictionValidationService', () => {
     {operator: length ? 'maxLength' : 'maxValue', value: maximum}
   ];
 
+  it('should keep a stringified non-string regex invalid until its original-type marker is cleared', () => {
+    for (const value of [123, 0, false, true, []]) {
+      const row = {operator: 'regex', value: String(value), __$valueType: typeof value};
+      const description = typeof value === 'number' ? 'a number' : typeof value === 'boolean' ? 'a true/false value' : 'an object or list';
+      const message = `Regex pattern must be text, but the imported value is ${description}. Re-enter the pattern to correct it.`;
+      for (const type of ['string', 'text']) {
+        expect(service.fieldErrors(type, [row])).toEqual([{
+          operator: 'regex', code: RestrictionValidationService.REGEX_ERROR_CODE, message
+        }]);
+        expect(service.findRegex(type, [{operator: 'regex', value}]).map(issue => issue.message)).toEqual([message]);
+        const item: any = {linkId: 'probe', type, extension: [{url: EXTENSION_URL_REGEX, valueString: value}]};
+        expect(service.findAllInQuestionnaire({item: [item]} as any).map(issue => issue.message)).toEqual([message]);
+      }
+      delete row.__$valueType;
+      expect(service.findRegex('string', [row])).toEqual([]);
+    }
+  });
+
+  it('should retain MIME primitive errors even when their display text looks valid or empty', () => {
+    for (const value of [false, ['application/pdf'], []]) {
+      const row = {operator: 'mimeType', value: String(value), __$valueType: typeof value};
+      expect(service.fieldErrors('attachment', [row])).toEqual([{
+        operator: 'mimeType', code: RestrictionValidationService.MIME_ERROR_CODE, rowIndex: 0,
+        message: 'Enter a valid MIME type, such as application/pdf or image/png.'
+      }]);
+      delete row.__$valueType;
+      row.value = 'application/pdf';
+      expect(service.fieldErrors('attachment', [row])).toEqual([]);
+    }
+  });
+
   for (const type of ['integer', 'decimal']) {
     it(`should mark both ${type} value and length fields when no answer can fit`, () => {
       const restrictions = [{operator: 'minValue', value: '100'}, {operator: 'maxLength', value: '2'}];

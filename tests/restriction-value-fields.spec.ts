@@ -13,6 +13,37 @@ const messages = [
 ];
 const review = (page: Page) => page.getByRole('dialog', {name: 'Review restriction issues', exact: true});
 
+test('should preserve a non-string MIME primitive through unrelated edits until explicitly corrected', async ({page}) => {
+  const extension = {url: url('mimeType'), valueCode: false, id: 'original'};
+  const questionnaire = {resourceType: 'Questionnaire', status: 'draft', item: [
+    {linkId: 'attachment', text: 'Attachment', type: 'attachment', extension: [extension]}
+  ]};
+  await page.locator('lfb-base-page input[type="file"]').setInputFiles({name: 'mime-primitive.json',
+    mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(questionnaire))});
+  await expect(review(page)).toContainText('Enter a valid MIME type');
+  await review(page).getByRole('button', {name: 'Continue import', exact: true}).click();
+  await PWUtils.clickMenuBarButton(page, 'Edit questions');
+  const input = page.locator('lfb-restrictions input[list]');
+  await expect(input).toHaveValue('false');
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await page.getByRole('button', {name: 'Add new restriction', exact: true}).click();
+  const added = page.locator('lfb-restrictions tbody tr').last();
+  await added.getByRole('combobox').first().selectOption({label: 'Maximum size'});
+  await added.getByRole('textbox', {name: 'Maximum size value'}).fill('2');
+  for (const version of ['R4', 'R5']) {
+    const item = (await PWUtils.getQuestionnaireJSONWithoutUI(page, version)).item[0];
+    expect(item.extension.find(candidate => candidate.url === url('mimeType'))).toEqual(extension);
+  }
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('tree-root fa-icon#error')).toHaveCount(1);
+  await input.fill('application/pdf');
+  await expect(input).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('tree-root fa-icon#error')).toHaveCount(0);
+  const item = (await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).item[0];
+  expect(item.extension.find(candidate => candidate.url === url('mimeType')))
+    .toEqual({url: url('mimeType'), valueCode: 'application/pdf', id: 'original'});
+});
+
 async function expectIssues(host: Locator): Promise<void> {
   await expect(host.locator('tbody td:last-child')).toHaveText(messages);
 }

@@ -168,6 +168,11 @@
             "description": "Original restriction value field retained until the value is edited.",
             "type": "string",
             "widget": {"id": "hidden"}
+          },
+          "__$valueType": {
+            "description": "Original non-string restriction primitive type retained until the value is edited.",
+            "type": "string",
+            "widget": {"id": "hidden"}
           }
         },
         "additionalProperties": false,
