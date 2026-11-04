@@ -321,6 +321,18 @@ describe('ExtensionsService', () => {
         expect(result.__$valueType).toBe('valueCode');
         expect(result.__$stringify).toBe(JSON.stringify(value));
       });
+
+      it(`should retain regex text ${JSON.stringify(value)} while preparing imported extensions for editing`, () => {
+        const result: any = service.updateExtension({
+          url: EXTENSION_URL_REGEX, valueString: value, id: 'pattern-id', extension: []
+        });
+        expect(result.valueString).toBe(value);
+        expect(result.id).toBe('pattern-id');
+        expect(result.extension).toBeUndefined();
+        expect(result.__$isValueX).toBeTrue();
+        expect(result.__$valueType).toBe('valueString');
+        expect(result.__$stringify).toBe(JSON.stringify(value));
+      });
     }
 
     it('should preserve unexpected empty value fields while preparing restrictions for editing', () => {

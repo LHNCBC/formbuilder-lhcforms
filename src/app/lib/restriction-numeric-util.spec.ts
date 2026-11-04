@@ -374,6 +374,23 @@ describe('numeric restriction input', () => {
     expect(JSON.stringify(original)).toBe(before);
   });
 
+  it('should retain whitespace-only regex patterns through cleanup and R4/R5 conversion', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [{
+      linkId: 'group', type: 'group', item: [' ', '\t', ' \t\r\n'].flatMap((valueString, index) =>
+        ['string', 'text'].map(type => ({
+          linkId: `${type}-${index}`, type,
+          extension: [{url: url('regex'), valueString, id: `pattern-${index}`}]
+        })))
+    }]};
+    const before = JSON.stringify(source);
+    const cleaned = Util.convertToQuestionnaireJSON(source);
+    expect(cleaned.item).toEqual(source.item);
+    const r5 = Util.convertQuestionnaire(cleaned, 'R5');
+    expect(r5.item).toEqual(source.item);
+    expect(Util.convertQuestionnaire(r5, 'R4').item).toEqual(source.item);
+    expect(JSON.stringify(source)).toBe(before);
+  });
+
   it('should preserve each whitespace MIME occurrence, valid neighbors, and metadata through cleanup and R4/R5 conversion', () => {
     const original: any = {resourceType: 'Questionnaire', status: 'draft', item: [
       {linkId: 'details', type: 'group', item: [

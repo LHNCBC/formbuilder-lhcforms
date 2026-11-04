@@ -615,15 +615,16 @@ export class ExtensionsService {
         : newValue.url === EXTENSION_URL_REGEX ? 'valueString' : null;
       const actualTextField = expectedTextField && RestrictionNumericUtil.valueField(newValue, expectedTextField);
       const mismatchedTextField = actualTextField && actualTextField !== expectedTextField;
-      const whitespaceMime = newValue.url === EXTENSION_URL_MIME_TYPE &&
-        typeof newValue.valueCode === 'string' && newValue.valueCode !== '' && !newValue.valueCode.trim();
-      const invalidValue = mismatchedTextField ? {field: actualTextField, value: newValue[actualTextField]}
-        : whitespaceMime ? {field: 'valueCode', value: newValue.valueCode}
+      const whitespaceText = expectedTextField && typeof newValue[expectedTextField] === 'string' &&
+        newValue[expectedTextField] !== '' && !newValue[expectedTextField].trim();
+      const retainedValue = mismatchedTextField ? {field: actualTextField, value: newValue[actualTextField]}
+        : whitespaceText ? {field: expectedTextField, value: newValue[expectedTextField]}
         : numericField && RestrictionNumericUtil.issue(numericType, numericField.operator, newValue[numericField.field], numericField.field)
           ? {field: numericField.field, value: newValue[numericField.field]} : null;
       Util.eliminateEmptyFields(newValue);
-      // Retain invalid primitives and mismatched fields while cleaning unrelated empty metadata.
-      if (invalidValue) newValue[invalidValue.field] = invalidValue.value;
+      // Retain meaningful regex whitespace, invalid primitives, and mismatched fields
+      // while cleaning unrelated empty metadata.
+      if (retainedValue) newValue[retainedValue.field] = retainedValue.value;
       const valueX = Object.keys(newValue).find((key) => {
         return key.startsWith('value');
       });

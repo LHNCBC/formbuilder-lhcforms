@@ -42,6 +42,16 @@ describe('RestrictionValidationService', () => {
       message: 'Maximum length can only be defined once. Remove the duplicate restriction.'})));
   });
 
+  it('should accept whitespace-only regex patterns without import or editor errors', () => {
+    for (const type of ['string', 'text']) {
+      for (const value of [' ', '\t', ' \t\r\n']) {
+        expect(service.fieldErrors(type, [{operator: 'regex', value}])).toEqual([]);
+        const item: any = {linkId: 'q', type, extension: [{url: EXTENSION_URL_REGEX, valueString: value}]};
+        expect(service.findAllInQuestionnaire({item: [item]} as any)).toEqual([]);
+      }
+    }
+  });
+
   it('should keep a stringified non-string regex invalid until its original-type marker is cleared', () => {
     for (const value of [123, 0, false, true, []]) {
       const row = {operator: 'regex', value: String(value), __$valueType: typeof value};
