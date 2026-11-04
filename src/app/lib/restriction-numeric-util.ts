@@ -303,30 +303,37 @@ export class RestrictionNumericUtil {
 
   /**
    * Preserve invalid numeric restrictions, mismatched restriction value fields, and whitespace-only
-   * MIME values while processing a copy of a questionnaire. Temporarily substitute valid placeholders,
-   * then restore retained values using verified item paths, unique linkIds, and extension URL occurrences.
+   * MIME values while processing a copy of a questionnaire. Temporarily substitute valid placeholders
+   * and tag their items with unique temporary ids, then restore retained values by tag and extension
+   * URL occurrence, so missing or duplicate linkIds do not affect restoration.
    * @param source - Questionnaire to copy and process.
-   * @param operation - Conversion or cleanup applied to the copy containing valid placeholders.
-   * @returns Operation result with retained restriction values and original field names restored
-   * wherever their items are uniquely identified by linkId and matching extensions still exist.
-   * Skip items with missing, changed, or ambiguous identifiers.
+   * @param operation - Conversion or cleanup applied to the copy containing valid placeholders;
+   * must keep item ids.
+   * @returns Operation result with retained restriction values, original field names, and original
+   * item ids restored on every item derived from a tagged item, wherever matching extensions still exist.
    */
   static preserve<T extends fhir.Questionnaire>(source: T, operation: (safe: T) => T): T {
     const safe = copy(source);
-    const retained: {path: number[]; linkId: string; maxLength?: unknown; extensions: {url: string; occurrence: number; field: string; value: unknown}[]}[] = [];
-    const sourceLinkIdCounts = new Map<string, number>();
+    const retained: {tag: string; hasId: boolean; id: unknown; maxLength?: unknown; extensions: {url: string; occurrence: number; field: string; value: unknown}[]}[] = [];
+    const usedIds = new Set<unknown>();
+    /**
+     * Recursively collect existing item ids so temporary tags cannot collide with them.
+     * @param items - Items to inspect; defaults to an empty array.
+     * @returns Nothing; populates the used-id set.
+     */
+    const collectIds = (items: fhir.QuestionnaireItem[] = []): void => items.forEach(item => {
+      usedIds.add(item.id);
+      collectIds(item.item);
+    });
+    collectIds(safe?.item);
+    let nextTag = 0;
     /**
      * Recursively retain invalid restriction values and replace them with valid placeholders.
      * @param items - Items in the copied questionnaire to inspect; defaults to an empty array.
-     * @param path - Index path to the containing item; defaults to the questionnaire root.
      * @returns Nothing; updates the copied items and the retained-value collection.
      */
-    const visit = (items: fhir.QuestionnaireItem[] = [], path: number[] = []) => items.forEach((item, index) => {
-      const itemPath = [...path, index];
-      if (typeof item.linkId === 'string' && item.linkId) {
-        sourceLinkIdCounts.set(item.linkId, (sourceLinkIdCounts.get(item.linkId) || 0) + 1);
-      }
-      const entry: typeof retained[number] = {path: itemPath, linkId: item.linkId, extensions: []};
+    const visit = (items: fhir.QuestionnaireItem[] = []) => items.forEach(item => {
+      const entry: typeof retained[number] = {tag: null, hasId: 'id' in item, id: item.id, extensions: []};
       if (this.issue(item.type, 'maxLength', item.maxLength)) {
         entry.maxLength = item.maxLength;
         item.maxLength = 0;
@@ -356,34 +363,34 @@ export class RestrictionNumericUtil {
           extension[this.expectedField(item.type, info.operator)] = 0;
         }
       });
-      if ('maxLength' in entry || entry.extensions.length) retained.push(entry);
-      visit(item.item, itemPath);
+      if ('maxLength' in entry || entry.extensions.length) {
+        do {
+          entry.tag = `lfb-retained-restriction-${nextTag++}`;
+        } while (usedIds.has(entry.tag));
+        item.id = entry.tag;
+        retained.push(entry);
+      }
+      visit(item.item);
     });
     visit(safe?.item);
     const result = operation(safe);
     if (!retained.length) return result;
-    const resultItems = new Map<string, fhir.QuestionnaireItem | null>();
+    const taggedItems = new Map<string, fhir.QuestionnaireItem[]>();
     /**
-     * Index converted items by identity, marking duplicate identifiers as ambiguous.
+     * Index converted items by temporary tag. An operation that copies an item yields several matches.
      * @param items - Converted items to index, including their descendants.
-     * @returns Nothing; populates the identity index used for restoration.
+     * @returns Nothing; populates the tag index used for restoration.
      */
     const indexItems = (items: fhir.QuestionnaireItem[] = []): void => items.forEach(item => {
-      if (typeof item.linkId === 'string' && item.linkId) {
-        resultItems.set(item.linkId, resultItems.has(item.linkId) ? null : item);
+      if (typeof item.id === 'string') {
+        taggedItems.set(item.id, [...(taggedItems.get(item.id) || []), item]);
       }
       indexItems(item.item);
     });
     indexItems(result.item);
-    retained.forEach(entry => {
-      if (sourceLinkIdCounts.get(entry.linkId) !== 1) return;
-      const matchingItem = resultItems.get(entry.linkId);
-      if (!matchingItem) return;
-      let items = result.item;
-      let item: fhir.QuestionnaireItem;
-      entry.path.forEach(index => {item = items?.[index]; items = item?.item;});
-      // Cleanup can remove preceding items, and conversion can move items across groups.
-      if (item?.linkId !== entry.linkId) item = matchingItem;
+    retained.forEach(entry => (taggedItems.get(entry.tag) || []).forEach(item => {
+      if (entry.hasId) item.id = entry.id as string;
+      else delete item.id;
       if ('maxLength' in entry) item.maxLength = entry.maxLength as any;
       entry.extensions.forEach(saved => {
         const extension = item.extension?.filter(candidate => candidate.url === saved.url)[saved.occurrence];
@@ -392,7 +399,7 @@ export class RestrictionNumericUtil {
           extension[saved.field] = saved.value;
         }
       });
-    });
+    }));
     return result;
   }
 }

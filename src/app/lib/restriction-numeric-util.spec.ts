@@ -26,7 +26,7 @@ describe('numeric restriction input', () => {
     expect(JSON.stringify(source)).toBe(before);
   });
 
-  it('should skip a removed or renamed question instead of restoring its restriction onto a replacement', () => {
+  it('should skip removed and replaced questions instead of restoring their restrictions onto other items', () => {
     const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
       {linkId: 'A', type: 'string', maxLength: 'bad'}, {linkId: 'B', type: 'string', maxLength: 10}
     ]};
@@ -35,9 +35,19 @@ describe('numeric restriction input', () => {
       return safe;
     }).item).toEqual([source.item[1]]);
     expect(Numeric.preserve(source, safe => {
-      safe.item[0].linkId = 'replacement';
+      safe.item[0] = {linkId: 'A', type: 'string', maxLength: 5};
       return safe;
-    }).item).toEqual([{linkId: 'replacement', type: 'string', maxLength: 0}, source.item[1]]);
+    }).item).toEqual([{linkId: 'A', type: 'string', maxLength: 5}, source.item[1]]);
+  });
+
+  it('should restore a retained value to its question after the operation changes its linkId', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {linkId: 'A', type: 'string', maxLength: 'bad'}
+    ]};
+    expect(Numeric.preserve(source, safe => {
+      safe.item[0].linkId = 'renamed';
+      return safe;
+    }).item).toEqual([{linkId: 'renamed', type: 'string', maxLength: 'bad'}]);
   });
 
   it('should retain nested values and original FHIR fields after cleanup shifts parent and child positions', () => {
@@ -75,7 +85,7 @@ describe('numeric restriction input', () => {
     expect(JSON.stringify(source)).toBe(before);
   });
 
-  it('should skip ambiguous source linkIds even if conversion leaves only one matching question', () => {
+  it('should not restore a removed question\'s value onto another question with the same linkId', () => {
     const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
       {linkId: 'duplicate', type: 'string', maxLength: 'bad'}, {linkId: 'duplicate', type: 'string', maxLength: 10}
     ]};
@@ -85,24 +95,54 @@ describe('numeric restriction input', () => {
     }).item).toEqual([{linkId: 'duplicate', type: 'string', maxLength: 10}]);
   });
 
-  it('should skip ambiguous result linkIds even when the original position still matches', () => {
+  it('should restore retained values to every copy the operation makes of a question', () => {
     const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
       {linkId: 'A', type: 'string', maxLength: 'bad'}
     ]};
     expect(Numeric.preserve(source, safe => {
       safe.item.push({...safe.item[0]});
       return safe;
-    }).item.map(item => item.maxLength)).toEqual([0, 0]);
+    }).item).toEqual([source.item[0], source.item[0]]);
   });
 
-  it('should skip missing linkIds instead of assigning their retained values by position', () => {
+  it('should restore values to questions without linkIds after reordering', () => {
     const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
       {type: 'string', maxLength: 'bad'}, {linkId: 'B', type: 'string', maxLength: 10}
     ]};
     expect(Numeric.preserve(source, safe => {
       safe.item.reverse();
       return safe;
-    }).item).toEqual([source.item[1], {type: 'string', maxLength: 0}]);
+    }).item).toEqual([source.item[1], source.item[0]]);
+  });
+
+  it('should retain values on questions with duplicate or missing linkIds through cleanup and R4/R5 conversion', () => {
+    const original: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {linkId: 'q1', type: 'integer', extension: [{url: url('maxValue'), valueInteger: '10abc', id: 'max'}]},
+      {linkId: 'q1', type: 'string', maxLength: 5},
+      {type: 'string', maxLength: 'bad'},
+      {linkId: 'group', type: 'group', item: [
+        {linkId: 'q1', type: 'string', extension: [{url: url('regex'), valueCode: '[abc'}]},
+        {type: 'attachment', extension: [{url: url('mimeType'), valueCode: ' '}]}
+      ]}
+    ]};
+    const before = JSON.stringify(original);
+    const cleaned = Util.convertToQuestionnaireJSON(original);
+    expect(cleaned.item).toEqual(original.item);
+    const r5 = Util.convertQuestionnaire(cleaned, 'R5');
+    expect(r5.item).toEqual(original.item);
+    expect(Util.convertQuestionnaire(r5, 'R4').item).toEqual(original.item);
+    expect(JSON.stringify(original)).toBe(before);
+  });
+
+  it('should keep original item ids and avoid colliding with them', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {id: 'lfb-retained-restriction-0', linkId: 'A', type: 'string', maxLength: 'bad'},
+      {linkId: 'B', type: 'string', maxLength: 'bad'},
+      {id: 'valid', linkId: 'C', type: 'string', maxLength: 10}
+    ]};
+    const before = JSON.stringify(source);
+    expect(Util.convertToQuestionnaireJSON(source).item).toEqual(source.item);
+    expect(JSON.stringify(source)).toBe(before);
   });
 
   it('should count signs and find an integer answer anywhere in the allowed range', () => {
