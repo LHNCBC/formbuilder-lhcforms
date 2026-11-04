@@ -58,6 +58,38 @@ async function upload(page: Page, questionnaire: object) {
   await page.locator('input[type="file"]').setInputFiles({name: 'invalid-numbers.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(questionnaire))});
 }
 
+for (const version of ['R4', 'R5']) {
+  test(`should import ${version} null item entries while preserving restriction warnings and values`, async ({page}) => {
+    await page.goto('/');
+    await new MainPO(page).loadFLPage();
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const question = {id: 'original-id', linkId: 'q', type: 'string', text: 'Question', maxLength: 'bad'};
+    const nested = {linkId: 'nested', type: 'integer', text: 'Nested question', extension: [
+      {url: url('maxValue'), valueInteger: '10abc', id: 'restriction-id'}
+    ]};
+    await upload(page, {
+      resourceType: 'Questionnaire', status: 'draft', title: 'Null item import',
+      meta: {profile: [`http://hl7.org/fhir/${version === 'R4' ? '4.0' : '5.0'}/StructureDefinition/Questionnaire`]},
+      item: [null, question, null, {linkId: 'group', type: 'group', text: 'Group', item: [null, nested, null]}, null]
+    });
+    await expect(importReview(page).locator('tbody tr')).toHaveCount(2);
+    await expect(importReview(page)).toContainText('Maximum length must be numeric.');
+    await expect(importReview(page)).toContainText('Maximum value must be numeric.');
+    await importReview(page).getByRole('button', {name: 'Continue import', exact: true}).click();
+    await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue('Null item import');
+    for (const target of ['R4', 'R5']) {
+      expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, target)).item).toEqual([
+        question, {linkId: 'group', type: 'group', text: 'Group', item: [nested]}
+      ]);
+    }
+    await page.getByRole('button', {name: 'Edit questions', exact: true}).first().click();
+    await expect(page.locator('tree-root')).toContainText('Question');
+    await expect(page.locator('tree-root')).toContainText('Group');
+    expect(errors).toEqual([]);
+  });
+}
+
 test('should retain restriction values on their own questions when cleanup removes an earlier empty item', async ({page}, testInfo) => {
   await page.goto('/');
   await new MainPO(page).loadFLPage();

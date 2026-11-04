@@ -22,6 +22,7 @@ import {ImportQuestionnaireService} from "./import.questionnaire.service";
 import {PREFERRED_TERMINOLOGY_SERVER_URI} from "../lib/constants/constants";
 import {AttachmentUtil} from '../lib/attachment-util';
 import JSON5 from 'json5';
+import copy from 'fast-copy';
 
 declare var LForms: any;
 
@@ -1586,14 +1587,25 @@ export class FormService {
   /**
    * Convert a given questionnaire to R5 version. R5 is also internal format.
    * Other formats are converted to internal format using LForms library when loading an external form.
+   * Removes null item entries from a copy before conversion and import processing.
    *
    * @param fhirQ - A given questionnaire. Could be STU3, R4, R5 etc.
+   * @returns An R5 questionnaire copy ready for import processing.
    */
   convertToR5(fhirQ: fhir.Questionnaire): fhir.Questionnaire {
-    let ret = fhirQ;
-    const fhirVersion = Util.detectFHIRVersion(fhirQ);
+    let ret = copy(fhirQ);
+    // Import consumers and version converters expect item objects. Remove null entries
+    // before visiting items, without applying export cleanup to other imported values.
+    const removeNullItems = (parent: fhir.Questionnaire | fhir.QuestionnaireItem): void => {
+      if(Array.isArray(parent.item)) {
+        parent.item = parent.item.filter(item => item != null);
+        parent.item.forEach(removeNullItems);
+      }
+    };
+    removeNullItems(ret);
+    const fhirVersion = Util.detectFHIRVersion(ret);
     if(fhirVersion !== 'R5') {
-      ret = Util.convertQuestionnaire(fhirQ, 'R5');
+      ret = Util.convertQuestionnaire(ret, 'R5');
     }
     return AttachmentUtil.normalizeQuestionnaireAttachments(ret, 'R5');
   }

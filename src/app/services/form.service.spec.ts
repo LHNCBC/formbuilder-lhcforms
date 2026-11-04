@@ -10,6 +10,7 @@ import {CommonTestingModule} from '../testing/common-testing.module';
 import fhir from "fhir/r4";
 import {MessageType} from '../lib/widgets/message-dlg/message-dlg.component';
 import {ISchema, SchemaPreprocessor} from '@lhncbc/ngx-schema-form';
+import {Util} from '../lib/util';
 
 describe('FormService', () => {
   let service: FormService;
@@ -178,6 +179,36 @@ describe('FormService', () => {
       .toThrowError(FormService.R5_QUANTITY_COMPARATOR_ERROR);
     expect(() => service.convertFromR5(questionnaire, 'STU3'))
       .toThrowError(FormService.R5_QUANTITY_COMPARATOR_ERROR);
+  });
+
+  ['R4', 'R5'].forEach(version => {
+    it(`should remove null items before ${version} import without changing other values or the source`, () => {
+      const question: any = {
+        id: 'original-id', linkId: 'q', type: 'string', text: 'Question', maxLength: 'bad'
+      };
+      const questionnaire: any = {
+        resourceType: 'Questionnaire', status: 'draft',
+        meta: {profile: [`http://hl7.org/fhir/${version === 'R4' ? '4.0' : '5.0'}/StructureDefinition/Questionnaire`]},
+        item: [null, question, null, {
+          linkId: 'group', type: 'group', item: [null, {
+            linkId: 'nested', type: 'integer', extension: [{
+              url: 'http://hl7.org/fhir/StructureDefinition/maxValue', valueInteger: '10abc', id: 'restriction-id'
+            }]
+          }, null, {linkId: 'empty-group', type: 'group', item: [null]}]
+        }, null]
+      };
+      const before = JSON.stringify(questionnaire);
+
+      const imported = service.convertToR5(questionnaire);
+
+      expect(Util.detectFHIRVersion(imported)).toBe('R5');
+      expect(imported.item).toEqual([question, {
+        linkId: 'group', type: 'group', item: [questionnaire.item[3].item[1], {
+          linkId: 'empty-group', type: 'group', item: []
+        }]
+      }]);
+      expect(JSON.stringify(questionnaire)).toBe(before);
+    });
   });
 
   it('should normalize root and nested initial attachments after STU3 conversion without changing the R5 form', () => {

@@ -322,6 +322,7 @@ export class RestrictionNumericUtil {
      * @returns Nothing; populates the used-id set.
      */
     const collectIds = (items: fhir.QuestionnaireItem[] = []): void => items.forEach(item => {
+      if (!item || typeof item !== 'object') return;
       usedIds.add(item.id);
       collectIds(item.item);
     });
@@ -333,6 +334,8 @@ export class RestrictionNumericUtil {
      * @returns Nothing; updates the copied items and the retained-value collection.
      */
     const visit = (items: fhir.QuestionnaireItem[] = []) => items.forEach(item => {
+      // Leave empty entries to the operation, which removes them during cleanup.
+      if (!item || typeof item !== 'object') return;
       const entry: typeof retained[number] = {tag: null, hasId: 'id' in item, id: item.id, extensions: []};
       if (this.issue(item.type, 'maxLength', item.maxLength)) {
         entry.maxLength = item.maxLength;
@@ -340,6 +343,7 @@ export class RestrictionNumericUtil {
       }
       const occurrences = new Map<string, number>();
       item.extension?.forEach(extension => {
+        if (!extension || typeof extension !== 'object') return;
         const occurrence = occurrences.get(extension.url) || 0;
         occurrences.set(extension.url, occurrence + 1);
         const operator = item.type === 'attachment' && extension.url === EXTENSION_URL_MIME_TYPE ? 'mimeType'
@@ -382,18 +386,19 @@ export class RestrictionNumericUtil {
      * @returns Nothing; populates the tag index used for restoration.
      */
     const indexItems = (items: fhir.QuestionnaireItem[] = []): void => items.forEach(item => {
+      if (!item || typeof item !== 'object') return;
       if (typeof item.id === 'string') {
         taggedItems.set(item.id, [...(taggedItems.get(item.id) || []), item]);
       }
       indexItems(item.item);
     });
-    indexItems(result.item);
+    indexItems(result?.item);
     retained.forEach(entry => (taggedItems.get(entry.tag) || []).forEach(item => {
       if (entry.hasId) item.id = entry.id as string;
       else delete item.id;
       if ('maxLength' in entry) item.maxLength = entry.maxLength as any;
       entry.extensions.forEach(saved => {
-        const extension = item.extension?.filter(candidate => candidate.url === saved.url)[saved.occurrence];
+        const extension = item.extension?.filter(candidate => candidate?.url === saved.url)[saved.occurrence];
         if (extension) {
           Object.keys(extension).filter(key => /^value[A-Z]/.test(key)).forEach(key => delete extension[key]);
           extension[saved.field] = saved.value;

@@ -145,6 +145,17 @@ describe('numeric restriction input', () => {
     expect(JSON.stringify(source)).toBe(before);
   });
 
+  it('should let cleanup remove null items and extensions', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      null, {linkId: 'q', type: 'string'},
+      {linkId: 'A', type: 'string', maxLength: 'bad', extension: [null, {url: url('regex'), valueCode: '[abc'}]}
+    ]};
+    expect(Util.convertToQuestionnaireJSON(source).item).toEqual([
+      {linkId: 'q', type: 'string'},
+      {linkId: 'A', type: 'string', maxLength: 'bad', extension: [{url: url('regex'), valueCode: '[abc'}]}
+    ]);
+  });
+
   it('should count signs and find an integer answer anywhere in the allowed range', () => {
     expect(Numeric.fitsLength(100, Numeric.INTEGER_MAX, 2, true)).toBeFalse();
     expect(Numeric.fitsLength(99, Numeric.INTEGER_MAX, 2, true)).toBeTrue();
