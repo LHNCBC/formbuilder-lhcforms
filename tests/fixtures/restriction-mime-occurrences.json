@@ -1,0 +1,27 @@
+{
+  "resourceType": "Questionnaire",
+  "status": "draft",
+  "title": "MIME restriction occurrence metadata",
+  "item": [{
+    "linkId": "file",
+    "text": "Upload a file",
+    "type": "attachment",
+    "extension": [
+      {
+        "url": "http://hl7.org/fhir/StructureDefinition/maxSize",
+        "valueDecimal": 2048,
+        "id": "size-metadata"
+      },
+      {
+        "url": "http://hl7.org/fhir/StructureDefinition/mimeType",
+        "valueCode": "application/pdf",
+        "id": "pdf-metadata"
+      },
+      {
+        "url": "http://hl7.org/fhir/StructureDefinition/mimeType",
+        "valueCode": "image/png",
+        "id": "png-metadata"
+      }
+    ]
+  }]
+}

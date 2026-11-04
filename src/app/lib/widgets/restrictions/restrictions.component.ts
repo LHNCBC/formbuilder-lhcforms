@@ -7,6 +7,7 @@ import {NgbModule} from '@ng-bootstrap/ng-bootstrap';
 import {TableComponent} from '../table/table.component';
 import {PropertyGroup} from '@lhncbc/ngx-schema-form';
 import fhir from 'fhir/r4';
+import {isEqual} from 'lodash-es';
 import {RestrictionOperatorService} from '../../../services/restriction-operator.service';
 import {AcceptChange} from '../restrictions-operator/restrictions-operator.component';
 import {ExtensionsService} from '../../../services/extensions.service';
@@ -76,6 +77,8 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
   private restrictionOperatorService = inject(RestrictionOperatorService);
   private extensionsService = inject(ExtensionsService);
   private formService = inject(FormService);
+  private mimeExtensions = new Map<string, fhir.Extension>();
+  private nextMimeExtensionId = 0;
 
 
   // Map display strings and urls to restrictions.
@@ -283,6 +286,7 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
    */
   getRestrictions(rootProperty: PropertyGroup, appliedOptions: any []): any [] {
     const ret = [];
+    this.mimeExtensions.clear();
     this.selectedOptions.clear();
     const maxLength = rootProperty.getProperty('maxLength').value;
     // Attachment rows offer only Maximum size and Mime type, including after a type change.
@@ -361,6 +365,7 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
    * @returns True when an extension was added, updated, or removed.
    */
   updateOptionExtensions(extensions: fhir.Extension[], option: string, restrictions: any[]): boolean {
+    if (this.isRepeatableOption(option)) return this.updateMimeExtensions(extensions, restrictions);
     const extUrl = RestrictionsComponent.optionsDef[option].extUrl;
     const fieldInfo = this.getValueFieldName(option, this.dataType);
     const extensionIndices = extensions.reduce((indices, extension, index) => {
@@ -409,6 +414,40 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
   }
 
   /**
+   * Synchronize repeatable MIME extensions by row identity, preserving each occurrence's metadata.
+   * Cleared rows keep their association so re-entering a value cannot borrow a neighbor's extension.
+   * @param extensions - The item-level extensions to synchronize in place.
+   * @param restrictions - Nonempty MIME rows in their current table order.
+   * @returns True when extensions were changed.
+   */
+  private updateMimeExtensions(extensions: fhir.Extension[], restrictions: any[]): boolean {
+    const desired = restrictions.map(restriction => {
+      const original = this.mimeExtensions.get(restriction.__$extensionId);
+      const extension: fhir.Extension = {...(original || {url: EXTENSION_URL_MIME_TYPE})};
+      const field = restriction.__$valueField || 'valueCode';
+      const originalText = extension[field] === null || extension[field] === undefined ? '' : String(extension[field]);
+      const value = (restriction.__$valueField || restriction.__$valueType) && originalText === restriction.value
+        ? extension[field] : restriction.value;
+      Object.keys(extension).filter(key => /^value/.test(key)).forEach(key => delete extension[key]);
+      extension[field] = value;
+      if (!original) {
+        restriction.__$extensionId = String(this.nextMimeExtensionId++);
+        const row = (this.formProperty.properties as PropertyGroup[]).find(property => property.value === restriction);
+        row?.getProperty('__$extensionId')?.setValue(restriction.__$extensionId, true);
+      }
+      this.mimeExtensions.set(restriction.__$extensionId, extension);
+      return extension;
+    });
+    let next = 0;
+    const updated = extensions.flatMap(extension => extension.url !== EXTENSION_URL_MIME_TYPE ? [extension]
+      : next < desired.length ? [desired[next++]] : []);
+    updated.push(...desired.slice(next));
+    if (isEqual(extensions, updated)) return false;
+    extensions.splice(0, extensions.length, ...updated);
+    return true;
+  }
+
+  /**
    * Convert to string representation of value to appropriate value
    * @param value - String representation of value.
    * @param valueType - fhir data type of the value.
@@ -444,6 +483,10 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     if(valField.fieldName) {
       const field = RestrictionNumericUtil.valueField(ext, valField.fieldName);
       ret = {operator, value: ext[field] === null || ext[field] === undefined ? '' : `${ext[field]}`};
+      if (operator === 'mimeType') {
+        ret.__$extensionId = String(this.nextMimeExtensionId++);
+        this.mimeExtensions.set(ret.__$extensionId, ext);
+      }
       if(field !== valField.fieldName) ret.__$valueField = field;
       const numericType = RestrictionNumericUtil.importedNumericType(this.dataType, operator, ext[field]);
       if (numericType) ret.__$valueType = numericType;

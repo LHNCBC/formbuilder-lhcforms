@@ -164,6 +164,11 @@
             "title": "Value",
             "widget": {"id": "restrictions-value"}
           },
+          "__$extensionId": {
+            "description": "Internal identity linking a repeatable restriction row to its extension metadata.",
+            "type": "string",
+            "widget": {"id": "hidden"}
+          },
           "__$valueField": {
             "description": "Original restriction value field retained until the value is edited.",
             "type": "string",
