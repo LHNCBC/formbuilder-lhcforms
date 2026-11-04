@@ -106,7 +106,7 @@ export class RestrictionValidationService {
       const minimumRow = restrictions?.find(row => row.operator === pair.minimum);
       const maximumRow = restrictions?.find(row => row.operator === pair.maximum);
       if ([minimumRow, maximumRow].some(row => row &&
-        RestrictionNumericUtil.issue(type, row.operator, row.value, row.__$valueField))) return;
+        RestrictionNumericUtil.issue(type, row.operator, row.value, row.__$valueField, row.__$valueType))) return;
       const minimum = this.numericValue(minimumRow?.value, integer, pair.length);
       const maximum = this.numericValue(maximumRow?.value, integer, pair.length);
       if (minimum !== null && maximum !== null && minimum > maximum) {
@@ -128,7 +128,7 @@ export class RestrictionValidationService {
     if (!['integer', 'decimal'].includes(type) || this.findPairs(type, rows).length) return [];
     const read = (operator: string): number | null => {
       const row = rows?.find(row => row.operator === operator);
-      return !row || RestrictionNumericUtil.issue(type, operator, row.value, row.__$valueField) ? null
+      return !row || RestrictionNumericUtil.issue(type, operator, row.value, row.__$valueField, row.__$valueType) ? null
         : this.numericValue(row.value, operator === 'maxLength' || type === 'integer', operator === 'maxLength');
     };
     const length = read('maxLength');
@@ -175,6 +175,8 @@ export class RestrictionValidationService {
   /** Read values without coercion, before an item editor has been opened. */
   rowsInItem(item: fhir.QuestionnaireItem): RestrictionRow[] {
     const rows: RestrictionRow[] = [{operator: 'maxLength', value: item.maxLength as unknown}];
+    const maxLengthType = RestrictionNumericUtil.importedNumericType(item.type, 'maxLength', item.maxLength);
+    if (maxLengthType) rows[0].__$valueType = maxLengthType;
     const seen = new Set<string>();
     item.extension?.forEach(extension => {
       const mime = item.type === 'attachment' && extension.url === EXTENSION_URL_MIME_TYPE;
@@ -186,6 +188,8 @@ export class RestrictionValidationService {
         if (field !== RestrictionNumericUtil.expectedField(item.type, info.operator)) {
           row.__$valueField = field;
         }
+        const valueType = RestrictionNumericUtil.importedNumericType(item.type, info.operator, extension[field]);
+        if (valueType) row.__$valueType = valueType;
         rows.push(row);
         seen.add(info.operator);
       }
@@ -194,7 +198,7 @@ export class RestrictionValidationService {
   }
 
   findNumeric(type: string, rows: RestrictionRow[] = []): NumericRestrictionIssue[] {
-    return (rows || []).map(row => RestrictionNumericUtil.issue(type, row.operator, row.value, row.__$valueField)).filter(issue => !!issue);
+    return (rows || []).map(row => RestrictionNumericUtil.issue(type, row.operator, row.value, row.__$valueField, row.__$valueType)).filter(issue => !!issue);
   }
 
   /** Match LHC-Forms' JavaScript pattern and optional /pattern/flags syntax; compile only. */

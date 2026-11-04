@@ -238,6 +238,22 @@ describe('numeric restriction input', () => {
     expect(JSON.stringify(original)).toBe(before);
   });
 
+  it('should retain numeric JSON strings and their metadata through cleanup and R4/R5 conversion', () => {
+    const original: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {linkId: 'integer', type: 'integer', extension: [{url: url('maxValue'), valueInteger: '10', id: 'bound'}]},
+      {linkId: 'decimal', type: 'decimal', extension: [{url: url('minValue'), valueDecimal: '1.5'}]},
+      {linkId: 'length', type: 'string', maxLength: '20', extension: [{url: url('minLength'), valueInteger: '0'}]},
+      {linkId: 'size', type: 'attachment', extension: [{url: url('maxSize'), valueDecimal: '1024'}]}
+    ]};
+    const before = JSON.stringify(original);
+    const cleaned = Util.convertToQuestionnaireJSON(original);
+    expect(cleaned.item).toEqual(original.item);
+    const r5 = Util.convertQuestionnaire(cleaned, 'R5');
+    expect(r5.item).toEqual(original.item);
+    expect(Util.convertQuestionnaire(r5, 'R4').item).toEqual(original.item);
+    expect(JSON.stringify(original)).toBe(before);
+  });
+
   it('should retain mismatched numeric, regex, and MIME fields through cleanup and R4/R5 conversion', () => {
     const original: any = {resourceType: 'Questionnaire', status: 'draft', item: [
       {linkId: 'size', type: 'attachment', extension: [{url: url('maxSize'), valueInteger: 0, id: 'size-id'}]},

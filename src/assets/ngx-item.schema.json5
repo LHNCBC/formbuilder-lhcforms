@@ -170,7 +170,7 @@
             "widget": {"id": "hidden"}
           },
           "__$valueType": {
-            "description": "Original non-string restriction primitive type retained until the value is edited.",
+            "description": "Original JSON type retained when it differs from the required restriction primitive, until the value is edited.",
             "type": "string",
             "widget": {"id": "hidden"}
           }

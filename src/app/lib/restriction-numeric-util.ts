@@ -7,7 +7,7 @@ export interface RestrictionRow {
   value: unknown;
   /** Original value field retained until this restriction is explicitly edited. */
   __$valueField?: string;
-  /** Original non-string text restriction type retained until this value is explicitly edited. */
+  /** Original JSON type retained when it differs from the required primitive, until explicitly edited. */
   __$valueType?: string;
 }
 
@@ -46,6 +46,19 @@ export class RestrictionNumericUtil {
     if (operator === 'maxSize') return type === 'attachment';
     if (operator === 'minLength' || operator === 'maxLength') return ['string', 'text', 'integer', 'decimal'].includes(type);
     return ['minValue', 'maxValue'].includes(operator) && ['integer', 'decimal'].includes(type);
+  }
+
+  /**
+   * Mark a present imported numeric value whose JSON type is not number.
+   * Textbox strings have no marker, so they can still be parsed when explicitly edited.
+   * @param type - FHIR Questionnaire item type.
+   * @param operator - Restriction operator.
+   * @param value - Original value from the questionnaire.
+   * @returns The original JSON type when invalid, otherwise undefined.
+   */
+  static importedNumericType(type: string, operator: string, value: unknown): string | undefined {
+    return this.isNumeric(type, operator) && value !== null && value !== undefined && value !== '' &&
+      typeof value !== 'number' ? typeof value : undefined;
   }
 
   /**
@@ -141,10 +154,11 @@ export class RestrictionNumericUtil {
    * @param operator - Restriction operator to validate.
    * @param value - Restriction value to validate.
    * @param valueField - Optional imported FHIR value field name to check for a storage-type mismatch.
+   * @param valueType - Optional original JSON type, distinguishing imported values from textbox text.
    * @returns Numeric restriction issue, or null if the restriction is valid, empty with
    * no storage-type mismatch, or not a supported numeric restriction for the item type.
    */
-  static issue(type: string, operator: string, value: unknown, valueField?: string): NumericRestrictionIssue | null {
+  static issue(type: string, operator: string, value: unknown, valueField?: string, valueType?: string): NumericRestrictionIssue | null {
     if (!this.isNumeric(type, operator)) return null;
     const name = this.NAMES[operator];
     const mismatch = this.fieldMismatch(type, operator, valueField);
@@ -153,14 +167,16 @@ export class RestrictionNumericUtil {
     const length = operator === 'minLength' || operator === 'maxLength';
     const integer = length || type === 'integer';
     const number = this.parse(value, integer);
-    if (operator === 'maxSize') {
-      if (number !== null && number >= 0 && number <= this.SIZE_MAX) return null;
-    } else if (length) {
-      if (number !== null && number >= 0) return null;
-    } else if (integer) {
-      if (number !== null) return null;
-    } else {
-      if (number !== null) return null;
+    const valid = number !== null && (!(length || operator === 'maxSize') || number >= 0) &&
+      (operator !== 'maxSize' || number <= this.SIZE_MAX);
+    if (valid) {
+      if (valueType && valueType !== 'number') {
+        const description = {string: 'text', boolean: 'a true/false value', object: 'an object or list'}[valueType]
+          || 'a non-numeric value';
+        return {kind: 'numeric', operator, name, value, message:
+          `${name} must be a JSON number, but the imported value is ${description}. Re-enter the value to correct it.`};
+      }
+      return null;
     }
     const message = `${name} ${this.invalidReason(operator, value, integer, length)}.`;
     return {kind: 'numeric', operator, name, value, message};
@@ -337,7 +353,7 @@ export class RestrictionNumericUtil {
       // Leave empty entries to the operation, which removes them during cleanup.
       if (!item || typeof item !== 'object') return;
       const entry: typeof retained[number] = {tag: null, hasId: 'id' in item, id: item.id, extensions: []};
-      if (this.issue(item.type, 'maxLength', item.maxLength)) {
+      if (this.issue(item.type, 'maxLength', item.maxLength, undefined, typeof item.maxLength)) {
         entry.maxLength = item.maxLength;
         item.maxLength = 0;
       }
@@ -360,7 +376,7 @@ export class RestrictionNumericUtil {
           return;
         }
         const info = this.extensionField(item.type, extension);
-        if (info && this.issue(item.type, info.operator, extension[info.field], info.field)) {
+        if (info && this.issue(item.type, info.operator, extension[info.field], info.field, typeof extension[info.field])) {
           entry.extensions.push({url: extension.url, occurrence, field: info.field, value: extension[info.field]});
           // A valid placeholder keeps the extension and its metadata in the normal cleanup path.
           delete extension[info.field];

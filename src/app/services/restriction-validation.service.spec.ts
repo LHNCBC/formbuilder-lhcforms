@@ -163,6 +163,52 @@ describe('RestrictionValidationService', () => {
     expect(service.findPairs('decimal', editable).length).toBe(1);
   });
 
+  it('should distinguish imported numeric strings from editable numeric text', () => {
+    const cases = [
+      {type: 'integer', operator: 'maxValue', field: 'valueInteger', value: '10', name: 'Maximum value'},
+      {type: 'decimal', operator: 'minValue', field: 'valueDecimal', value: '1.5', name: 'Minimum value'},
+      {type: 'string', operator: 'minLength', field: 'valueInteger', value: '0', name: 'Minimum length'},
+      {type: 'attachment', operator: 'maxSize', field: 'valueDecimal', value: '1024', name: 'Maximum size'},
+      {type: 'string', operator: 'maxLength', value: '10', name: 'Maximum length'}
+    ];
+    for (const entry of cases) {
+      const item: any = {linkId: 'q', type: entry.type};
+      if (entry.field) item.extension = [{
+        url: `http://hl7.org/fhir/StructureDefinition/${entry.operator}`, [entry.field]: entry.value
+      }];
+      else item.maxLength = entry.value;
+      const before = JSON.stringify(item);
+      const imported = service.rowsInItem(item);
+      const row = imported.find(candidate => candidate.operator === entry.operator);
+      const message = `${entry.name} must be a JSON number, but the imported value is text. Re-enter the value to correct it.`;
+      expect(row.__$valueType).toBe('string');
+      expect(service.fieldErrors(entry.type, imported).map(error => error.message)).toEqual([message]);
+      expect(service.findAllInQuestionnaire({item: [item]} as any).map(issue => issue.message)).toEqual([message]);
+      expect(service.fieldErrors(entry.type, [{operator: entry.operator, value: entry.value}])).toEqual([]);
+      delete row.__$valueType;
+      expect(service.fieldErrors(entry.type, imported)).toEqual([]);
+      expect(JSON.stringify(item)).toBe(before);
+      if (entry.field) item.extension[0][entry.field] = Number(entry.value);
+      else item.maxLength = Number(entry.value);
+      expect(service.fieldErrors(entry.type, service.rowsInItem(item))).toEqual([]);
+    }
+  });
+
+  it('should leave imported numeric strings out of range comparisons until corrected', () => {
+    const item: any = {linkId: 'q', type: 'integer', maxLength: 2, extension: [
+      {url: EXTENSION_URL_MIN_VALUE, valueInteger: '100'},
+      {url: EXTENSION_URL_MAX_VALUE, valueInteger: 10}
+    ]};
+    const imported = service.rowsInItem(item);
+    expect(service.findPairs('integer', imported)).toEqual([]);
+    expect(service.findValueLength('integer', imported)).toEqual([]);
+    const withoutMaximum = imported.filter(row => row.operator !== 'maxValue');
+    expect(service.findValueLength('integer', withoutMaximum)).toEqual([]);
+    delete imported.find(row => row.operator === 'minValue').__$valueType;
+    expect(service.findPairs('integer', imported).length).toBe(1);
+    expect(service.findValueLength('integer', withoutMaximum).length).toBe(1);
+  });
+
   it('should validate all imported value-field mismatches before their editors are opened', () => {
     const cases = [
       {type: 'attachment', operator: 'maxSize', field: 'valueInteger', value: 1024,

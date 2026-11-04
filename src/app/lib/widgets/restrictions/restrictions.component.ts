@@ -287,7 +287,10 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     const maxLength = rootProperty.getProperty('maxLength').value;
     // Attachment rows offer only Maximum size and Mime type, including after a type change.
     if(this.dataType !== 'attachment' && maxLength !== null && maxLength !== undefined && maxLength !== '') {
-      ret.push({operator: 'maxLength', value: `${maxLength}`});
+      const restriction: any = {operator: 'maxLength', value: `${maxLength}`};
+      const valueType = RestrictionNumericUtil.importedNumericType(this.dataType, 'maxLength', maxLength);
+      if (valueType) restriction.__$valueType = valueType;
+      ret.push(restriction);
       this.selectedOptions.add('maxLength');
     }
     const extensions = this.extensionsService.getExtensionsValue();
@@ -310,11 +313,13 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
   /**
    * Max length is not part of extensions.
    * @param maxLength - String representation of input value.
+   * @param valueType - Original imported JSON type until this value is explicitly edited.
    */
-  updateMaxLength(maxLength: string) {
+  updateMaxLength(maxLength: string, valueType?: string) {
     const property = this.formProperty.root.getProperty('maxLength');
     let value = RestrictionNumericUtil.serialize(this.dataType, 'maxLength', maxLength);
-    if (RestrictionNumericUtil.issue(this.dataType, 'maxLength', maxLength) && String(property.value) === maxLength) value = property.value;
+    if (RestrictionNumericUtil.issue(this.dataType, 'maxLength', maxLength, undefined, valueType) &&
+      String(property.value) === maxLength) value = property.value;
     // NumberProperty.setValue() truncates malformed text; reset() preserves the supplied primitive.
     property.reset(value, false);
   }
@@ -335,7 +340,7 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
           `${restriction.value}` !== ''));
       });
       if(opt === 'maxLength') {
-        this.updateMaxLength(optionRestrictions[0]?.value || null);
+        this.updateMaxLength(optionRestrictions[0]?.value ?? null, optionRestrictions[0]?.__$valueType);
       }
       else {
         const allowedRestrictions = this.isRepeatableOption(opt) ?
@@ -440,6 +445,8 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
       const field = RestrictionNumericUtil.valueField(ext, valField.fieldName);
       ret = {operator, value: ext[field] === null || ext[field] === undefined ? '' : `${ext[field]}`};
       if(field !== valField.fieldName) ret.__$valueField = field;
+      const numericType = RestrictionNumericUtil.importedNumericType(this.dataType, operator, ext[field]);
+      if (numericType) ret.__$valueType = numericType;
       // The textbox needs display text, but that must not validate or rewrite an imported
       // non-string primitive. Its original value remains in the extension until edited.
       if(['regex', 'mimeType'].includes(operator) && ext[field] !== null && ext[field] !== undefined &&
