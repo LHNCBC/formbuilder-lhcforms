@@ -200,6 +200,23 @@ describe('FormService', () => {
   });
 
   ['R4', 'R5'].forEach(version => {
+    for (const nested of [false, true]) {
+      it(`should normalize ${version} ${nested ? 'nested' : 'root'} null item properties before import`, () => {
+        const question: any = {linkId: 'q', type: 'string', text: 'Keep this question', maxLength: 'bad'};
+        const source: any = {
+          resourceType: 'Questionnaire', status: 'draft',
+          meta: {profile: [`http://hl7.org/fhir/${version === 'R4' ? '4.0' : '5.0'}/StructureDefinition/Questionnaire`]},
+          item: nested ? [{...question, item: null}] : null
+        };
+        const original = structuredClone(source);
+
+        const imported = service.convertToR5(source);
+
+        expect(imported.item).toEqual(nested ? [question] : undefined);
+        expect(source).toEqual(original);
+      });
+    }
+
     it(`should remove null items before ${version} import without changing other values or the source`, () => {
       const question: any = {
         id: 'original-id', linkId: 'q', type: 'string', text: 'Question', maxLength: 'bad'

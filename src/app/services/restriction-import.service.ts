@@ -73,7 +73,7 @@ export class RestrictionImportService {
     const issues: RestrictionImportIssue[] = [];
     let hasNumericErrors = false;
     const visit = (items: fhir.QuestionnaireItem[] = []) => {
-      items.forEach((item) => {
+      items?.forEach((item) => {
         const rows = new Map<string, RestrictionImportIssue>();
         const rowFor = (operator: string, rowIndex?: number): RestrictionImportIssue => {
           const key = operator === 'mimeType' ? `${operator}:${rowIndex}` : operator;

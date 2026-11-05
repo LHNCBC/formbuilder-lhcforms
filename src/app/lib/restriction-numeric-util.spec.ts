@@ -4,6 +4,36 @@ import {Util} from './util';
 const url = (name: string) => `http://hl7.org/fhir/StructureDefinition/${name}`;
 
 describe('numeric restriction input', () => {
+  for (const includeInactive of [false, true]) {
+    for (const nested of [false, true]) {
+      it(`should clean ${nested ? 'nested' : 'root'} null item properties in ${includeInactive ? 'draft' : 'external'} output`, () => {
+        const question = {linkId: 'q', text: 'Keep this question', type: 'string', maxLength: 'bad',
+          extension: [{url: url('minLength'), valueInteger: '-1', id: 'keep-metadata'}]};
+        const source: any = {resourceType: 'Questionnaire', status: 'draft',
+          item: nested ? [{...question, item: null}] : null};
+        const original = structuredClone(source);
+        const expected = nested ? {...source, item: [question]} : {resourceType: 'Questionnaire', status: 'draft'};
+
+        expect(Util.convertToQuestionnaireJSON(source, includeInactive)).toEqual(expected);
+        expect(source).toEqual(original);
+        // Empty arrays and explicit null have the same cleaned representation.
+        const empty = structuredClone(source);
+        if (nested) empty.item[0].item = [];
+        else empty.item = [];
+        expect(Util.convertToQuestionnaireJSON(empty, includeInactive)).toEqual(expected);
+      });
+    }
+  }
+
+  it('should restore retained values when the operation leaves null child collections in its result', () => {
+    const source: any = {resourceType: 'Questionnaire', item: [{
+      linkId: 'q', type: 'string', maxLength: 'bad', item: null
+    }]};
+    const original = structuredClone(source);
+    expect(Numeric.preserve(source, safe => safe)).toEqual(original);
+    expect(source).toEqual(original);
+  });
+
   it('should restore a retained maximum length to its own question after cleanup removes a preceding empty item', () => {
     const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
       {}, {linkId: 'A', type: 'string', maxLength: 'bad'}, {linkId: 'B', type: 'string', maxLength: 10}

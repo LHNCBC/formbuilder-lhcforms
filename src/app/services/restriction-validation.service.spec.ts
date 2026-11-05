@@ -8,6 +8,21 @@ describe('RestrictionValidationService', () => {
     {operator: length ? 'maxLength' : 'maxValue', value: maximum}
   ];
 
+  it('should tolerate null item collections and still validate the containing question', () => {
+    const empty: any = {resourceType: 'Questionnaire', item: null};
+    expect(service.findAllInQuestionnaire(empty)).toEqual([]);
+    expect(service.findInQuestionnaire(empty)).toEqual([]);
+    const nested: any = {resourceType: 'Questionnaire', item: [{
+      linkId: 'q', type: 'integer', item: null, extension: [
+        {url: EXTENSION_URL_MIN_VALUE, valueInteger: 20}, {url: EXTENSION_URL_MAX_VALUE, valueInteger: 10}
+      ]
+    }]};
+    const original = structuredClone(nested);
+    expect(service.findAllInQuestionnaire(nested).length).toBe(2);
+    expect(service.findInQuestionnaire(nested).length).toBe(1);
+    expect(nested).toEqual(original);
+  });
+
   for (const [type, operator, value] of [
     ['string', 'maxLength', '40'], ['text', 'minLength', '2'], ['string', 'regex', '[a-z]+'],
     ['integer', 'maxValue', '10'], ['decimal', 'minValue', '1.5'], ['attachment', 'maxSize', '1024']

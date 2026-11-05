@@ -337,7 +337,7 @@ export class RestrictionNumericUtil {
      * @param items - Items to inspect; defaults to an empty array.
      * @returns Nothing; populates the used-id set.
      */
-    const collectIds = (items: fhir.QuestionnaireItem[] = []): void => items.forEach(item => {
+    const collectIds = (items: fhir.QuestionnaireItem[] = []): void => items?.forEach(item => {
       if (!item || typeof item !== 'object') return;
       usedIds.add(item.id);
       collectIds(item.item);
@@ -349,7 +349,7 @@ export class RestrictionNumericUtil {
      * @param items - Items in the copied questionnaire to inspect; defaults to an empty array.
      * @returns Nothing; updates the copied items and the retained-value collection.
      */
-    const visit = (items: fhir.QuestionnaireItem[] = []) => items.forEach(item => {
+    const visit = (items: fhir.QuestionnaireItem[] = []) => items?.forEach(item => {
       // Leave empty entries to the operation, which removes them during cleanup.
       if (!item || typeof item !== 'object') return;
       const entry: typeof retained[number] = {tag: null, hasId: 'id' in item, id: item.id, extensions: []};
@@ -401,7 +401,7 @@ export class RestrictionNumericUtil {
      * @param items - Converted items to index, including their descendants.
      * @returns Nothing; populates the tag index used for restoration.
      */
-    const indexItems = (items: fhir.QuestionnaireItem[] = []): void => items.forEach(item => {
+    const indexItems = (items: fhir.QuestionnaireItem[] = []): void => items?.forEach(item => {
       if (!item || typeof item !== 'object') return;
       if (typeof item.id === 'string') {
         taggedItems.set(item.id, [...(taggedItems.get(item.id) || []), item]);

@@ -18,7 +18,7 @@ export class RestrictionApplicability {
 
   /** Remove inactive value constraints from an output copy, retaining unrelated extensions and child items. */
   static omitInactive(questionnaire: any): void {
-    const visit = (items: any[] = []) => items.forEach(item => {
+    const visit = (items: any[] = []) => items?.forEach(item => {
       if (!item || typeof item !== 'object') return;
       if (!this.isActive(item)) {
         delete item.maxLength;

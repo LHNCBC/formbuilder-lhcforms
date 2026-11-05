@@ -266,7 +266,7 @@ export class RestrictionValidationService {
 
   findAllInQuestionnaire(questionnaire: fhir.Questionnaire): QuestionnaireRestrictionIssue[] {
     const issues: QuestionnaireRestrictionIssue[] = [];
-    const visit = (items: fhir.QuestionnaireItem[] = []) => items.forEach(item => {
+    const visit = (items: fhir.QuestionnaireItem[] = []) => items?.forEach(item => {
       const rows = this.rowsInItem(item);
       const pairs = this.findPairs(item.type, rows).flatMap(conflict =>
         [conflict.minimumOperator, conflict.maximumOperator].map(operator => ({
@@ -287,7 +287,7 @@ export class RestrictionValidationService {
   /** Scan every item, including questions that have never been opened in the editor. */
   findInQuestionnaire(questionnaire: fhir.Questionnaire): QuestionnaireRestrictionConflict[] {
     const conflicts: QuestionnaireRestrictionConflict[] = [];
-    const visit = (items: fhir.QuestionnaireItem[] = []) => items.forEach(item => {
+    const visit = (items: fhir.QuestionnaireItem[] = []) => items?.forEach(item => {
       conflicts.push(...this.findInItem(item).map(conflict => ({...conflict, item})));
       visit(item.item);
     });

@@ -1587,16 +1587,20 @@ export class FormService {
   /**
    * Convert a given questionnaire to R5 version. R5 is also internal format.
    * Other formats are converted to internal format using LForms library when loading an external form.
-   * Removes null item entries from a copy before conversion and import processing.
+   * Removes null item entries and null item properties from a copy before conversion and import processing.
    *
    * @param fhirQ - A given questionnaire. Could be STU3, R4, R5 etc.
    * @returns An R5 questionnaire copy ready for import processing.
    */
   convertToR5(fhirQ: fhir.Questionnaire): fhir.Questionnaire {
     let ret = copy(fhirQ);
-    // Import consumers and version converters expect item objects. Remove null entries
+    // Import consumers and version converters expect item arrays and objects. Remove null properties and entries
     // before visiting items, without applying export cleanup to other imported values.
     const removeNullItems = (parent: fhir.Questionnaire | fhir.QuestionnaireItem): void => {
+      if(parent.item === null) {
+        delete parent.item;
+        return;
+      }
       if(Array.isArray(parent.item)) {
         parent.item = parent.item.filter(item => item != null);
         parent.item.forEach(removeNullItems);

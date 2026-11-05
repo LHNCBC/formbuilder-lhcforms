@@ -31,6 +31,16 @@ describe('RestrictionImportService', () => {
     };
   }
 
+  it('should tolerate null root and nested item collections without changing the input', async () => {
+    for (const item of [null, [{linkId: 'q', type: 'string', item: null}]]) {
+      const input: any = {resourceType: 'Questionnaire', status: 'draft', item};
+      const original = structuredClone(input);
+      expect(await service.resolve(input)).toEqual(original);
+      expect(input).toEqual(original);
+    }
+    expect(modal.open).not.toHaveBeenCalled();
+  });
+
   it('should retain inactive imported bounds without reviewing their conflicts or primitive types', async () => {
     for (const answerConstraint of [undefined, 'optionsOnly']) {
       const input: any = {resourceType: 'Questionnaire', status: 'draft', item: [{

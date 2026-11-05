@@ -23,6 +23,11 @@ This project follows [Semantic Versioning](http://semver.org/).
   autosave, restored when off-list answers are allowed, and omitted from external
   outputs while inactive.
 
+### Fixed
+- Null `item` properties at the questionnaire root or inside a question are
+  treated as empty collections during import and cleanup, preserving the
+  containing question and its restriction values.
+
 ## [12.10.0] 2026-10-20
 ### Added
 - Support for choosing the LHC-Forms version to load from the NLM server, or
