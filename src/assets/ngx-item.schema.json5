@@ -196,7 +196,7 @@
               }
             ],
           },
-          // For answer list, exclude showing for optionsOnly constraint.
+          // For answer lists, restrictions are inactive for optionsOnly or a missing constraint.
           {
             "allOf": [
               {

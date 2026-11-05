@@ -24,6 +24,7 @@ import { HttpClient } from '@angular/common/http';
 import JSON5 from 'json5';
 import { firstValueFrom } from 'rxjs';
 import {RestrictionNumericUtil} from './restriction-numeric-util';
+import {RestrictionApplicability} from './restriction-applicability';
 
 
 declare var LForms: any;
@@ -643,9 +644,13 @@ export class Util {
    * . Converts enableWhen[x].question object to linkId.
    *
    * @param fhirQInternal - Questionnaire object used in the form builder.
+   * @param includeInactiveRestrictions - Retain inactive answer-list restrictions for editor state and autosave.
+   * External outputs omit them by default.
    */
-  static convertToQuestionnaireJSON(fhirQInternal) {
-    const value = RestrictionNumericUtil.preserve(fhirQInternal, (value) => {
+  static convertToQuestionnaireJSON(fhirQInternal, includeInactiveRestrictions = false) {
+    const source = includeInactiveRestrictions ? fhirQInternal : copy(fhirQInternal);
+    if (!includeInactiveRestrictions) RestrictionApplicability.omitInactive(source);
+    const value = RestrictionNumericUtil.preserve(source, (value) => {
       traverse(value).forEach(function (node) {
         this.before(function () {
           if(node && Array.isArray(node)) {

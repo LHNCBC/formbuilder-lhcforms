@@ -23,6 +23,24 @@ describe('ValidationService', () => {
     expect(service).toBeTruthy();
   });
 
+  it('should deactivate live restriction errors when a list is fixed and restore them when opened again', () => {
+    formServiceSpy.getTreeNodeById.and.returnValue(null);
+    formServiceSpy.updateValidationStatus.calls.reset();
+    const item: any = {id: 'q', linkId: 'q', type: 'integer', __$isAnswerList: true,
+      answerConstraint: 'optionsOrType', restrictions: [
+        {operator: 'minValue', value: '20'}, {operator: 'maxValue', value: '10'}
+      ]};
+    expect(service.validateRestrictions(item).length).toBe(2);
+    for (const answerConstraint of [undefined, 'optionsOnly']) {
+      formServiceSpy.updateValidationStatus.calls.reset();
+      item.answerConstraint = answerConstraint;
+      expect(service.validateRestrictions(item)).toBeNull();
+      expect(formServiceSpy.updateValidationStatus.calls.allArgs().every(args => args[3] === null)).toBeTrue();
+    }
+    item.answerConstraint = 'optionsOrString';
+    expect(service.validateRestrictions(item).length).toBe(2);
+  });
+
   it('should retain duplicate restriction status during background validation and clear it after correction', () => {
     formServiceSpy.getTreeNodeById.and.returnValue(null);
     formServiceSpy.updateValidationStatus.calls.reset();

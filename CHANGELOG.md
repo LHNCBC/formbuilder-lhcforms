@@ -18,6 +18,10 @@ This project follows [Semantic Versioning](http://semver.org/).
   cancel or export anyway.
 - Invalid restriction values and their original FHIR fields and metadata are
   preserved during editing, preview, and export for later correction.
+- Value restrictions on integer, string, and text questions with a fixed answer
+  list remain hidden and inactive. Their values are retained for editing and
+  autosave, restored when off-list answers are allowed, and omitted from external
+  outputs while inactive.
 
 ## [12.10.0] 2026-10-20
 ### Added

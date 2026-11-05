@@ -10,6 +10,7 @@ import { AnswerOptionService } from './answer-option.service';
 import { FormProperty } from '@lhncbc/ngx-schema-form';
 import {RestrictionValidationService} from './restriction-validation.service';
 import {RestrictionNumericUtil} from '../lib/restriction-numeric-util';
+import {RestrictionApplicability} from '../lib/restriction-applicability';
 
 interface EnableWhenFieldValidationObject {
   canonicalPath: string;
@@ -116,7 +117,8 @@ export class ValidationService {
 
   /** Share restriction validation between unopened tree nodes and the active editor. */
   validateRestrictions(item: any, isSchemaFormValidation = true): any[] | null {
-    const rows = item.restrictions !== undefined ? item.restrictions : this.restrictionValidationService.rowsInItem(item);
+    const rows = !RestrictionApplicability.isActive(item) ? []
+      : item.restrictions !== undefined ? item.restrictions : this.restrictionValidationService.rowsInItem(item);
     const fieldErrors = this.restrictionValidationService.fieldErrors(item.type, rows);
     const node = item.id && this.formService.getTreeNodeById(item.id);
     const errors = fieldErrors.length ? fieldErrors.map(error => this.createErrorObject(

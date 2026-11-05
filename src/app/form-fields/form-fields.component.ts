@@ -145,7 +145,7 @@ export class FormFieldsComponent implements OnChanges, AfterViewInit {
     this.loading = false;
     this.formValue = event.value;
     if(!this.adjustRootFormProperty()) {
-      this.questionnaireChange.emit(Util.convertToQuestionnaireJSON(event.value));
+      this.questionnaireChange.emit(Util.convertToQuestionnaireJSON(event.value, true));
     }
     this.spinner$.next(false);
   }
@@ -162,7 +162,7 @@ export class FormFieldsComponent implements OnChanges, AfterViewInit {
    */
   valueChanged(event) {
     if(!this.loading) {
-      this.questionnaireChange.emit(Util.convertToQuestionnaireJSON(event.value));
+      this.questionnaireChange.emit(Util.convertToQuestionnaireJSON(event.value, true));
     }
   }
 

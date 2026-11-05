@@ -142,6 +142,8 @@ test.describe('Embed form builder in an iframe', () => {
   for (const proceed of [false, true]) {
     test(`should ${proceed ? 'send closed only after confirming' : 'keep the host session open after canceling'} restriction warnings on Save & Close`, async ({page}) => {
       const questionnaire = await PWUtils.readJSONFile('restriction-host-save-conflicts.json');
+      // Fixed lists keep these bounds inactive; off-list answers make them applicable.
+      questionnaire.item[0].answerConstraint = 'optionsOrType';
       await frame.locator('input[type="file"]').setInputFiles({
         name: 'restriction-host-save-conflicts.json', mimeType: 'application/json',
         buffer: Buffer.from(JSON.stringify(questionnaire))

@@ -158,15 +158,17 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
   /** Initialize restriction options and synchronize form values with item extensions. */
   ngOnInit(): void {
     super.ngOnInit();
+    let initializedType = false;
     let sub = this.formProperty.root.getProperty('type').valueChanges.subscribe((type) => {
       const previousType = this.dataType;
       this.dataType = type;
       this.appliedOptions = RestrictionsComponent.typeToOptions[type];
       const restrictions = this.getRestrictions(this.formProperty.root, this.appliedOptions);
       // A deliberate type change converts compatible bounds; loading another item preserves its fields.
-      if(previousType && previousType !== type && !this.formService.loading) {
+      if(initializedType && previousType !== type && !this.formService.loading) {
         restrictions.forEach(restriction => delete restriction.__$valueField);
       }
+      initializedType = true;
       this.updateSelectedOptions(restrictions);
       this.formProperty.setValue(restrictions, true);
     });

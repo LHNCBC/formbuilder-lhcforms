@@ -114,7 +114,9 @@ export class BasePageComponent implements OnInit, OnDestroy {
     this.formSubject.asObservable().pipe(
       debounceTime(500),
       switchMap((fhirQ) => {
-        this.formService.autoSaveForm(Util.convertToQuestionnaireJSON(fhirQ));
+        this.formService.autoSaveForm(
+          Util.convertToQuestionnaireJSON(fhirQ, true), Util.convertToQuestionnaireJSON(fhirQ)
+        );
         return of(fhirQ);
       }),
       takeUntil(this.unsubscribe)

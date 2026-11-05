@@ -3,6 +3,7 @@ import fhir from 'fhir/r4';
 import {NumericRestrictionIssue, RestrictionNumericUtil, RestrictionRow} from '../lib/restriction-numeric-util';
 import {isValidMimeType} from '../lib/mime-type-util';
 import {EXTENSION_URL_MIME_TYPE, EXTENSION_URL_REGEX} from '../lib/constants/constants';
+import {RestrictionApplicability} from '../lib/restriction-applicability';
 
 export interface RestrictionRegexIssue {
   kind: 'regex';
@@ -174,6 +175,7 @@ export class RestrictionValidationService {
 
   /** Read values without coercion, before an item editor has been opened. */
   rowsInItem(item: fhir.QuestionnaireItem): RestrictionRow[] {
+    if (!RestrictionApplicability.isActive(item)) return [];
     const rows: RestrictionRow[] = [{operator: 'maxLength', value: item.maxLength as unknown}];
     const maxLengthType = RestrictionNumericUtil.importedNumericType(item.type, 'maxLength', item.maxLength);
     if (maxLengthType) rows[0].__$valueType = maxLengthType;

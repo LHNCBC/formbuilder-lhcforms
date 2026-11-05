@@ -28,6 +28,24 @@ describe('FormService', () => {
     expect(service.lformsVersion).toMatch(/^[0-9]+\.[0-9]+\.[0-9]+$/);
   });
 
+  it('should autosave inactive bounds but omit them from host draft messages', () => {
+    const input: any = {resourceType: 'Questionnaire', status: 'draft', item: [{
+      type: 'integer', linkId: 'q', answerOption: [{valueInteger: 5}], maxLength: 3,
+      extension: [{url: 'http://hl7.org/fhir/StructureDefinition/minValue', valueInteger: 20}]
+    }]};
+    const original = structuredClone(input);
+    const save = spyOn(service, 'autoSave');
+    const notify = spyOn(service, 'notifyWindowOpener');
+
+    service.autoSaveForm(input);
+
+    expect(save).toHaveBeenCalledOnceWith('fhirQuestionnaire', original);
+    expect(notify).toHaveBeenCalledOnceWith({type: 'updateQuestionnaire', questionnaire: {
+      resourceType: 'Questionnaire', status: 'draft', item: [{type: 'integer', linkId: 'q', answerOption: [{valueInteger: 5}]}]
+    }});
+    expect(input).toEqual(original);
+  });
+
   it('should apply explicitly requested widget presets without sharing mutable objects', () => {
     const layout: any = {
       widgetPresetMap: {

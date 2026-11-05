@@ -1671,10 +1671,11 @@ export class FormService {
   /**
    * Save questionnaire in local storage
    * @param fhirQ - Questionnaire
+   * @param hostQuestionnaire - External output with inactive restrictions omitted.
    */
-  autoSaveForm(fhirQ: fhir.Questionnaire) {
+  autoSaveForm(fhirQ: fhir.Questionnaire, hostQuestionnaire = Util.convertToQuestionnaireJSON(fhirQ)) {
     this.autoSave('fhirQuestionnaire', fhirQ);
-    this.notifyWindowOpener({type: 'updateQuestionnaire', questionnaire: fhirQ});
+    this.notifyWindowOpener({type: 'updateQuestionnaire', questionnaire: hostQuestionnaire});
   }
 
 

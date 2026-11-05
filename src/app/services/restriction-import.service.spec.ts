@@ -31,6 +31,22 @@ describe('RestrictionImportService', () => {
     };
   }
 
+  it('should retain inactive imported bounds without reviewing their conflicts or primitive types', async () => {
+    for (const answerConstraint of [undefined, 'optionsOnly']) {
+      const input: any = {resourceType: 'Questionnaire', status: 'draft', item: [{
+        type: 'integer', linkId: 'q', answerConstraint, answerOption: [{valueInteger: 5}],
+        extension: [
+          {url: EXTENSION_URL_MIN_VALUE, valueInteger: '20abc', id: 'minimum'},
+          {url: EXTENSION_URL_MAX_VALUE, valueInteger: 10, id: 'maximum'}
+        ]
+      }]};
+      const original = structuredClone(input);
+      expect(await service.resolve(input)).toEqual(original);
+      expect(input).toEqual(original);
+    }
+    expect(modal.open).not.toHaveBeenCalled();
+  });
+
   for (const {type, url, field, first, second} of [
     {type: 'attachment', url: EXTENSION_URL_MAX_SIZE, field: 'valueDecimal', first: 5242880, second: 10485760},
     {type: 'integer', url: EXTENSION_URL_MAX_VALUE, field: 'valueInteger', first: 5, second: 10},

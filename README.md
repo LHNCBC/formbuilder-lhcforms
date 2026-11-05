@@ -18,6 +18,14 @@ restrictions only for integer and decimal questions. The FHIR
 also permits date, dateTime, time, and Quantity values; these additional types are
 not currently supported by Form Builder's Minimum/Maximum value editor or validation.
 
+For integer, string, and text questions with an answer list, a missing answer
+constraint is treated as "Restrict to the list". Value restrictions are hidden,
+excluded from restriction validation, and omitted from Preview, exports, and host
+messages while that constraint applies. Their original values remain in the
+editor and autosave. Selecting "Allow off list" or "Allow free text" restores
+the restrictions and their validation. Exporting and reimporting a questionnaire
+cannot restore inactive restrictions that were omitted from that export.
+
 Import review lists restrictions that Form Builder does not support for attachment,
 string, text, integer, and decimal questions (for example, a regex pattern on an
 integer question), and continuing removes them. Restrictions on other question types,
