@@ -323,7 +323,8 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * End the window-open API session. The host window is notified first. If the notification fails, for
+   * End the window-open API session. Save & Close first asks the user to confirm any restriction issues.
+   * The host window is then notified. If the notification fails, for
    * example because the questionnaire cannot be converted to the requested FHIR version, an error dialog is
    * shown and the form builder stays open. Otherwise, the session ends, so that nothing more is sent, such as
    * a pending update of the last edit. A window opened with window.open() is closed. An embedded form builder
@@ -331,7 +332,10 @@ export class BasePageComponent implements OnInit, OnDestroy {
    *
    * @param canceled - True for "Cancel", false for "Save & Close".
    */
-  private closeHostSession(canceled: boolean) {
+  private async closeHostSession(canceled: boolean) {
+    if(!canceled && !await this.confirmRestrictionConflicts(Util.convertToQuestionnaireJSON(this.formValue))) {
+      return;
+    }
     this.canceledEvent = canceled;
     if(!this.notifyHostClosing(true)) {
       return;
@@ -719,9 +723,9 @@ export class BasePageComponent implements OnInit, OnDestroy {
   /**
    * Close menu handler.
    */
-  close() {
+  async close() {
     if(this.openerUrl) {
-      this.closeHostSession(false);
+      await this.closeHostSession(false);
     }
     else {
       this.setStep('home');

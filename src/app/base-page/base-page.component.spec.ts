@@ -208,6 +208,70 @@ describe('BasePageComponent', () => {
       expect(convert).not.toHaveBeenCalled();
     });
 
+    for (const embedded of [true, false]) {
+      for (const proceed of [true, false]) {
+        it(`should wait for restriction confirmation before ${proceed ? 'closing' : 'keeping open'} a host ${embedded ? 'iframe' : 'window'} session`, async () => {
+          component.formValue = structuredClone(conflicting);
+          spyOnProperty(component, 'openerUrl').and.returnValue('https://host.example.test');
+          const formService = TestBed.inject(FormService);
+          const notify = spyOn(formService, 'notifyWindowOpener').and.returnValue(true);
+          const endSession = spyOn(formService, 'endWindowOpenerSession');
+          spyOn(formService, 'isEmbedded').and.returnValue(embedded);
+          const closeWindow = spyOn(window, 'close');
+          let finish: (confirmed: boolean) => void;
+          const confirm = spyOn(component, 'confirmRestrictionConflicts').and.returnValue(
+            new Promise(resolve => finish = resolve));
+
+          const closing = component.close();
+
+          expect(confirm).toHaveBeenCalledOnceWith(conflicting);
+          expect(notify).not.toHaveBeenCalled();
+          expect(endSession).not.toHaveBeenCalled();
+          expect(closeWindow).not.toHaveBeenCalled();
+          finish(proceed);
+          await closing;
+          if (proceed) {
+            expect(notify).toHaveBeenCalledOnceWith({type: 'closed', questionnaire: conflicting}, true);
+            expect(endSession).toHaveBeenCalledTimes(1);
+          } else {
+            expect(notify).not.toHaveBeenCalled();
+            expect(endSession).not.toHaveBeenCalled();
+          }
+          expect(closeWindow.calls.count()).toBe(proceed && !embedded ? 1 : 0);
+        });
+      }
+    }
+
+    it('should keep the host session open when delivery fails after restriction confirmation', async () => {
+      component.formValue = conflicting;
+      spyOnProperty(component, 'openerUrl').and.returnValue('https://host.example.test');
+      spyOn(component, 'confirmRestrictionConflicts').and.resolveTo(true);
+      const formService = TestBed.inject(FormService);
+      spyOn(formService, 'notifyWindowOpener').and.returnValue(false);
+      const endSession = spyOn(formService, 'endWindowOpenerSession');
+      const closeWindow = spyOn(window, 'close');
+
+      await component.close();
+
+      expect(endSession).not.toHaveBeenCalled();
+      expect(closeWindow).not.toHaveBeenCalled();
+    });
+
+    it('should cancel the host session without restriction confirmation', async () => {
+      component.formValue = conflicting;
+      const confirm = spyOn(component, 'confirmRestrictionConflicts');
+      const formService = TestBed.inject(FormService);
+      spyOn(formService, 'isEmbedded').and.returnValue(true);
+      const notify = spyOn(formService, 'notifyWindowOpener').and.returnValue(true);
+      const endSession = spyOn(formService, 'endWindowOpenerSession');
+
+      await component['closeHostSession'](true);
+
+      expect(confirm).not.toHaveBeenCalled();
+      expect(notify).toHaveBeenCalledOnceWith({type: 'canceled'}, true);
+      expect(endSession).toHaveBeenCalledTimes(1);
+    });
+
     it('should open Preview directly with restriction errors and retain the values', () => {
       component.formValue = conflicting;
       const confirm = spyOn(component, 'confirmRestrictionConflicts');
@@ -392,10 +456,10 @@ describe('BasePageComponent', () => {
     const confirmCancelDialog = () =>
       spyOn(component['modalService'], 'open').and.returnValue({result: Promise.resolve(true)} as any);
 
-    it('should notify the embedding page directly when embedded in an iframe', () => {
+    it('should notify the embedding page directly when embedded in an iframe', async () => {
       spyOn(formService, 'isEmbedded').and.returnValue(true);
 
-      component.close();
+      await component.close();
 
       expect(notifySpy).toHaveBeenCalledOnceWith({
         type: 'closed',
@@ -420,7 +484,7 @@ describe('BasePageComponent', () => {
       spyOn(formService, 'isEmbedded').and.returnValue(false);
       confirmCancelDialog();
 
-      component.close();
+      await component.close();
       expect(notifySpy).toHaveBeenCalledOnceWith({
         type: 'closed',
         questionnaire: jasmine.objectContaining({resourceType: 'Questionnaire', title: 'Edited'})
@@ -437,11 +501,11 @@ describe('BasePageComponent', () => {
     });
 
     [true, false].forEach((embedded) => {
-      it(`should stay open if the questionnaire cannot be sent (${embedded ? 'iframe' : 'window.open()'})`, () => {
+      it(`should stay open if the questionnaire cannot be sent (${embedded ? 'iframe' : 'window.open()'})`, async () => {
         spyOn(formService, 'isEmbedded').and.returnValue(embedded);
         notifySpy.and.returnValue(false);
 
-        component.close();
+        await component.close();
 
         expect(notifySpy).toHaveBeenCalledOnceWith(jasmine.objectContaining({type: 'closed'}), true);
         expect(closeSpy).not.toHaveBeenCalled();
@@ -588,20 +652,20 @@ describe('BasePageComponent', () => {
         expect(postedTypes()).toEqual(['closed']);
       });
 
-      it('should not send closed again after Save & Close', () => {
-        component.close();
+      it('should not send closed again after Save & Close', async () => {
+        await component.close();
         beforeUnloadListener();
         expect(postedTypes()).toEqual(['closed']);
         expect(closeSpy).toHaveBeenCalledTimes(1);
       });
 
-      it('should send aborted with the error if the questionnaire cannot be converted', () => {
+      it('should send aborted with the error if the questionnaire cannot be converted', async () => {
         spyOn(formService, 'convertFromR5').and.throwError(new Error('Not convertible'));
         spyOn(formService, 'showMessage');
         spyOn(console, 'error');
 
         // Save & Close fails and keeps the window open, then the user closes the window.
-        component.close();
+        await component.close();
         expect(closeSpy).not.toHaveBeenCalled();
         beforeUnloadListener();
 

@@ -13,8 +13,9 @@ This project follows [Semantic Versioning](http://semver.org/).
 - Import reviews restriction issues before removing duplicate singular restrictions
   and unsupported restrictions. Supported invalid values remain available for correction;
   canceling leaves the current questionnaire unchanged.
-- Preview displays an expandable restriction warning. File and FHIR server exports
-  warn about restriction errors and allow users to cancel or export anyway.
+- Preview displays an expandable restriction warning. File and FHIR server exports,
+  and Save & Close to a host app, warn about restriction errors and allow users to
+  cancel or export anyway.
 - Invalid restriction values and their original FHIR fields and metadata are
   preserved during editing, preview, and export for later correction.
 
