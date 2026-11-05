@@ -17,7 +17,14 @@ restrictions only for integer and decimal questions. The FHIR
 [`minValue` extension](https://hl7.org/fhir/extensions/StructureDefinition-minValue.html)
 also permits date, dateTime, time, and Quantity values; these additional types are
 not currently supported by Form Builder's Minimum/Maximum value editor or validation.
-Import review identifies unsupported restrictions, and continuing removes them.
+
+Import review lists restrictions that Form Builder does not support for attachment,
+string, text, integer, and decimal questions (for example, a regex pattern on an
+integer question), and continuing removes them. Restrictions on other question types,
+such as date, time, dateTime, url, and quantity, are not validated and are kept as
+imported, except that duplicate copies of a singular restriction are removed, keeping
+the first. Editing and validating restrictions for date, time, dateTime, and url
+questions is not yet supported.
 
 For numeric questions, validation also checks whether any answer within the allowed
 value range can fit the Maximum length. Length counts input characters, including
