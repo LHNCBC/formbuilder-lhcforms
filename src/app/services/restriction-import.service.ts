@@ -41,6 +41,14 @@ export interface RestrictionImportDuplicate {
   name: string;
   url: string;
   count: number;
+  valueField: string;
+}
+
+/** Resolve conflicting value fields only after the import review is accepted. */
+export interface RestrictionImportValueFields {
+  extension: fhir.Extension;
+  keepField: string;
+  removeFields: string[];
 }
 
 /** Combine findings per restriction; each invalid repeatable MIME occurrence has its own row. */
@@ -50,6 +58,7 @@ export interface RestrictionImportIssue {
   operator: string;
   unsupported?: boolean;
   duplicate?: RestrictionImportDuplicate;
+  valueFields?: RestrictionImportValueFields;
   messages: string[];
 }
 
@@ -62,7 +71,8 @@ export class RestrictionImportService {
   /**
    * Review duplicates and validation errors throughout a questionnaire, including nested items.
    * Continuing removes unsupported restrictions and keeps the first supported singular restriction.
-   * Supported invalid values and all attachment MIME values are preserved.
+   * Multiple value fields are reduced to the expected field, or the first field if absent,
+   * after review. The retained value is preserved even when invalid, including attachment MIME values.
    * @param questionnaire - The incoming questionnaire; it is never modified.
    * @returns A resolved copy, or null when the import is canceled.
    */
@@ -98,14 +108,30 @@ export class RestrictionImportService {
           if (isUnsupported(item.type, operator)) return;
           const extensions = item.extension?.filter((extension) => extension.url === url) || [];
           if (extensions.length > 1) {
-            const duplicate = {item, url, name, count: extensions.length};
+            const valueField = RestrictionNumericUtil.valueField(extensions[0],
+              RestrictionNumericUtil.expectedField(item.type, operator));
+            const duplicate = {item, url, name, count: extensions.length, valueField};
             duplicates.push(duplicate);
             rowFor(operator).duplicate = duplicate;
           }
         });
         // Read singular restrictions' first occurrences and every repeatable MIME value.
-        const errors = this.restrictionValidationService.fieldErrors(item.type,
-          this.restrictionValidationService.rowsInItem(item));
+        const restrictionRows = this.restrictionValidationService.rowsInItem(item);
+        let mimeOccurrence = 0;
+        restrictionRows.forEach((restriction, rowIndex) => {
+          const url = Object.keys(restrictionOperators).find(url => restrictionOperators[url] === restriction.operator);
+          if (!url) return;
+          const occurrence = restriction.operator === 'mimeType' ? mimeOccurrence++ : 0;
+          const extension = item.extension.filter(extension => extension.url === url)[occurrence];
+          const fields = Object.keys(extension).filter(field => /^value[A-Z]/.test(field));
+          if (fields.length < 2) return;
+          const keepField = RestrictionNumericUtil.valueField(extension,
+            RestrictionNumericUtil.expectedField(item.type, restriction.operator));
+          rowFor(restriction.operator, rowIndex).valueFields = {
+            extension, keepField, removeFields: fields.filter(field => field !== keepField)
+          };
+        });
+        const errors = this.restrictionValidationService.fieldErrors(item.type, restrictionRows);
         errors.forEach(error => rowFor(error.operator, error.rowIndex).messages.push(error.message));
         hasNumericErrors ||= errors.some(error => error.code === RestrictionNumericUtil.ERROR_CODE);
         issues.push(...Array.from(rows.values()).sort((a, b) =>
@@ -127,6 +153,12 @@ export class RestrictionImportService {
         return null;
       }
     }
+    issues.forEach(({valueFields}) => {
+      valueFields?.removeFields.forEach(field => {
+        delete valueFields.extension[field];
+        delete valueFields.extension[`_${field}`];
+      });
+    });
     unsupported.forEach(({item, operator, url}) => {
       if (operator === 'maxLength') {
         delete item.maxLength;

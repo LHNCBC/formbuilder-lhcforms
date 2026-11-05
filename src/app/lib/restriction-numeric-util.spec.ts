@@ -4,6 +4,25 @@ import {Util} from './util';
 const url = (name: string) => `http://hl7.org/fhir/StructureDefinition/${name}`;
 
 describe('numeric restriction input', () => {
+  it('should preserve every competing value field through cleanup and conversion until import review', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {linkId: 'integer', type: 'integer', extension: [{url: url('maxValue'), valueDecimal: 20, valueInteger: 10}]},
+      {linkId: 'invalid', type: 'integer', extension: [{url: url('maxValue'), valueInteger: 'bad', valueDecimal: 20}]},
+      {linkId: 'missing-expected', type: 'integer', extension: [{url: url('maxValue'), valueDecimal: 20, valueString: '10'}]},
+      {linkId: 'regex', type: 'string', extension: [{url: url('regex'), valueString: [], valueCode: 'abc'}]},
+      {linkId: 'file', type: 'attachment', extension: [
+        {url: url('mimeType'), valueString: 'application/pdf', valueCode: {}},
+        {url: url('mimeType'), valueCode: 'image/png', valueString: ''}
+      ]}
+    ]};
+    const original = structuredClone(source);
+    expect(Util.convertToQuestionnaireJSON(source).item).toEqual(original.item);
+    const r5 = Util.convertQuestionnaire(source, 'R5');
+    expect(r5.item).toEqual(original.item);
+    expect(Util.convertQuestionnaire(r5, 'R4').item).toEqual(original.item);
+    expect(source).toEqual(original);
+  });
+
   for (const includeInactive of [false, true]) {
     for (const nested of [false, true]) {
       it(`should clean ${nested ? 'nested' : 'root'} null item properties in ${includeInactive ? 'draft' : 'external'} output`, () => {

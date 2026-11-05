@@ -318,8 +318,8 @@ export class RestrictionNumericUtil {
   }
 
   /**
-   * Preserve invalid numeric restrictions, mismatched restriction value fields, and whitespace-only
-   * or non-text MIME values and regex patterns while processing a copy of a questionnaire. Temporarily substitute
+   * Preserve invalid numeric restrictions, competing value fields, and whitespace-only or non-text
+   * MIME values and regex patterns while processing a copy of a questionnaire. Temporarily substitute
    * valid placeholders and tag their items with unique temporary ids, then restore values by tag and extension
    * URL occurrence, so missing or duplicate linkIds do not affect restoration.
    * @param source - Questionnaire to copy and process.
@@ -330,7 +330,7 @@ export class RestrictionNumericUtil {
    */
   static preserve<T extends fhir.Questionnaire>(source: T, operation: (safe: T) => T): T {
     const safe = copy(source);
-    const retained: {tag: string; hasId: boolean; id: unknown; maxLength?: unknown; extensions: {url: string; occurrence: number; field: string; value: unknown}[]}[] = [];
+    const retained: {tag: string; hasId: boolean; id: unknown; maxLength?: unknown; extensions: {url: string; occurrence: number; values: Record<string, unknown>}[]}[] = [];
     const usedIds = new Set<unknown>();
     /**
      * Recursively collect existing item ids so temporary tags cannot collide with them.
@@ -362,6 +362,13 @@ export class RestrictionNumericUtil {
         if (!extension || typeof extension !== 'object') return;
         const occurrence = occurrences.get(extension.url) || 0;
         occurrences.set(extension.url, occurrence + 1);
+        const valueFields = Object.keys(extension).filter(key => /^value[A-Z]/.test(key));
+        // Keep every competing field until import review can explain and resolve the conflict.
+        const retainValueFields = () => {
+          const values = Object.fromEntries(valueFields.map(field => [field, extension[field]]));
+          entry.extensions.push({url: extension.url, occurrence, values});
+          valueFields.forEach(field => delete extension[field]);
+        };
         const operator = item.type === 'attachment' && extension.url === EXTENSION_URL_MIME_TYPE ? 'mimeType'
           : ['string', 'text'].includes(item.type) && extension.url === EXTENSION_URL_REGEX ? 'regex' : null;
         const expected = operator && this.expectedField(item.type, operator);
@@ -370,18 +377,16 @@ export class RestrictionNumericUtil {
           extension[expected] !== '' && !extension[expected].trim();
         const nonTextValue = operator && extension[expected] !== null && extension[expected] !== undefined &&
           typeof extension[expected] !== 'string';
-        if (operator && (this.fieldMismatch(item.type, operator, field) || whitespaceText || nonTextValue)) {
-          entry.extensions.push({url: extension.url, occurrence, field, value: extension[field]});
-          delete extension[field];
+        if (operator && (valueFields.length > 1 || this.fieldMismatch(item.type, operator, field) || whitespaceText || nonTextValue)) {
+          retainValueFields();
           // Valid placeholders keep the containers and metadata through cleanup and converters.
           extension[expected] = operator === 'mimeType' ? 'application/octet-stream' : '.*';
           return;
         }
         const info = this.extensionField(item.type, extension);
-        if (info && this.issue(item.type, info.operator, extension[info.field], info.field, typeof extension[info.field])) {
-          entry.extensions.push({url: extension.url, occurrence, field: info.field, value: extension[info.field]});
+        if (info && (valueFields.length > 1 || this.issue(item.type, info.operator, extension[info.field], info.field, typeof extension[info.field]))) {
+          retainValueFields();
           // A valid placeholder keeps the extension and its metadata in the normal cleanup path.
-          delete extension[info.field];
           extension[this.expectedField(item.type, info.operator)] = 0;
         }
       });
@@ -419,7 +424,7 @@ export class RestrictionNumericUtil {
         const extension = item.extension?.filter(candidate => candidate?.url === saved.url)[saved.occurrence];
         if (extension) {
           Object.keys(extension).filter(key => /^value[A-Z]/.test(key)).forEach(key => delete extension[key]);
-          extension[saved.field] = saved.value;
+          Object.assign(extension, saved.values);
         }
       });
     }));

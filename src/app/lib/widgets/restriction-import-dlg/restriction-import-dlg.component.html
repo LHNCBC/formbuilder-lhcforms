@@ -9,6 +9,10 @@
     <p>For each question with duplicate restrictions, the first occurrence of each duplicated
       restriction will be retained. Additional occurrences will be removed.</p>
   }
+  @if (hasMultipleValueFields) {
+    <p>Extensions with multiple value fields will keep the field matching the restriction's expected value type,
+      or the first value field if that field is missing. Extra value fields will be removed when you continue importing.</p>
+  }
   @if (hasValidationErrors) {
     <p>Invalid restriction values will be preserved for correction after importing.
       @if (hasNumericErrors) { Some values are not valid FHIR. }</p>
@@ -37,6 +41,10 @@
               }
               @if (issue.duplicate; as duplicate) {
                 <div>Defined {{duplicate.count}} times. Keep first value: <strong>{{valueToKeep(duplicate)}}</strong>.</div>
+              }
+              @if (issue.valueFields; as conflict) {
+                <div>Multiple value fields. Keep <strong>{{describeValueFields(conflict, [conflict.keepField])}}</strong>;
+                  remove <strong>{{describeValueFields(conflict, conflict.removeFields)}}</strong>.</div>
               }
               @for (message of issue.messages; track $index) {
                 <div>{{message}}</div>

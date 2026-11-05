@@ -31,6 +31,130 @@ describe('RestrictionImportService', () => {
     };
   }
 
+  for (const {type, url, field, value, extraField, extraValue} of [
+    {type: 'integer', url: EXTENSION_URL_MAX_VALUE, field: 'valueInteger', value: 10, extraField: 'valueDecimal', extraValue: 20},
+    {type: 'decimal', url: EXTENSION_URL_MIN_VALUE, field: 'valueDecimal', value: 2.1, extraField: 'valueInteger', extraValue: 2},
+    {type: 'attachment', url: EXTENSION_URL_MAX_SIZE, field: 'valueDecimal', value: 1024, extraField: 'valueInteger', extraValue: 2048},
+    {type: 'string', url: EXTENSION_URL_MIN_LENGTH, field: 'valueInteger', value: 2, extraField: 'valueDecimal', extraValue: 3},
+    {type: 'text', url: EXTENSION_URL_REGEX, field: 'valueString', value: '[A-Z]+', extraField: 'valueCode', extraValue: '[a-z]+'},
+    {type: 'attachment', url: EXTENSION_URL_MIME_TYPE, field: 'valueCode', value: 'application/pdf', extraField: 'valueString', extraValue: 'image/png'}
+  ]) {
+    for (const expectedFirst of [false, true]) {
+      it(`should review and retain ${field} for ${type} ${url.split('/').pop()} regardless of field order (${expectedFirst})`, async () => {
+        const values = expectedFirst ? {[field]: value, [extraField]: extraValue} : {[extraField]: extraValue, [field]: value};
+        const extension = {url, ...values, id: 'keep',
+          [`_${field}`]: {id: 'keep-companion'}, [`_${extraField}`]: {id: 'remove-companion'},
+          extension: [{url: 'http://example.org/nested', valueString: 'keep'}]};
+        const unrelated = {url: 'http://example.org/unrelated', valueInteger: 1, valueDecimal: 2};
+        const input = questionnaire([extension, unrelated] as fhir.Extension[]);
+        input.item[0].item[0].type = type as fhir.QuestionnaireItem['type'];
+        const original = structuredClone(input);
+        const resolved = await service.resolve(input);
+
+        expect(modal.open).toHaveBeenCalledTimes(1);
+        expect(instance.issues.length).toBe(1);
+        expect(instance.issues[0].valueFields.keepField).toBe(field);
+        expect(instance.issues[0].valueFields.removeFields).toEqual([extraField]);
+        expect(instance.issues[0].messages).toEqual([]);
+        expect(resolved.item[0].item[0].extension).toEqual([
+          {url, [field]: value, id: 'keep', [`_${field}`]: {id: 'keep-companion'}, extension: extension.extension}, unrelated
+        ] as fhir.Extension[]);
+        expect(input).toEqual(original);
+      });
+    }
+  }
+
+  it('should leave all fields intact until the user accepts review', async () => {
+    let accept: (value: boolean) => void;
+    modal.open.and.returnValue({componentInstance: instance,
+      result: new Promise<boolean>(resolve => accept = resolve), hidden: of(undefined)} as any);
+    const input = questionnaire([{url: EXTENSION_URL_MAX_VALUE, valueInteger: 10, valueDecimal: 20}]);
+    input.item[0].item[0].type = 'integer';
+    const pending = service.resolve(input);
+    expect(instance.issues[0].valueFields.extension.valueDecimal).toBe(20);
+    accept(true);
+    expect((await pending).item[0].item[0].extension).toEqual([{url: EXTENSION_URL_MAX_VALUE, valueInteger: 10}]);
+    expect(input.item[0].item[0].extension[0].valueDecimal).toBe(20);
+  });
+
+  it('should cancel conflicting value fields without modifying the imported questionnaire', async () => {
+    modal.open.and.returnValue({componentInstance: instance, result: Promise.resolve(false), hidden: of(undefined)} as any);
+    const input = questionnaire([{url: EXTENSION_URL_MAX_VALUE, valueInteger: 10, valueDecimal: 20}]);
+    input.item[0].item[0].type = 'integer';
+    const original = structuredClone(input);
+    expect(await service.resolve(input)).toBeNull();
+    expect(instance.issues[0].valueFields.extension.valueDecimal).toBe(20);
+    expect(input).toEqual(original);
+  });
+
+  it('should show the retained field mismatch when no expected value field is present', async () => {
+    const input = questionnaire([{url: EXTENSION_URL_MAX_VALUE, valueDecimal: 20, valueString: '10', id: 'keep'}]);
+    input.item[0].item[0].type = 'integer';
+    const resolved = await service.resolve(input);
+    expect(instance.issues[0].valueFields.keepField).toBe('valueDecimal');
+    expect(instance.issues[0].valueFields.removeFields).toEqual(['valueString']);
+    expect(instance.issues[0].messages).toEqual(['Maximum value uses decimal, but this question requires integer.']);
+    expect(resolved.item[0].item[0].extension).toEqual([{url: EXTENSION_URL_MAX_VALUE, valueDecimal: 20, id: 'keep'}]);
+  });
+
+  it('should keep an invalid expected value for correction after removing extra fields', async () => {
+    const input = questionnaire([{url: EXTENSION_URL_REGEX, valueString: [], valueCode: 'abc'} as any]);
+    input.item[0].item[0].type = 'string';
+    const resolved = await service.resolve(input);
+    expect(instance.issues[0].valueFields.keepField).toBe('valueString');
+    expect(instance.issues[0].messages[0]).toContain('Regex pattern must be text');
+    expect(resolved.item[0].item[0].extension).toEqual([{url: EXTENSION_URL_REGEX, valueString: []}] as any);
+  });
+
+  it('should combine duplicate and value-field review while inspecting only the retained singular extension', async () => {
+    const input = questionnaire([
+      {url: EXTENSION_URL_MAX_VALUE, valueDecimal: 20, valueInteger: 10, id: 'first'},
+      {url: EXTENSION_URL_MAX_VALUE, valueInteger: 30, valueDecimal: 40, id: 'second'}
+    ]);
+    input.item[0].item[0].type = 'integer';
+    const resolved = await service.resolve(input);
+    expect(instance.issues.length).toBe(1);
+    expect(instance.issues[0].duplicate.valueField).toBe('valueInteger');
+    expect(instance.issues[0].valueFields.keepField).toBe('valueInteger');
+    expect(resolved.item[0].item[0].extension).toEqual([{url: EXTENSION_URL_MAX_VALUE, valueInteger: 10, id: 'first'}]);
+  });
+
+  it('should review repeatable MIME conflicts independently alongside other restriction errors', async () => {
+    const input = questionnaire([
+      {url: EXTENSION_URL_MAX_SIZE, valueDecimal: 1024},
+      {url: EXTENSION_URL_MIME_TYPE, valueCode: 'application/pdf', valueString: 'remove', id: 'first'},
+      {url: EXTENSION_URL_MIME_TYPE, valueCode: 'image/png', id: 'valid'},
+      {url: EXTENSION_URL_MIME_TYPE, valueString: 'remove', valueCode: 'invalid', id: 'last'}
+    ]);
+    const resolved = await service.resolve(input);
+    expect(instance.issues.length).toBe(2);
+    expect(instance.issues[0].valueFields.extension.id).toBe('first');
+    expect(instance.issues[0].messages).toEqual([]);
+    expect(instance.issues[1].valueFields.extension.id).toBe('last');
+    expect(instance.issues[1].messages).toEqual(['Enter a valid MIME type, such as application/pdf or image/png.']);
+    expect(resolved.item[0].item[0].extension).toEqual([
+      input.item[0].item[0].extension[0],
+      {url: EXTENSION_URL_MIME_TYPE, valueCode: 'application/pdf', id: 'first'},
+      input.item[0].item[0].extension[2],
+      {url: EXTENSION_URL_MIME_TYPE, valueCode: 'invalid', id: 'last'}
+    ]);
+  });
+
+  it('should leave multiple value fields on inactive and unvalidated restrictions unchanged', async () => {
+    for (const item of [
+      {linkId: 'inactive', type: 'integer', answerOption: [{valueInteger: 1}],
+        extension: [{url: EXTENSION_URL_MAX_VALUE, valueInteger: 10, valueDecimal: 20}]},
+      {linkId: 'unsupported-type', type: 'date',
+        extension: [{url: EXTENSION_URL_MAX_VALUE, valueDate: '2026-01-01', valueInteger: 10}]}
+    ]) {
+      const input: any = {resourceType: 'Questionnaire', status: 'draft', item: [item]};
+      const original = structuredClone(input);
+      expect(await service.resolve(input)).toEqual(original);
+      expect(input).toEqual(original);
+    }
+    expect(modal.open).not.toHaveBeenCalled();
+  });
+
   it('should tolerate null root and nested item collections without changing the input', async () => {
     for (const item of [null, [{linkId: 'q', type: 'string', item: null}]]) {
       const input: any = {resourceType: 'Questionnaire', status: 'draft', item};

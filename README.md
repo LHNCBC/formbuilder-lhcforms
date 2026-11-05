@@ -34,6 +34,13 @@ imported, except that duplicate copies of a singular restriction are removed, ke
 the first. Editing and validating restrictions for date, time, dateTime, and url
 questions is not yet supported.
 
+When a supported, active restriction extension contains multiple `value[x]` fields,
+import review shows which field and value will be kept and which will be removed.
+Continuing keeps the field matching the expected value type (for example,
+`valueInteger` for an integer question's Maximum value), or the first value field
+if the expected field is missing. The retained value is still flagged for correction
+if invalid. Canceling the import leaves the current form unchanged.
+
 For numeric questions, validation also checks whether any answer within the allowed
 value range can fit the Maximum length. Length counts input characters, including
 signs and decimal points; decimal answers may use exponent notation. Minimum length
