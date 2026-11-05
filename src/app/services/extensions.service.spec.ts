@@ -298,6 +298,21 @@ describe('ExtensionsService', () => {
 
   describe('updateExtension', () => {
 
+    for (const [url, field] of [[EXTENSION_URL_REGEX, 'valueString'], [EXTENSION_URL_MIME_TYPE, 'valueCode']]) {
+      for (const value of [[], {}, {empty: []}]) {
+        it(`should retain invalid ${field} ${JSON.stringify(value)} while cleaning empty extension metadata`, () => {
+          const expected = structuredClone(value);
+          const result: any = service.updateExtension({url, [field]: value, id: 'keep', extension: []} as any);
+          expect(result[field]).toEqual(expected);
+          expect(result.id).toBe('keep');
+          expect(result.extension).toBeUndefined();
+          expect(result.__$isValueX).toBeTrue();
+          expect(result.__$valueType).toBe(field);
+          expect(result.__$stringify).toBe(JSON.stringify(expected));
+        });
+      }
+    }
+
     it('should retain whitespace numeric restriction input while cleaning unrelated empty fields', () => {
       const extension: any = {
         url: 'http://hl7.org/fhir/StructureDefinition/minLength', valueInteger: ' ', id: ''

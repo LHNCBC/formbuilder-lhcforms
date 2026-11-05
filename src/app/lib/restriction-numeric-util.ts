@@ -319,7 +319,7 @@ export class RestrictionNumericUtil {
 
   /**
    * Preserve invalid numeric restrictions, mismatched restriction value fields, and whitespace-only
-   * MIME values and regex patterns while processing a copy of a questionnaire. Temporarily substitute
+   * or non-text MIME values and regex patterns while processing a copy of a questionnaire. Temporarily substitute
    * valid placeholders and tag their items with unique temporary ids, then restore values by tag and extension
    * URL occurrence, so missing or duplicate linkIds do not affect restoration.
    * @param source - Questionnaire to copy and process.
@@ -368,7 +368,9 @@ export class RestrictionNumericUtil {
         const field = operator && this.valueField(extension, expected);
         const whitespaceText = operator && typeof extension[expected] === 'string' &&
           extension[expected] !== '' && !extension[expected].trim();
-        if (operator && (this.fieldMismatch(item.type, operator, field) || whitespaceText)) {
+        const nonTextValue = operator && extension[expected] !== null && extension[expected] !== undefined &&
+          typeof extension[expected] !== 'string';
+        if (operator && (this.fieldMismatch(item.type, operator, field) || whitespaceText || nonTextValue)) {
           entry.extensions.push({url: extension.url, occurrence, field, value: extension[field]});
           delete extension[field];
           // Valid placeholders keep the containers and metadata through cleanup and converters.

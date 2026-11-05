@@ -421,6 +421,30 @@ describe('numeric restriction input', () => {
     expect(JSON.stringify(source)).toBe(before);
   });
 
+  it('should retain invalid regex and MIME containers through cleanup and R4/R5 conversion', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      ...[[], {}, {empty: []}].flatMap((value, index) => ['string', 'text'].map(type => ({
+        linkId: `${type}-${index}`, type,
+        extension: [{url: url('regex'), valueString: value, id: `regex-${type}-${index}`}]
+      }))),
+      {linkId: 'file', type: 'attachment', extension: [
+        {url: url('mimeType'), valueCode: [], id: 'array'},
+        {url: url('mimeType'), valueCode: 'application/pdf', id: 'valid'},
+        {url: url('mimeType'), valueCode: {}, id: 'object'},
+        {url: url('mimeType'), valueCode: {empty: []}, id: 'nested'}
+      ]}
+    ]};
+    const original = structuredClone(source);
+    for (const includeInactive of [false, true]) {
+      const cleaned = Util.convertToQuestionnaireJSON(source, includeInactive);
+      expect(cleaned.item).toEqual(original.item);
+      const r5 = Util.convertQuestionnaire(cleaned, 'R5');
+      expect(r5.item).toEqual(original.item);
+      expect(Util.convertQuestionnaire(r5, 'R4').item).toEqual(original.item);
+      expect(source).toEqual(original);
+    }
+  });
+
   it('should preserve each whitespace MIME occurrence, valid neighbors, and metadata through cleanup and R4/R5 conversion', () => {
     const original: any = {resourceType: 'Questionnaire', status: 'draft', item: [
       {linkId: 'details', type: 'group', item: [

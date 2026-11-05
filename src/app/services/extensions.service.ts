@@ -617,13 +617,16 @@ export class ExtensionsService {
       const mismatchedTextField = actualTextField && actualTextField !== expectedTextField;
       const whitespaceText = expectedTextField && typeof newValue[expectedTextField] === 'string' &&
         newValue[expectedTextField] !== '' && !newValue[expectedTextField].trim();
+      const nonTextValue = expectedTextField && newValue[expectedTextField] !== null &&
+        newValue[expectedTextField] !== undefined && typeof newValue[expectedTextField] !== 'string';
       const retainedValue = mismatchedTextField ? {field: actualTextField, value: newValue[actualTextField]}
-        : whitespaceText ? {field: expectedTextField, value: newValue[expectedTextField]}
+        : whitespaceText || nonTextValue ? {field: expectedTextField, value: newValue[expectedTextField]}
         : numericField && RestrictionNumericUtil.issue(numericType, numericField.operator, newValue[numericField.field], numericField.field)
           ? {field: numericField.field, value: newValue[numericField.field]} : null;
+      // Keep retained values outside recursive cleanup, which also removes empty children
+      // from invalid object/array values. Continue cleaning unrelated empty metadata.
+      if (retainedValue) delete newValue[retainedValue.field];
       Util.eliminateEmptyFields(newValue);
-      // Retain meaningful regex whitespace, invalid primitives, and mismatched fields
-      // while cleaning unrelated empty metadata.
       if (retainedValue) newValue[retainedValue.field] = retainedValue.value;
       const valueX = Object.keys(newValue).find((key) => {
         return key.startsWith('value');
