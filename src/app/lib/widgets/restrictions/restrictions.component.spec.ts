@@ -24,6 +24,39 @@ xdescribe('RestrictionsComponent', () => {
   });
 });
 
+describe('RestrictionsComponent imported empty numeric strings', () => {
+  it('should show an imported numeric type error even when its textbox is empty', () => {
+    const component = Object.create(RestrictionsComponent.prototype) as RestrictionsComponent;
+    component.showErrorObject = {properties: ['value'], codes: ['RESTRICTION_NUMBER_INVALID']};
+    const property = {value: '', _errors: [{code: 'RESTRICTION_NUMBER_INVALID', message: 'Imported value must be a JSON number.'}]};
+    const row = {getProperty: () => property} as any;
+    component.getRowPropertyFieldErrors(row).subscribe(message => expect(message).toBe('Imported value must be a JSON number.'));
+    property._errors = null;
+    component.getRowPropertyFieldErrors(row).subscribe(message => expect(message).toBeNull());
+  });
+
+  it('should retain a numeric extension when schema-form omits its empty display value', () => {
+    const component = Object.create(RestrictionsComponent.prototype) as RestrictionsComponent;
+    component.dataType = 'integer';
+    component.formProperty = {root: {getProperty: () => ({value: 'integer'})}} as any;
+    const extensions: any[] = [{url: 'http://hl7.org/fhir/StructureDefinition/maxValue', valueInteger: '', id: 'keep'}];
+    expect(component.updateOptionExtensions(extensions, 'maxValue', [{operator: 'maxValue', __$valueType: 'string'}])).toBeFalse();
+    expect(extensions).toEqual([{url: 'http://hl7.org/fhir/StructureDefinition/maxValue', valueInteger: '', id: 'keep'}]);
+  });
+
+  it('should retain an imported empty maximum length until its marker is cleared', () => {
+    const component = Object.create(RestrictionsComponent.prototype) as RestrictionsComponent;
+    component.dataType = 'string';
+    const property = {value: '', reset: jasmine.createSpy('reset')};
+    component.formProperty = {root: {getProperty: () => property}} as any;
+    component.updateMaxLength(null, 'string');
+    expect(property.reset).toHaveBeenCalledWith('', false);
+    property.reset.calls.reset();
+    component.updateMaxLength(null);
+    expect(property.reset).toHaveBeenCalledWith(null, false);
+  });
+});
+
 describe('RestrictionsComponent MIME occurrence metadata', () => {
   let component: RestrictionsComponent;
   const url = 'http://hl7.org/fhir/StructureDefinition/mimeType';

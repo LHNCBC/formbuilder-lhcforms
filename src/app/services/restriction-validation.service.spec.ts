@@ -196,7 +196,7 @@ describe('RestrictionValidationService', () => {
       {type: 'attachment', operator: 'maxSize', field: 'valueDecimal', value: '1024', name: 'Maximum size'},
       {type: 'string', operator: 'maxLength', value: '10', name: 'Maximum length'}
     ];
-    for (const entry of cases) {
+    for (const entry of cases.flatMap(entry => [entry, {...entry, value: ''}])) {
       const item: any = {linkId: 'q', type: entry.type};
       if (entry.field) item.extension = [{
         url: `http://hl7.org/fhir/StructureDefinition/${entry.operator}`, [entry.field]: entry.value

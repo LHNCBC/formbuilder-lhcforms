@@ -298,6 +298,21 @@ describe('ExtensionsService', () => {
 
   describe('updateExtension', () => {
 
+    for (const [url, field] of [
+      [EXTENSION_URL_MAX_VALUE, 'valueInteger'], [EXTENSION_URL_MIN_VALUE, 'valueDecimal'],
+      [EXTENSION_URL_MIN_LENGTH, 'valueInteger'], [EXTENSION_URL_MAX_SIZE, 'valueDecimal']
+    ]) {
+      it(`should preserve an empty numeric JSON string for ${url.split('/').pop()} during import cleanup`, () => {
+        const result: any = service.updateExtension({url, [field]: '', id: 'keep', extension: []} as any);
+        expect(result[field]).toBe('');
+        expect(result.id).toBe('keep');
+        expect(result.extension).toBeUndefined();
+        expect(result.__$isValueX).toBeTrue();
+        expect(result.__$valueType).toBe(field);
+        expect(result.__$stringify).toBe('""');
+      });
+    }
+
     for (const [url, field] of [[EXTENSION_URL_REGEX, 'valueString'], [EXTENSION_URL_MIME_TYPE, 'valueCode']]) {
       for (const value of [[], {}, {empty: []}]) {
         it(`should retain invalid ${field} ${JSON.stringify(value)} while cleaning empty extension metadata`, () => {

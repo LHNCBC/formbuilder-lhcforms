@@ -57,7 +57,7 @@ export class RestrictionNumericUtil {
    * @returns The original JSON type when invalid, otherwise undefined.
    */
   static importedNumericType(type: string, operator: string, value: unknown): string | undefined {
-    return this.isNumeric(type, operator) && value !== null && value !== undefined && value !== '' &&
+    return this.isNumeric(type, operator) && value !== null && value !== undefined &&
       typeof value !== 'number' ? typeof value : undefined;
   }
 
@@ -149,7 +149,8 @@ export class RestrictionNumericUtil {
 
   /**
    * Validate a numeric restriction's storage field, syntax, range, and precision.
-   * After checking the storage field, treat null, undefined, and empty strings as removal.
+   * After checking the storage field, treat null, undefined, and unmarked empty strings as removal.
+   * An imported empty JSON string retains its type marker until explicitly edited.
    * @param type - FHIR Questionnaire item type.
    * @param operator - Restriction operator to validate.
    * @param value - Restriction value to validate.
@@ -163,13 +164,17 @@ export class RestrictionNumericUtil {
     const name = this.NAMES[operator];
     const mismatch = this.fieldMismatch(type, operator, valueField);
     if (mismatch) return {kind: 'numeric', operator, name, value, message: mismatch};
-    if (value === null || value === undefined || value === '') return null;
+    // Schema-form can omit the empty display string from an emitted row. Its imported
+    // type marker still distinguishes that row from a deliberately cleared textbox.
+    const empty = value === null || value === undefined || value === '';
+    const importedEmptyString = empty && valueType === 'string';
+    if (empty && !importedEmptyString) return null;
     const length = operator === 'minLength' || operator === 'maxLength';
     const integer = length || type === 'integer';
     const number = this.parse(value, integer);
     const valid = number !== null && (!(length || operator === 'maxSize') || number >= 0) &&
       (operator !== 'maxSize' || number <= this.SIZE_MAX);
-    if (valid) {
+    if (valid || importedEmptyString) {
       if (valueType && valueType !== 'number') {
         const description = {string: 'text', boolean: 'a true/false value', object: 'an object or list'}[valueType]
           || 'a non-numeric value';

@@ -4,6 +4,43 @@ import {Util} from './util';
 const url = (name: string) => `http://hl7.org/fhir/StructureDefinition/${name}`;
 
 describe('numeric restriction input', () => {
+  it('should distinguish an imported empty JSON string from a deliberately cleared numeric textbox', () => {
+    for (const [type, operator] of [
+      ['integer', 'maxValue'], ['decimal', 'minValue'], ['string', 'maxLength'],
+      ['text', 'minLength'], ['attachment', 'maxSize']
+    ]) {
+      const marker = Numeric.importedNumericType(type, operator, '');
+      expect(marker).toBe('string');
+      expect(Numeric.issue(type, operator, '', undefined, marker)?.message)
+        .toBe(`${Numeric.NAMES[operator]} must be a JSON number, but the imported value is text. Re-enter the value to correct it.`);
+      expect(Numeric.issue(type, operator, undefined, undefined, marker)).not.toBeNull();
+      expect(Numeric.issue(type, operator, null, undefined, marker)).not.toBeNull();
+      expect(Numeric.issue(type, operator, '')).toBeNull();
+      expect(Numeric.issue(type, operator, null)).toBeNull();
+      expect(Numeric.serialize(type, operator, '')).toBeNull();
+      expect(Numeric.importedNumericType(type, operator, undefined)).toBeUndefined();
+      expect(Numeric.importedNumericType(type, operator, null)).toBeUndefined();
+    }
+  });
+
+  it('should preserve empty numeric JSON strings through cleanup, autosave, and R4/R5 conversion', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {linkId: 'integer', type: 'integer', extension: [{url: url('maxValue'), valueInteger: '', id: 'integer'}]},
+      {linkId: 'decimal', type: 'decimal', extension: [{url: url('minValue'), valueDecimal: '', id: 'decimal'}]},
+      {linkId: 'length', type: 'string', maxLength: '', extension: [{url: url('minLength'), valueInteger: '', id: 'length'}]},
+      {linkId: 'size', type: 'attachment', extension: [{url: url('maxSize'), valueDecimal: '', id: 'size'}]}
+    ]};
+    const original = structuredClone(source);
+    for (const includeInactive of [false, true]) {
+      const cleaned = Util.convertToQuestionnaireJSON(source, includeInactive);
+      expect(cleaned.item).toEqual(original.item);
+      const r5 = Util.convertQuestionnaire(cleaned, 'R5');
+      expect(r5.item).toEqual(original.item);
+      expect(Util.convertQuestionnaire(r5, 'R4').item).toEqual(original.item);
+      expect(source).toEqual(original);
+    }
+  });
+
   it('should preserve every competing value field through cleanup and conversion until import review', () => {
     const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
       {linkId: 'integer', type: 'integer', extension: [{url: url('maxValue'), valueDecimal: 20, valueInteger: 10}]},

@@ -621,7 +621,8 @@ export class ExtensionsService {
         newValue[expectedTextField] !== undefined && typeof newValue[expectedTextField] !== 'string';
       const retainedValue = mismatchedTextField ? {field: actualTextField, value: newValue[actualTextField]}
         : whitespaceText || nonTextValue ? {field: expectedTextField, value: newValue[expectedTextField]}
-        : numericField && RestrictionNumericUtil.issue(numericType, numericField.operator, newValue[numericField.field], numericField.field)
+        : numericField && RestrictionNumericUtil.issue(numericType, numericField.operator, newValue[numericField.field], numericField.field,
+          RestrictionNumericUtil.importedNumericType(numericType, numericField.operator, newValue[numericField.field]))
           ? {field: numericField.field, value: newValue[numericField.field]} : null;
       // Keep retained values outside recursive cleanup, which also removes empty children
       // from invalid object/array values. Continue cleaning unrelated empty metadata.

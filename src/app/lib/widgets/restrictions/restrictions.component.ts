@@ -8,6 +8,7 @@ import {TableComponent} from '../table/table.component';
 import {PropertyGroup} from '@lhncbc/ngx-schema-form';
 import fhir from 'fhir/r4';
 import {isEqual} from 'lodash-es';
+import {Observable, of} from 'rxjs';
 import {RestrictionOperatorService} from '../../../services/restriction-operator.service';
 import {AcceptChange} from '../restrictions-operator/restrictions-operator.component';
 import {ExtensionsService} from '../../../services/extensions.service';
@@ -79,6 +80,11 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
   private formService = inject(FormService);
   private mimeExtensions = new Map<string, fhir.Extension>();
   private nextMimeExtensionId = 0;
+
+  /** Imported blank values still need a visible correction message beside the input. */
+  override getRowPropertyFieldErrors(rowProperty: PropertyGroup): Observable<string> {
+    return of(this.getFieldErrors(rowProperty.getProperty('value'))?.join() || null);
+  }
 
 
   // Map display strings and urls to restrictions.
@@ -292,7 +298,7 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     this.selectedOptions.clear();
     const maxLength = rootProperty.getProperty('maxLength').value;
     // Attachment rows offer only Maximum size and Mime type, including after a type change.
-    if(this.dataType !== 'attachment' && maxLength !== null && maxLength !== undefined && maxLength !== '') {
+    if(this.dataType !== 'attachment' && maxLength !== null && maxLength !== undefined) {
       const restriction: any = {operator: 'maxLength', value: `${maxLength}`};
       const valueType = RestrictionNumericUtil.importedNumericType(this.dataType, 'maxLength', maxLength);
       if (valueType) restriction.__$valueType = valueType;
@@ -325,7 +331,7 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     const property = this.formProperty.root.getProperty('maxLength');
     let value = RestrictionNumericUtil.serialize(this.dataType, 'maxLength', maxLength);
     if (RestrictionNumericUtil.issue(this.dataType, 'maxLength', maxLength, undefined, valueType) &&
-      String(property.value) === maxLength) value = property.value;
+      String(property.value) === (maxLength ?? '')) value = property.value;
     // NumberProperty.setValue() truncates malformed text; reset() preserves the supplied primitive.
     property.reset(value, false);
   }
@@ -392,7 +398,7 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
         const originalText = extension[valueField] === null || extension[valueField] === undefined ? '' : String(extension[valueField]);
         if ((restriction.__$valueField || restriction.__$valueType ||
           (numeric && RestrictionNumericUtil.issue(this.dataType, option, restriction.value))) &&
-          originalText === restriction.value) value = extension[valueField];
+          originalText === (restriction.value ?? '')) value = extension[valueField];
         const valueFields = Object.keys(extension).filter((key) => /^value/.test(key));
         if(valueFields.length !== 1 || valueFields[0] !== valueField ||
           extension[valueField] !== value) {
