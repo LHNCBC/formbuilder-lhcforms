@@ -451,7 +451,9 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
       const extension: fhir.Extension = copy(original || {url: EXTENSION_URL_MIME_TYPE});
       const field = restriction.__$valueField || 'valueCode';
       const originalText = extension[field] === null || extension[field] === undefined ? '' : String(extension[field]);
-      const value = (restriction.__$valueField || restriction.__$valueType) && originalText === restriction.value
+      // Schema-form omits a blank display value; the import marker still means
+      // this row retains its original value until an explicit edit clears the marker.
+      const value = (restriction.__$valueField || restriction.__$valueType) && originalText === (restriction.value ?? '')
         ? extension[field] : restriction.value;
       RestrictionNumericUtil.updateValue(extension, field, value);
       if (!original) {
