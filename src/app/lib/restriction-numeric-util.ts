@@ -272,15 +272,45 @@ export class RestrictionNumericUtil {
   }
 
   /**
+   * Enumerate value[x] choices, including primitives represented only by metadata.
+   * A scalar and its underscore companion represent the same choice.
+   * @param extension - FHIR extension to inspect.
+   * @returns Distinct value field names in their original order.
+   */
+  static valueFields(extension: fhir.Extension): string[] {
+    return [...new Set(Object.keys(extension).filter(key => /^_?value[A-Z]/.test(key))
+      .map(key => key.startsWith('_') ? key.slice(1) : key))];
+  }
+
+  /**
    * Locate an extension's value field, preferring the expected field when present.
    * @param extension - FHIR extension to inspect.
    * @param expected - Expected FHIR value field name.
-   * @returns Expected field if present; otherwise, the first key matching value followed
-   * by an uppercase letter, falling back to the expected name if no such key exists.
+   * @returns Expected field if represented by a scalar or companion; otherwise, the first
+   * value choice, falling back to the expected name if no such choice exists.
    */
   static valueField(extension: fhir.Extension, expected: string): string {
-    return expected in extension ? expected
-      : Object.keys(extension).find(key => /^value[A-Z]/.test(key)) || expected;
+    const fields = this.valueFields(extension);
+    return fields.includes(expected) ? expected : fields[0] || expected;
+  }
+
+  /**
+   * Rewrite a restriction's value while migrating its primitive metadata to the new field.
+   * Import review resolves competing choices before the editor uses this operation.
+   * @param extension - Extension to update in place.
+   * @param field - Destination value[x] field.
+   * @param value - New scalar value, or undefined for a metadata-only primitive.
+   * @returns True if the extension changed.
+   */
+  static updateValue(extension: fhir.Extension, field: string, value: unknown): boolean {
+    const fields = this.valueFields(extension);
+    if (fields.length === 1 && fields[0] === field && extension[field] === value) return false;
+    const previousField = this.valueField(extension, field);
+    const metadata = extension[`_${previousField}`];
+    Object.keys(extension).filter(key => /^_?value[A-Z]/.test(key)).forEach(key => delete extension[key]);
+    if (value !== undefined) extension[field] = value;
+    if (metadata !== undefined) extension[`_${field}`] = metadata;
+    return true;
   }
 
   /**
@@ -367,12 +397,15 @@ export class RestrictionNumericUtil {
         if (!extension || typeof extension !== 'object') return;
         const occurrence = occurrences.get(extension.url) || 0;
         occurrences.set(extension.url, occurrence + 1);
-        const valueFields = Object.keys(extension).filter(key => /^value[A-Z]/.test(key));
+        const valueFields = this.valueFields(extension);
+        // Keep metadata in the normal cleanup path so schema-generated empty arrays
+        // are pruned, while temporarily replacing only the scalar choices.
+        const valueKeys = Object.keys(extension).filter(key => /^value[A-Z]/.test(key));
         // Keep every competing field until import review can explain and resolve the conflict.
         const retainValueFields = () => {
-          const values = Object.fromEntries(valueFields.map(field => [field, extension[field]]));
+          const values = Object.fromEntries(valueKeys.map(key => [key, extension[key]]));
           entry.extensions.push({url: extension.url, occurrence, values});
-          valueFields.forEach(field => delete extension[field]);
+          valueKeys.forEach(key => delete extension[key]);
         };
         const operator = item.type === 'attachment' && extension.url === EXTENSION_URL_MIME_TYPE ? 'mimeType'
           : ['string', 'text'].includes(item.type) && extension.url === EXTENSION_URL_REGEX ? 'regex' : null;

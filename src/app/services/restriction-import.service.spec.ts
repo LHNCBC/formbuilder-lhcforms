@@ -31,6 +31,40 @@ describe('RestrictionImportService', () => {
     };
   }
 
+  it('should review an extra primitive represented only by its companion metadata', async () => {
+    const input = questionnaire([{url: EXTENSION_URL_MAX_VALUE, valueInteger: 2,
+      _valueInteger: {id: 'keep'}, _valueDecimal: {id: 'remove'}} as any]);
+    input.item[0].item[0].type = 'integer';
+    const original = structuredClone(input);
+    const resolved = await service.resolve(input);
+    expect(modal.open).toHaveBeenCalledTimes(1);
+    expect(instance.issues[0].valueFields.keepField).toBe('valueInteger');
+    expect(instance.issues[0].valueFields.removeFields).toEqual(['valueDecimal']);
+    expect(resolved.item[0].item[0].extension).toEqual([
+      {url: EXTENSION_URL_MAX_VALUE, valueInteger: 2, _valueInteger: {id: 'keep'}} as any
+    ]);
+    expect(input).toEqual(original);
+  });
+
+  it('should prefer the expected primitive even when only its metadata is present', async () => {
+    const input = questionnaire([{url: EXTENSION_URL_MAX_VALUE, valueDecimal: 2, _valueInteger: {id: 'keep'}} as any]);
+    input.item[0].item[0].type = 'integer';
+    const resolved = await service.resolve(input);
+    expect(instance.issues[0].valueFields.keepField).toBe('valueInteger');
+    expect(instance.issues[0].valueFields.removeFields).toEqual(['valueDecimal']);
+    expect(instance.issues[0].messages).toEqual([]);
+    expect(resolved.item[0].item[0].extension).toEqual([{url: EXTENSION_URL_MAX_VALUE, _valueInteger: {id: 'keep'}} as any]);
+  });
+
+  it('should leave conflicting companion metadata intact when the review is canceled', async () => {
+    modal.open.and.returnValue({componentInstance: instance, result: Promise.resolve(false), hidden: of(undefined)} as any);
+    const input = questionnaire([{url: EXTENSION_URL_MIME_TYPE, valueCode: 'application/pdf', _valueString: {id: 'keep-on-cancel'}} as any]);
+    const original = structuredClone(input);
+    expect(await service.resolve(input)).toBeNull();
+    expect(instance.issues[0].valueFields.extension._valueString).toEqual({id: 'keep-on-cancel'});
+    expect(input).toEqual(original);
+  });
+
   for (const {type, url, field, value, extraField, extraValue} of [
     {type: 'integer', url: EXTENSION_URL_MAX_VALUE, field: 'valueInteger', value: 10, extraField: 'valueDecimal', extraValue: 20},
     {type: 'decimal', url: EXTENSION_URL_MIN_VALUE, field: 'valueDecimal', value: 2.1, extraField: 'valueInteger', extraValue: 2},

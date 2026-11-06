@@ -23,6 +23,9 @@ export class RestrictionImportDlgComponent {
     const extension = duplicate.item.extension.find((entry) => entry.url === duplicate.url);
     const field = duplicate.valueField;
     const value = field ? extension[field] : undefined;
+    if (value === undefined && extension[`_${field}`] !== undefined) {
+      return `Metadata only: ${JSON.stringify(extension[`_${field}`])}`;
+    }
     if (duplicate.url === EXTENSION_URL_MAX_SIZE && typeof value === 'number' && Number.isFinite(value)) {
       for (const unit of [{label: 'GB', factor: 1024 ** 3}, {label: 'MB', factor: 1024 ** 2}, {label: 'KB', factor: 1024}]) {
         if (value > 0 && value % unit.factor === 0) {
@@ -36,6 +39,9 @@ export class RestrictionImportDlgComponent {
 
   /** Show the exact fields and values affected by continuing the import. */
   describeValueFields(conflict: RestrictionImportValueFields, fields: string[]): string {
-    return fields.map(field => `${field}: ${JSON.stringify(conflict.extension[field])}`).join(', ');
+    return fields.map(field => {
+      const key = field in conflict.extension ? field : `_${field}`;
+      return `${key}: ${JSON.stringify(conflict.extension[key])}`;
+    }).join(', ');
   }
 }

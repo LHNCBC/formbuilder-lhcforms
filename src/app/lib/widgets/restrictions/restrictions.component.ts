@@ -8,6 +8,7 @@ import {TableComponent} from '../table/table.component';
 import {PropertyGroup} from '@lhncbc/ngx-schema-form';
 import fhir from 'fhir/r4';
 import {isEqual} from 'lodash-es';
+import copy from 'fast-copy';
 import {Observable, of} from 'rxjs';
 import {RestrictionOperatorService} from '../../../services/restriction-operator.service';
 import {AcceptChange} from '../restrictions-operator/restrictions-operator.component';
@@ -165,22 +166,42 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
   ngOnInit(): void {
     super.ngOnInit();
     let initializedType = false;
+    let previousType: string;
+    let initializing = false;
+    let updating = false;
     let sub = this.formProperty.root.getProperty('type').valueChanges.subscribe((type) => {
-      const previousType = this.dataType;
       this.dataType = type;
       this.appliedOptions = RestrictionsComponent.typeToOptions[type];
       const restrictions = this.getRestrictions(this.formProperty.root, this.appliedOptions);
       // A deliberate type change converts compatible bounds; loading another item preserves its fields.
-      if(initializedType && previousType !== type && !this.formService.loading) {
-        restrictions.forEach(restriction => delete restriction.__$valueField);
+      const typeChanged = initializedType && previousType !== type && !this.formService.loading;
+      if(typeChanged) {
+        const extensions = this.extensionsService.getExtensionsValue();
+        restrictions.forEach(restriction => {
+          const originalField = restriction.__$valueField;
+          const extension = extensions?.find(extension =>
+            extension.url === RestrictionsComponent.optionsDef[restriction.operator]?.extUrl);
+          if (originalField && extension?.[originalField] == null && extension?.[`_${originalField}`]) {
+            // A metadata-only primitive still represents a value choice after conversion.
+            restriction.__$valueField = RestrictionNumericUtil.expectedField(type, restriction.operator);
+          } else {
+            delete restriction.__$valueField;
+          }
+        });
       }
+      // The base table also updates dataType during row emissions; keep the last
+      // type event separately so those emissions cannot hide a deliberate change.
+      previousType = type;
       initializedType = true;
       this.updateSelectedOptions(restrictions);
+      // Rebuilding array rows emits intermediate partial arrays. Do not synchronize
+      // those with extensions: a not-yet-built bound would be removed with its metadata.
+      initializing = true;
       this.formProperty.setValue(restrictions, true);
+      initializing = false;
+      if(typeChanged) this.formProperty.updateValueAndValidity(false, true);
     });
     this.subscriptions.push(sub);
-    let initializing = false;
-    let updating = false;
     sub = this.extensionsService.extensionsObservable.subscribe((extensions) => {
       if(!updating) {
         // Initialization. Set up the widget reading the values from extensions.
@@ -199,7 +220,9 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
         // Its old rows must not rewrite the outgoing item's extension value[x] fields.
         // formProperty => __$restricions. Read all user actions, but not initialization.
         this.updateSelectedOptions(restrictionsArray); // Reset cache.
-        const extensions = this.extensionsService.getExtensionsValue();
+        // Keep the live schema-form objects unchanged until all rows have been rewritten.
+        // Intermediate parent emissions can otherwise rebuild the remaining old value properties.
+        const extensions = copy(this.extensionsService.getExtensionsValue());
         const changed = this.updateRelevantExtensions(extensions, restrictionsArray);
         if(changed) {
           updating = true;
@@ -399,13 +422,7 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
         if ((restriction.__$valueField || restriction.__$valueType ||
           (numeric && RestrictionNumericUtil.issue(this.dataType, option, restriction.value))) &&
           originalText === (restriction.value ?? '')) value = extension[valueField];
-        const valueFields = Object.keys(extension).filter((key) => /^value/.test(key));
-        if(valueFields.length !== 1 || valueFields[0] !== valueField ||
-          extension[valueField] !== value) {
-          valueFields.forEach((key) => delete extension[key]);
-          extension[valueField] = value;
-          changed = true;
-        }
+        changed = RestrictionNumericUtil.updateValue(extension, valueField, value) || changed;
       }
       else {
         extensions.push({url: extUrl, [valueField]: value} as fhir.Extension);
@@ -431,13 +448,12 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
   private updateMimeExtensions(extensions: fhir.Extension[], restrictions: any[]): boolean {
     const desired = restrictions.map(restriction => {
       const original = this.mimeExtensions.get(restriction.__$extensionId);
-      const extension: fhir.Extension = {...(original || {url: EXTENSION_URL_MIME_TYPE})};
+      const extension: fhir.Extension = copy(original || {url: EXTENSION_URL_MIME_TYPE});
       const field = restriction.__$valueField || 'valueCode';
       const originalText = extension[field] === null || extension[field] === undefined ? '' : String(extension[field]);
       const value = (restriction.__$valueField || restriction.__$valueType) && originalText === restriction.value
         ? extension[field] : restriction.value;
-      Object.keys(extension).filter(key => /^value/.test(key)).forEach(key => delete extension[key]);
-      extension[field] = value;
+      RestrictionNumericUtil.updateValue(extension, field, value);
       if (!original) {
         restriction.__$extensionId = String(this.nextMimeExtensionId++);
         const row = (this.formProperty.properties as PropertyGroup[]).find(property => property.value === restriction);
@@ -495,7 +511,7 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
         ret.__$extensionId = String(this.nextMimeExtensionId++);
         this.mimeExtensions.set(ret.__$extensionId, ext);
       }
-      if(field !== valField.fieldName) ret.__$valueField = field;
+      if(field !== valField.fieldName || (!(field in ext) && `_${field}` in ext)) ret.__$valueField = field;
       const numericType = RestrictionNumericUtil.importedNumericType(this.dataType, operator, ext[field]);
       if (numericType) ret.__$valueType = numericType;
       // The textbox needs display text, but that must not validate or rewrite an imported

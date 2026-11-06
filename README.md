@@ -36,10 +36,17 @@ questions is not yet supported.
 
 When a supported, active restriction extension contains multiple `value[x]` fields,
 import review shows which field and value will be kept and which will be removed.
+This includes a competing primitive represented only by its `_value[x]` metadata;
+a scalar and its matching companion count as one value choice.
 Continuing keeps the field matching the expected value type (for example,
 `valueInteger` for an integer question's Maximum value), or the first value field
 if the expected field is missing. The retained value is still flagged for correction
 if invalid. Canceling the import leaves the current form unchanged.
+
+Changing a restriction's value type moves its primitive metadata to the matching
+`_value[x]` companion, preserving its ID and nested extensions. Removing a restriction
+also removes its metadata. Values that cannot be converted exactly remain flagged
+for correction rather than being rounded or truncated.
 
 For numeric questions, validation also checks whether any answer within the allowed
 value range can fit the Maximum length. Length counts input characters, including

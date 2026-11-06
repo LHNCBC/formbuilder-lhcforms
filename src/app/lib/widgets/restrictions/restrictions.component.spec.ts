@@ -57,6 +57,48 @@ describe('RestrictionsComponent imported empty numeric strings', () => {
   });
 });
 
+describe('RestrictionsComponent primitive metadata migration', () => {
+  for (const [type, from, to, text, value] of [
+    ['integer', 'valueDecimal', 'valueInteger', '2', 2],
+    ['decimal', 'valueInteger', 'valueDecimal', '2.5', 2.5],
+    ['integer', 'valueDecimal', 'valueInteger', '2.1', '2.1']
+  ] as const) {
+    it(`should migrate ${from} metadata when rewriting a ${type} maximum to ${text}`, () => {
+      const component = Object.create(RestrictionsComponent.prototype) as RestrictionsComponent;
+      component.dataType = type;
+      component.formProperty = {root: {getProperty: () => ({value: type})}} as any;
+      const metadata = {id: 'keep', extension: [{url: 'http://example.org/note', valueString: 'Keep note'}]};
+      const url = 'http://hl7.org/fhir/StructureDefinition/maxValue';
+      const extensions: any[] = [{url, [from]: 2, [`_${from}`]: metadata}];
+      component.updateOptionExtensions(extensions, 'maxValue', [{operator: 'maxValue', value: text}]);
+      expect(extensions).toEqual([{url, [to]: value, [`_${to}`]: metadata}]);
+      component.updateOptionExtensions(extensions, 'maxValue', []);
+      expect(extensions).toEqual([]);
+    });
+  }
+
+  it('should migrate the corrected MIME row metadata without changing its neighboring occurrence', () => {
+    const component = Object.create(RestrictionsComponent.prototype) as RestrictionsComponent;
+    component.dataType = 'attachment';
+    (component as any).mimeExtensions = new Map();
+    (component as any).nextMimeExtensionId = 0;
+    component.formProperty = {properties: [], root: {getProperty: () => ({value: 'attachment'})}} as any;
+    const url = 'http://hl7.org/fhir/StructureDefinition/mimeType';
+    const extensions: any[] = [
+      {url, valueString: 'application/pdf', _valueString: {id: 'corrected-row'}},
+      {url, valueCode: 'image/png', _valueCode: {id: 'neighbor'}}
+    ];
+    const rows = extensions.map(extension => component.getRestrictionValue(extension));
+    delete rows[0].__$valueField;
+    rows[0].value = 'image/jpeg';
+    component.updateOptionExtensions(extensions, 'mimeType', rows);
+    expect(extensions).toEqual([
+      {url, valueCode: 'image/jpeg', _valueCode: {id: 'corrected-row'}},
+      {url, valueCode: 'image/png', _valueCode: {id: 'neighbor'}}
+    ]);
+  });
+});
+
 describe('RestrictionsComponent MIME occurrence metadata', () => {
   let component: RestrictionsComponent;
   const url = 'http://hl7.org/fhir/StructureDefinition/mimeType';

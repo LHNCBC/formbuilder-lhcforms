@@ -123,7 +123,7 @@ export class RestrictionImportService {
           if (!url) return;
           const occurrence = restriction.operator === 'mimeType' ? mimeOccurrence++ : 0;
           const extension = item.extension.filter(extension => extension.url === url)[occurrence];
-          const fields = Object.keys(extension).filter(field => /^value[A-Z]/.test(field));
+          const fields = RestrictionNumericUtil.valueFields(extension);
           if (fields.length < 2) return;
           const keepField = RestrictionNumericUtil.valueField(extension,
             RestrictionNumericUtil.expectedField(item.type, restriction.operator));

@@ -4,6 +4,48 @@ import {Util} from './util';
 const url = (name: string) => `http://hl7.org/fhir/StructureDefinition/${name}`;
 
 describe('numeric restriction input', () => {
+  it('should count a primitive scalar and its metadata as one value choice', () => {
+    const extension: any = {url: url('maxValue'), valueInteger: 2,
+      _valueInteger: {id: 'integer'}, _valueDecimal: {id: 'decimal'}};
+    expect(Numeric.valueFields(extension)).toEqual(['valueInteger', 'valueDecimal']);
+    expect(Numeric.valueField(extension, 'valueDecimal')).toBe('valueDecimal');
+  });
+
+  for (const [from, to, value] of [
+    ['valueDecimal', 'valueInteger', 2], ['valueInteger', 'valueDecimal', 2.1],
+    ['valueString', 'valueCode', 'application/pdf'], ['valueCode', 'valueString', '[A-Z]+']
+  ] as const) {
+    it(`should migrate primitive metadata from ${from} to ${to} when the value is rewritten`, () => {
+      const metadata = {id: 'keep-id', extension: [{url: 'http://example.org/note', valueString: 'Keep this note'}]};
+      const extension: any = {url: 'http://example.org/restriction', id: 'extension-id',
+        [from]: 2, [`_${from}`]: metadata};
+      expect(Numeric.updateValue(extension, to, value)).toBeTrue();
+      expect(extension).toEqual({url: 'http://example.org/restriction', id: 'extension-id',
+        [to]: value, [`_${to}`]: metadata});
+      expect(Numeric.updateValue(extension, to, value)).toBeFalse();
+    });
+  }
+
+  it('should keep metadata-only primitives without introducing an undefined scalar', () => {
+    const extension: any = {url: url('regex'), _valueString: {id: 'keep'}};
+    expect(Numeric.updateValue(extension, 'valueString', undefined)).toBeFalse();
+    expect(extension).toEqual({url: url('regex'), _valueString: {id: 'keep'}});
+  });
+
+  it('should retain competing metadata-only choices until import review, including during R4/R5 conversion', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [{
+      linkId: 'q', type: 'integer', extension: [{
+        url: url('maxValue'), valueInteger: 2, _valueInteger: {id: 'keep'}, _valueDecimal: {id: 'review-before-removing'}
+      }]
+    }]};
+    const original = structuredClone(source);
+    expect(Util.convertToQuestionnaireJSON(source).item).toEqual(original.item);
+    const r5 = Util.convertQuestionnaire(source, 'R5');
+    expect(r5.item).toEqual(original.item);
+    expect(Util.convertQuestionnaire(r5, 'R4').item).toEqual(original.item);
+    expect(source).toEqual(original);
+  });
+
   it('should distinguish an imported empty JSON string from a deliberately cleared numeric textbox', () => {
     for (const [type, operator] of [
       ['integer', 'maxValue'], ['decimal', 'minValue'], ['string', 'maxLength'],
