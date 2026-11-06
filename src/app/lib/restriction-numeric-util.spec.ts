@@ -65,6 +65,37 @@ describe('numeric restriction input', () => {
     }
   });
 
+  it('should retain numeric type errors for arrays whose textbox representation is blank', () => {
+    for (const original of [[], [null], ['']]) {
+      for (const [type, operator] of [
+        ['integer', 'maxValue'], ['decimal', 'minValue'], ['string', 'maxLength'],
+        ['text', 'minLength'], ['attachment', 'maxSize']
+      ]) {
+        const marker = Numeric.importedNumericType(type, operator, original);
+        expect(marker).toBe('object');
+        for (const display of ['', undefined, null]) {
+          expect(Numeric.issue(type, operator, display, undefined, marker)?.message)
+            .toBe(`${Numeric.NAMES[operator]} must be a JSON number, but the imported value is an object or list. Re-enter the value to correct it.`);
+          expect(Numeric.issue(type, operator, display)).toBeNull();
+        }
+      }
+    }
+  });
+
+  it('should leave absent and null numeric values in the normal cleanup path', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {linkId: 'absent', type: 'integer', extension: [{url: url('maxValue'), _valueInteger: {id: 'keep'}}]},
+      {linkId: 'null', type: 'integer', maxLength: null, extension: [{url: url('maxValue'), valueInteger: null}]}
+    ]};
+    const output = Util.convertToQuestionnaireJSON(source);
+    expect(output.item).toEqual([
+      {linkId: 'absent', type: 'integer', extension: [{url: url('maxValue'), _valueInteger: {id: 'keep'}}]},
+      {linkId: 'null', type: 'integer', extension: [{url: url('maxValue')}]}
+    ]);
+    expect(source.item[1].maxLength).toBeNull();
+    expect(source.item[1].extension[0].valueInteger).toBeNull();
+  });
+
   it('should preserve empty numeric JSON strings through cleanup, autosave, and R4/R5 conversion', () => {
     const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [
       {linkId: 'integer', type: 'integer', extension: [{url: url('maxValue'), valueInteger: '', id: 'integer'}]},

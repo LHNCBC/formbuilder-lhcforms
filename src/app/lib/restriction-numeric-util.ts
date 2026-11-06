@@ -150,7 +150,8 @@ export class RestrictionNumericUtil {
   /**
    * Validate a numeric restriction's storage field, syntax, range, and precision.
    * After checking the storage field, treat null, undefined, and unmarked empty strings as removal.
-   * An imported empty JSON string retains its type marker until explicitly edited.
+   * Imported non-numeric values retain their type marker until explicitly edited,
+   * including arrays whose textbox representation is empty.
    * @param type - FHIR Questionnaire item type.
    * @param operator - Restriction operator to validate.
    * @param value - Restriction value to validate.
@@ -167,14 +168,14 @@ export class RestrictionNumericUtil {
     // Schema-form can omit the empty display string from an emitted row. Its imported
     // type marker still distinguishes that row from a deliberately cleared textbox.
     const empty = value === null || value === undefined || value === '';
-    const importedEmptyString = empty && valueType === 'string';
-    if (empty && !importedEmptyString) return null;
+    const importedEmptyValue = empty && !!valueType && valueType !== 'number';
+    if (empty && !importedEmptyValue) return null;
     const length = operator === 'minLength' || operator === 'maxLength';
     const integer = length || type === 'integer';
     const number = this.parse(value, integer);
     const valid = number !== null && (!(length || operator === 'maxSize') || number >= 0) &&
       (operator !== 'maxSize' || number <= this.SIZE_MAX);
-    if (valid || importedEmptyString) {
+    if (valid || importedEmptyValue) {
       if (valueType && valueType !== 'number') {
         const description = {string: 'text', boolean: 'a true/false value', object: 'an object or list'}[valueType]
           || 'a non-numeric value';
@@ -388,7 +389,8 @@ export class RestrictionNumericUtil {
       // Leave empty entries to the operation, which removes them during cleanup.
       if (!item || typeof item !== 'object') return;
       const entry: typeof retained[number] = {tag: null, hasId: 'id' in item, id: item.id, extensions: []};
-      if (this.issue(item.type, 'maxLength', item.maxLength, undefined, typeof item.maxLength)) {
+      if (this.issue(item.type, 'maxLength', item.maxLength, undefined,
+        this.importedNumericType(item.type, 'maxLength', item.maxLength))) {
         entry.maxLength = item.maxLength;
         item.maxLength = 0;
       }
@@ -422,7 +424,8 @@ export class RestrictionNumericUtil {
           return;
         }
         const info = this.extensionField(item.type, extension);
-        if (info && (valueFields.length > 1 || this.issue(item.type, info.operator, extension[info.field], info.field, typeof extension[info.field]))) {
+        if (info && (valueFields.length > 1 || this.issue(item.type, info.operator, extension[info.field], info.field,
+          this.importedNumericType(item.type, info.operator, extension[info.field])))) {
           retainValueFields();
           // A valid placeholder keeps the extension and its metadata in the normal cleanup path.
           extension[this.expectedField(item.type, info.operator)] = 0;
