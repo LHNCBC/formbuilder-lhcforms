@@ -298,6 +298,19 @@ describe('ExtensionsService', () => {
 
   describe('updateExtension', () => {
 
+    it('should preserve an imported empty MIME code and primitive metadata while cleaning unrelated empty fields', () => {
+      const metadata = {id: 'mime-metadata', extension: [{url: 'http://example.org/note', valueString: 'Keep this note'}]};
+      const result: any = service.updateExtension({url: EXTENSION_URL_MIME_TYPE,
+        valueCode: '', id: 'empty-mime', _valueCode: metadata, extension: []});
+      expect(result.valueCode).toBe('');
+      expect(result.id).toBe('empty-mime');
+      expect(result._valueCode).toEqual(metadata);
+      expect(result.extension).toBeUndefined();
+      expect(result.__$isValueX).toBeTrue();
+      expect(result.__$valueType).toBe('valueCode');
+      expect(result.__$stringify).toBe('""');
+    });
+
     for (const [url, field] of [
       [EXTENSION_URL_MAX_VALUE, 'valueInteger'], [EXTENSION_URL_MIN_VALUE, 'valueDecimal'],
       [EXTENSION_URL_MIN_LENGTH, 'valueInteger'], [EXTENSION_URL_MAX_SIZE, 'valueDecimal']

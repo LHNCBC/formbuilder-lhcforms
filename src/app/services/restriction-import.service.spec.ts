@@ -31,6 +31,23 @@ describe('RestrictionImportService', () => {
     };
   }
 
+  for (const accept of [true, false]) {
+    it(`should review an empty MIME code and ${accept ? 'preserve it on continuing' : 'leave the source intact on canceling'}`, async () => {
+      modal.open.and.returnValue({componentInstance: instance, result: Promise.resolve(accept), hidden: of(undefined)} as any);
+      const input = questionnaire([
+        {url: EXTENSION_URL_MIME_TYPE, valueCode: '', id: 'empty', _valueCode: {id: 'keep'}},
+        {url: EXTENSION_URL_MIME_TYPE, valueCode: 'application/pdf', id: 'neighbor'}
+      ]);
+      const original = structuredClone(input);
+      const resolved = await service.resolve(input);
+      expect(modal.open).toHaveBeenCalledTimes(1);
+      expect(instance.issues.length).toBe(1);
+      expect(instance.issues[0].messages).toEqual(['MIME type cannot be empty.']);
+      expect(resolved).toEqual(accept ? original : null);
+      expect(input).toEqual(original);
+    });
+  }
+
   it('should review an extra primitive represented only by its companion metadata', async () => {
     const input = questionnaire([{url: EXTENSION_URL_MAX_VALUE, valueInteger: 2,
       _valueInteger: {id: 'keep'}, _valueDecimal: {id: 'remove'}} as any]);

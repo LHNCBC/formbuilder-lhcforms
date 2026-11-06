@@ -517,9 +517,9 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
       const numericType = RestrictionNumericUtil.importedNumericType(this.dataType, operator, ext[field]);
       if (numericType) ret.__$valueType = numericType;
       // The textbox needs display text, but that must not validate or rewrite an imported
-      // non-string primitive. Its original value remains in the extension until edited.
+      // non-string primitive or empty MIME code. Keep the original until explicitly edited.
       if(['regex', 'mimeType'].includes(operator) && ext[field] !== null && ext[field] !== undefined &&
-        typeof ext[field] !== 'string') ret.__$valueType = typeof ext[field];
+        (typeof ext[field] !== 'string' || (operator === 'mimeType' && ext[field] === ''))) ret.__$valueType = typeof ext[field];
     }
     return ret;
   }

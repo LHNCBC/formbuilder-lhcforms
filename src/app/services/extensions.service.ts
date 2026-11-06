@@ -616,7 +616,7 @@ export class ExtensionsService {
       const actualTextField = expectedTextField && RestrictionNumericUtil.valueField(newValue, expectedTextField);
       const mismatchedTextField = actualTextField && actualTextField !== expectedTextField;
       const whitespaceText = expectedTextField && typeof newValue[expectedTextField] === 'string' &&
-        newValue[expectedTextField] !== '' && !newValue[expectedTextField].trim();
+        (newValue.url === EXTENSION_URL_MIME_TYPE || newValue[expectedTextField] !== '') && !newValue[expectedTextField].trim();
       const nonTextValue = expectedTextField && newValue[expectedTextField] !== null &&
         newValue[expectedTextField] !== undefined && typeof newValue[expectedTextField] !== 'string';
       const retainedValue = mismatchedTextField ? {field: actualTextField, value: newValue[actualTextField]}

@@ -4,6 +4,26 @@ import {Util} from './util';
 const url = (name: string) => `http://hl7.org/fhir/StructureDefinition/${name}`;
 
 describe('numeric restriction input', () => {
+  it('should retain empty MIME codes and metadata through cleanup, autosave, and R4/R5 conversion', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [{
+      linkId: 'upload', type: 'attachment', extension: [
+        {url: url('mimeType'), valueCode: '', id: 'empty', _valueCode: {id: 'keep',
+          extension: [{url: 'http://example.org/note', valueString: 'Keep this note'}]}},
+        {url: url('mimeType'), valueCode: 'application/pdf', id: 'neighbor'},
+        {url: url('mimeType'), valueCode: '', id: 'another-empty'}
+      ]
+    }]};
+    const original = structuredClone(source);
+    for (const includeInactive of [false, true]) {
+      const cleaned = Util.convertToQuestionnaireJSON(source, includeInactive);
+      expect(cleaned.item).toEqual(original.item);
+      const r5 = Util.convertQuestionnaire(cleaned, 'R5');
+      expect(r5.item).toEqual(original.item);
+      expect(Util.convertQuestionnaire(r5, 'R4').item).toEqual(original.item);
+      expect(source).toEqual(original);
+    }
+  });
+
   it('should count a primitive scalar and its metadata as one value choice', () => {
     const extension: any = {url: url('maxValue'), valueInteger: 2,
       _valueInteger: {id: 'integer'}, _valueDecimal: {id: 'decimal'}};

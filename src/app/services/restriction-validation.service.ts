@@ -192,6 +192,8 @@ export class RestrictionValidationService {
         }
         const valueType = RestrictionNumericUtil.importedNumericType(item.type, info.operator, extension[field]);
         if (valueType) row.__$valueType = valueType;
+        // A present empty code is invalid imported data, unlike a cleared editor row.
+        if (mime && extension[field] === '') row.__$valueType = 'string';
         rows.push(row);
         seen.add(info.operator);
       }
@@ -238,7 +240,9 @@ export class RestrictionValidationService {
       const mismatch = RestrictionNumericUtil.fieldMismatch(type, 'mimeType', row.__$valueField);
       return row.operator === 'mimeType' && (mismatch || row.__$valueType || (row.value !== null && row.value !== undefined && row.value !== '' && !isValidMimeType(row.value)))
         ? [{kind: 'mime' as const, operator: 'mimeType' as const, rowIndex,
-            message: mismatch || (!row.__$valueType && typeof row.value === 'string' && !row.value.trim()
+            message: mismatch || (row.__$valueType === 'string' && (row.value === null || row.value === undefined || row.value === '')
+              ? 'MIME type cannot be empty.'
+              : !row.__$valueType && typeof row.value === 'string' && !row.value.trim()
               ? 'MIME type cannot contain only whitespace.'
               : 'Enter a valid MIME type, such as application/pdf or image/png.')}] : [];
     });

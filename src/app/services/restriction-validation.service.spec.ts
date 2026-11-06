@@ -98,6 +98,33 @@ describe('RestrictionValidationService', () => {
     }
   });
 
+  it('should flag imported empty MIME codes without flagging absent codes or metadata-only primitives', () => {
+    const item: any = {linkId: 'upload', type: 'attachment', extension: [
+      {url: EXTENSION_URL_MIME_TYPE, valueCode: '', id: 'empty'},
+      {url: EXTENSION_URL_MIME_TYPE, valueCode: 'application/pdf', id: 'valid'},
+      {url: EXTENSION_URL_MIME_TYPE, id: 'absent'},
+      {url: EXTENSION_URL_MIME_TYPE, _valueCode: {id: 'metadata-only'}},
+      {url: EXTENSION_URL_MIME_TYPE, valueCode: null}
+    ]};
+    const original = structuredClone(item);
+    const imported = service.rowsInItem(item);
+    expect(imported.find(row => row.operator === 'mimeType').__$valueType).toBe('string');
+    expect(service.findAllInQuestionnaire({item: [item]} as any).map(issue => issue.message))
+      .toEqual(['MIME type cannot be empty.']);
+    expect(service.fieldErrors('attachment', imported).map(error => error.message))
+      .toEqual(['MIME type cannot be empty.']);
+    expect(item).toEqual(original);
+  });
+
+  it('should keep an imported empty MIME code invalid when its display is omitted, until explicitly cleared', () => {
+    for (const value of ['', null, undefined]) {
+      const row = {operator: 'mimeType', value, __$valueType: 'string'};
+      expect(service.findMime('attachment', [row]).map(issue => issue.message)).toEqual(['MIME type cannot be empty.']);
+      delete row.__$valueType;
+      expect(service.findMime('attachment', [row])).toEqual([]);
+    }
+  });
+
   for (const type of ['integer', 'decimal']) {
     it(`should mark both ${type} value and length fields when no answer can fit`, () => {
       const restrictions = [{operator: 'minValue', value: '100'}, {operator: 'maxLength', value: '2'}];

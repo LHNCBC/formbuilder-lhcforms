@@ -7,7 +7,7 @@ export interface RestrictionRow {
   value: unknown;
   /** Original value field retained until this restriction is explicitly edited. */
   __$valueField?: string;
-  /** Original JSON type retained when it differs from the required primitive, until explicitly edited. */
+  /** Original JSON type retained for invalid imported values, until explicitly edited. */
   __$valueType?: string;
 }
 
@@ -414,7 +414,7 @@ export class RestrictionNumericUtil {
         const expected = operator && this.expectedField(item.type, operator);
         const field = operator && this.valueField(extension, expected);
         const whitespaceText = operator && typeof extension[expected] === 'string' &&
-          extension[expected] !== '' && !extension[expected].trim();
+          (operator === 'mimeType' || extension[expected] !== '') && !extension[expected].trim();
         const nonTextValue = operator && extension[expected] !== null && extension[expected] !== undefined &&
           typeof extension[expected] !== 'string';
         if (operator && (valueFields.length > 1 || this.fieldMismatch(item.type, operator, field) || whitespaceText || nonTextValue)) {

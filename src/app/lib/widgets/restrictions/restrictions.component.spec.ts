@@ -113,27 +113,29 @@ describe('RestrictionsComponent MIME occurrence metadata', () => {
     component.formProperty = {properties: [], root: {getProperty: () => ({value: 'attachment'})}} as any;
   });
 
-  for (const field of ['valueCode', 'valueString']) {
-    it(`should preserve an imported MIME array in ${field} when schema-form omits its blank display`, () => {
-      const extensions: any[] = [
-        {url, [field]: [], id: 'array', [`_${field}`]: {id: 'primitive-array'}},
-        {url, valueCode: 'application/pdf', id: 'neighbor', _valueCode: {id: 'primitive-neighbor'}}
-      ];
-      const expected = structuredClone(extensions);
-      const rows = extensions.map(extension => component.getRestrictionValue(extension));
-      delete rows[0].value;
-      expect(component.updateOptionExtensions(extensions, 'mimeType', rows)).toBeFalse();
-      component.updateOptionExtensions(extensions, 'maxSize', [{operator: 'maxSize', value: '1024'}]);
-      expect(extensions).toEqual([...expected, {url: 'http://hl7.org/fhir/StructureDefinition/maxSize', valueDecimal: 1024}]);
+  for (const original of [[], '']) {
+    for (const field of ['valueCode', 'valueString']) {
+      it(`should preserve an imported MIME ${typeof original} in ${field} when schema-form omits its blank display`, () => {
+        const extensions: any[] = [
+          {url, [field]: original, id: 'array', [`_${field}`]: {id: 'primitive-array'}},
+          {url, valueCode: 'application/pdf', id: 'neighbor', _valueCode: {id: 'primitive-neighbor'}}
+        ];
+        const expected = structuredClone(extensions);
+        const rows = extensions.map(extension => component.getRestrictionValue(extension));
+        delete rows[0].value;
+        expect(component.updateOptionExtensions(extensions, 'mimeType', rows)).toBeFalse();
+        component.updateOptionExtensions(extensions, 'maxSize', [{operator: 'maxSize', value: '1024'}]);
+        expect(extensions).toEqual([...expected, {url: 'http://hl7.org/fhir/StructureDefinition/maxSize', valueDecimal: 1024}]);
 
-      // An explicit correction clears the import marker and updates only that occurrence.
-      delete rows[0].__$valueType;
-      delete rows[0].__$valueField;
-      rows[0].value = 'image/png';
-      component.updateOptionExtensions(extensions, 'mimeType', rows);
-      expect(extensions[0]).toEqual({url, valueCode: 'image/png', id: 'array', _valueCode: {id: 'primitive-array'}});
-      expect(extensions[1]).toEqual(expected[1]);
-    });
+        // An explicit correction clears the import marker and updates only that occurrence.
+        delete rows[0].__$valueType;
+        delete rows[0].__$valueField;
+        rows[0].value = 'image/png';
+        component.updateOptionExtensions(extensions, 'mimeType', rows);
+        expect(extensions[0]).toEqual({url, valueCode: 'image/png', id: 'array', _valueCode: {id: 'primitive-array'}});
+        expect(extensions[1]).toEqual(expected[1]);
+      });
+    }
   }
 
   for (const removed of [0, 1, 2]) {
