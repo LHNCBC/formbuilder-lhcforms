@@ -60,6 +60,35 @@ for (const original of ['', []]) {
 }
 
 describe('RestrictionsComponent primitive metadata migration', () => {
+  for (const type of ['integer', 'decimal']) {
+    for (const original of [[], '', '2']) {
+      it(`should retain imported ${JSON.stringify(original)} and metadata when migrating a maximum to ${type}`, () => {
+        const component = Object.create(RestrictionsComponent.prototype) as RestrictionsComponent;
+        component.dataType = type;
+        component.formProperty = {root: {getProperty: () => ({value: type})}} as any;
+        const from = type === 'integer' ? 'valueDecimal' : 'valueInteger';
+        const to = type === 'integer' ? 'valueInteger' : 'valueDecimal';
+        const metadata = {id: 'note', extension: [{url: 'https://example.org/note', valueString: 'Keep this note'}]};
+        const url = 'http://hl7.org/fhir/StructureDefinition/maxValue';
+        const extensions: any[] = [{url, id: 'maximum', [from]: original, [`_${from}`]: metadata}];
+        const row: any = {operator: 'maxValue', __$valueType: typeof original};
+        // Schema-form omits a blank display string from the emitted row.
+        if (String(original)) row.value = String(original);
+        component.updateOptionExtensions(extensions, 'maxValue', [row]);
+        expect(extensions).toEqual([{url, id: 'maximum', [to]: original, [`_${to}`]: metadata}]);
+        expect(component.updateOptionExtensions(extensions, 'maxValue', [row])).toBeFalse();
+
+        // Explicit correction clears the imported type marker; removal also removes metadata.
+        delete row.__$valueType;
+        row.value = '6';
+        component.updateOptionExtensions(extensions, 'maxValue', [row]);
+        expect(extensions).toEqual([{url, id: 'maximum', [to]: 6, [`_${to}`]: metadata}]);
+        component.updateOptionExtensions(extensions, 'maxValue', []);
+        expect(extensions).toEqual([]);
+      });
+    }
+  }
+
   for (const [type, from, to, text, value] of [
     ['integer', 'valueDecimal', 'valueInteger', '2', 2],
     ['decimal', 'valueInteger', 'valueDecimal', '2.5', 2.5],

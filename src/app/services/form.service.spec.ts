@@ -356,23 +356,26 @@ describe('FormService', () => {
     });
   });
 
-  it('should distinguish imported empty Extension codes from absent and null codes in schema-form models', () => {
-    const schema: ISchema = JSON.parse(JSON.stringify(service.getExtensionSchema()));
-    SchemaPreprocessor.preprocess(schema);
-    const codeChoice = {url: 'http://hl7.org/fhir/StructureDefinition/mimeType', id: 'keep',
-      __$isValueX: true, __$valueType: 'valueCode', __$valueTypeCategory: '__$valueTypePrimitive',
-      __$valueTypePrimitive: 'valueCode', _valueCode: {id: 'metadata'}};
-    const empty = CommonTestingModule.createProperty(schema, {...codeChoice, valueCode: ''});
-    expect(empty.value.valueCode).toBe('');
-    expect(empty.value._valueCode.id).toBe('metadata');
-    // Parent emissions during unrelated edits must also retain the empty code.
-    empty.searchProperty('/id').setValue('edited', false);
-    expect(empty.value.valueCode).toBe('');
-    for (const input of [codeChoice, {...codeChoice, valueCode: null}]) {
-      const absent = CommonTestingModule.createProperty(schema, input);
-      expect('valueCode' in absent.value).toBeFalse();
-    }
-  });
+  for (const field of ['valueBase64Binary', 'valueCanonical', 'valueCode', 'valueDate', 'valueDateTime',
+    'valueId', 'valueInstant', 'valueMarkdown', 'valueOid', 'valueString', 'valueTime', 'valueUri', 'valueUrl', 'valueUuid']) {
+    it(`should distinguish imported empty Extension ${field} from absent and null values in schema-form models`, () => {
+      const schema: ISchema = JSON.parse(JSON.stringify(service.getExtensionSchema()));
+      SchemaPreprocessor.preprocess(schema);
+      const choice = {url: 'http://hl7.org/fhir/StructureDefinition/mimeType', id: 'keep',
+        __$isValueX: true, __$valueType: field, __$valueTypeCategory: '__$valueTypePrimitive',
+        __$valueTypePrimitive: field, [`_${field}`]: {id: 'metadata'}};
+      const empty = CommonTestingModule.createProperty(schema, {...choice, [field]: ''});
+      expect(empty.value[field]).toBe('');
+      expect(empty.value[`_${field}`].id).toBe('metadata');
+      // Parent emissions during unrelated edits must also retain the empty primitive.
+      empty.searchProperty('/id').setValue('edited', false);
+      expect(empty.value[field]).toBe('');
+      for (const input of [choice, {...choice, [field]: null}]) {
+        const absent = CommonTestingModule.createProperty(schema, input);
+        expect(field in absent.value).toBeFalse();
+      }
+    });
+  }
 
   it('should retain primitive metadata in inline and referenced Attachment schema-form models', () => {
     const extensionSchema = service.getExtensionSchema();

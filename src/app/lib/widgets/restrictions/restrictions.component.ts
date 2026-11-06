@@ -418,10 +418,13 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
           : this.getValue(restriction.value, fieldInfo.fieldType);
       if(index < extensionIndices.length) {
         const extension = extensions[extensionIndices[index]];
-        const originalText = extension[valueField] === null || extension[valueField] === undefined ? '' : String(extension[valueField]);
+        // Imported non-numeric primitives retain their original JSON value during a
+        // data-type change; the destination field may not exist until the rewrite.
+        const originalField = restriction.__$valueType ? RestrictionNumericUtil.valueField(extension, valueField) : valueField;
+        const originalText = extension[originalField] === null || extension[originalField] === undefined ? '' : String(extension[originalField]);
         if ((restriction.__$valueField || restriction.__$valueType ||
           (numeric && RestrictionNumericUtil.issue(this.dataType, option, restriction.value))) &&
-          originalText === (restriction.value ?? '')) value = extension[valueField];
+          originalText === (restriction.value ?? '')) value = extension[originalField];
         changed = RestrictionNumericUtil.updateValue(extension, valueField, value) || changed;
       }
       else {

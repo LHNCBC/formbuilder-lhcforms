@@ -43,6 +43,7 @@
           "pattern": "^\\S*$",
           "type": "string"
         },
+        // Null fallbacks preserve imported empty text values without treating absent primitives as present.
         "_valueBase64Binary": {
           "$ref": "#/definitions/Element",
           "widget": {"id": "hidden"}
@@ -50,7 +51,8 @@
         "valueBase64Binary": {
           "description": "Value of extension - must be one of a constrained set of the data types (see [Extensibility](extensibility.html) for a list).",
           "pattern": "^(\\s*([0-9a-zA-Z\\+/=]){4}\\s*)+$",
-          "type": "string"
+          "type": ["string", "null"],
+          "widget": {"id": "textarea"}
         },
         "_valueBoolean": {
           "$ref": "#/definitions/Element",
@@ -68,7 +70,8 @@
         "valueCanonical": {
           "description": "Value of extension - must be one of a constrained set of the data types (see [Extensibility](extensibility.html) for a list).",
           "pattern": "^\\S*$",
-          "type": "string"
+          "type": ["string", "null"],
+          "widget": {"id": "url"}
         },
         "_valueCode": {
           "$ref": "#/definitions/Element",
@@ -88,7 +91,8 @@
         "valueDate": {
           "description": "Value of extension - must be one of a constrained set of the data types (see [Extensibility](extensibility.html) for a list).",
           "pattern": "^([0-9]([0-9]([0-9][1-9]|[1-9]0)|[1-9]00)|[1-9]000)(-(0[1-9]|1[0-2])(-(0[1-9]|[1-2][0-9]|3[0-1]))?)?$",
-          "type": "string"
+          "type": ["string", "null"],
+          "widget": {"id": "date"}
         },
         "_valueDateTime": {
           "$ref": "#/definitions/Element",
@@ -97,7 +101,8 @@
         "valueDateTime": {
           "description": "Value of extension - must be one of a constrained set of the data types (see [Extensibility](extensibility.html) for a list).",
           "pattern": "^([0-9]([0-9]([0-9][1-9]|[1-9]0)|[1-9]00)|[1-9]000)(-(0[1-9]|1[0-2])(-(0[1-9]|[1-2][0-9]|3[0-1])(T([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?(Z|(\\+|-)((0[0-9]|1[0-3]):[0-5][0-9]|14:00)))?)?)?$",
-          "type": "string"
+          "type": ["string", "null"],
+          "widget": {"id": "dateTime"}
         },
         "_valueDecimal": {
           "$ref": "#/definitions/Element",
@@ -115,7 +120,8 @@
         "valueId": {
           "description": "Value of extension - must be one of a constrained set of the data types (see [Extensibility](extensibility.html) for a list).",
           "pattern": "^[A-Za-z0-9\\-\\.]{1,64}$",
-          "type": "string"
+          "type": ["string", "null"],
+          "widget": {"id": "string"}
         },
         "_valueInstant": {
           "$ref": "#/definitions/Element",
@@ -124,7 +130,8 @@
         "valueInstant": {
           "description": "Value of extension - must be one of a constrained set of the data types (see [Extensibility](extensibility.html) for a list).",
           "pattern": "^([0-9]([0-9]([0-9][1-9]|[1-9]0)|[1-9]00)|[1-9]000)-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])T([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?(Z|(\\+|-)((0[0-9]|1[0-3]):[0-5][0-9]|14:00))$",
-          "type": "string"
+          "type": ["string", "null"],
+          "widget": {"id": "instant"}
         },
         "_valueInteger": {
           "$ref": "#/definitions/Element",
@@ -142,7 +149,8 @@
         "valueMarkdown": {
           "description": "Value of extension - must be one of a constrained set of the data types (see [Extensibility](extensibility.html) for a list).",
           "pattern": "^[ \\r\\n\\t\\S]+$",
-          "type": "string"
+          "type": ["string", "null"],
+          "widget": {"id": "textarea"}
         },
         "_valueOid": {
           "$ref": "#/definitions/Element",
@@ -151,7 +159,8 @@
         "valueOid": {
           "description": "Value of extension - must be one of a constrained set of the data types (see [Extensibility](extensibility.html) for a list).",
           "pattern": "^urn:oid:[0-2](\\.(0|[1-9][0-9]*))+$",
-          "type": "string"
+          "type": ["string", "null"],
+          "widget": {"id": "string"}
         },
         "_valuePositiveInt": {
           "$ref": "#/definitions/Element",
@@ -169,7 +178,8 @@
         "valueString": {
           "description": "Value of extension - must be one of a constrained set of the data types (see [Extensibility](extensibility.html) for a list).",
           "pattern": "^[ \\r\\n\\t\\S]+$",
-          "type": "string"
+          "type": ["string", "null"],
+          "widget": {"id": "string"}
         },
         "_valueTime": {
           "$ref": "#/definitions/Element",
@@ -178,7 +188,8 @@
         "valueTime": {
           "description": "Value of extension - must be one of a constrained set of the data types (see [Extensibility](extensibility.html) for a list).",
           "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?$",
-          "type": "string"
+          "type": ["string", "null"],
+          "widget": {"id": "time"}
         },
         "_valueUnsignedInt": {
           "$ref": "#/definitions/Element",
@@ -196,7 +207,8 @@
         "valueUri": {
           "description": "Value of extension - must be one of a constrained set of the data types (see [Extensibility](extensibility.html) for a list).",
           "pattern": "^\\S*$",
-          "type": "string"
+          "type": ["string", "null"],
+          "widget": {"id": "url"}
         },
         "_valueUrl": {
           "$ref": "#/definitions/Element",
@@ -205,7 +217,8 @@
         "valueUrl": {
           "description": "Value of extension - must be one of a constrained set of the data types (see [Extensibility](extensibility.html) for a list).",
           "pattern": "^\\S*$",
-          "type": "string"
+          "type": ["string", "null"],
+          "widget": {"id": "url"}
         },
         "_valueUuid": {
           "$ref": "#/definitions/Element",
@@ -214,7 +227,8 @@
         "valueUuid": {
           "description": "Value of extension - must be one of a constrained set of the data types (see [Extensibility](extensibility.html) for a list).",
           "pattern": "^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-          "type": "string"
+          "type": ["string", "null"],
+          "widget": {"id": "string"}
         },
         "valueAddress": {
           "description": "Value of extension - must be one of a constrained set of the data types (see [Extensibility](extensibility.html) for a list).",
