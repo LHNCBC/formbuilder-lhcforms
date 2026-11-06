@@ -396,6 +396,49 @@ describe('FormService', () => {
     }
   });
 
+  it('should retain ids and nested extensions on every Extension primitive value in schema-form models', () => {
+    const values = {
+      valueBase64Binary: 'Zg==', valueBoolean: false, valueCanonical: 'https://example.org/Questionnaire/example',
+      valueCode: 'example', valueDate: '2026-01-01', valueDateTime: '2026-01-01T00:00:00Z',
+      valueDecimal: 2.1, valueId: 'example', valueInstant: '2026-01-01T00:00:00Z', valueInteger: 0,
+      valueMarkdown: 'Example', valueOid: 'urn:oid:1.2.3', valuePositiveInt: 1, valueString: 'Example',
+      valueTime: '12:00:00', valueUnsignedInt: 0, valueUri: 'https://example.org/uri',
+      valueUrl: 'https://example.org/url', valueUuid: 'urn:uuid:12345678-1234-1234-1234-123456789abc'
+    };
+    const schema: ISchema = JSON.parse(JSON.stringify(service.getExtensionSchema()));
+    SchemaPreprocessor.preprocess(schema);
+    for (const [field, value] of Object.entries(values)) {
+      const metadata = {id: `${field}-metadata`, extension: [{
+        url: 'https://example.org/StructureDefinition/note', valueString: 'Keep this note',
+        _valueString: {id: 'nested-primitive-metadata'}
+      }]};
+      const property = CommonTestingModule.createProperty(schema, {
+        url: 'https://example.org/StructureDefinition/example',
+        __$isValueX: true, __$valueType: field, __$valueTypeCategory: '__$valueTypePrimitive',
+        __$valueTypePrimitive: field, [field]: value, [`_${field}`]: metadata
+      });
+      expect(property.value[field]).withContext(field).toEqual(value);
+      const cleaned = JSON.parse(JSON.stringify(property.value));
+      Util.eliminateEmptyFields(cleaned);
+      expect(cleaned[`_${field}`]).withContext(field).toEqual(metadata);
+      expect(property.searchProperty(`/_${field}`).schema.widget.id).withContext(field).toBe('hidden');
+    }
+  });
+
+  it('should retain primitive metadata when the scalar value is absent', () => {
+    const schema: ISchema = JSON.parse(JSON.stringify(service.getExtensionSchema()));
+    SchemaPreprocessor.preprocess(schema);
+    const metadata = {extension: [{
+      url: 'http://hl7.org/fhir/StructureDefinition/data-absent-reason', valueCode: 'unknown'
+    }]};
+    const property = CommonTestingModule.createProperty(schema, {
+      url: 'https://example.org/StructureDefinition/example',
+      __$isValueX: true, __$valueType: 'valueString', __$valueTypeCategory: '__$valueTypePrimitive',
+      __$valueTypePrimitive: 'valueString', _valueString: metadata
+    });
+    expect(property.value._valueString).toEqual(metadata);
+  });
+
   describe('LHC-Forms configuration file', () => {
     it('should return the trimmed source and version', () => {
       expect(FormService.parseLFormsConfig(JSON.stringify({

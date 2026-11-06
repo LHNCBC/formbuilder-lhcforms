@@ -187,9 +187,14 @@ describe('SchemaService', () => {
       });
       expect(schema.definitions.Extension.properties.valueAttachment.properties._data.widget.id)
         .toBe('hidden');
+      expect(schema.definitions.Extension.properties._valueString).toEqual({
+        $ref: '#/definitions/Element', widget: {id: 'hidden'}
+      });
     }
     expect(extSchema.properties.valueAttachment.properties._url.widget.id).toBe('hidden');
     expect(itemSchema.properties._type).toBeUndefined();
-    expect(extSchema.properties._valueString).toBeUndefined();
+    expect(extSchema.properties._valueString).toEqual({
+      $ref: '#/definitions/Element', widget: {id: 'hidden'}
+    });
   });
 });
