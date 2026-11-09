@@ -61,7 +61,7 @@ for (const version of ['R4', 'R5']) {
     await PWUtils.clickTreeNode(page, 'Fractional maximum');
     await page.getByRole('combobox', {name: /^Data type/}).selectOption({label: 'integer'});
     expected.item[5].type = 'integer';
-    move(expected.item[5].extension[0], 'valueDecimal', 'valueInteger', '2.1');
+    move(expected.item[5].extension[0], 'valueDecimal', 'valueInteger', 2.1);
     await expect(maximum).toHaveValue('2.1');
     await expect(maximum).toHaveAttribute('aria-invalid', 'true');
     await assertItems();

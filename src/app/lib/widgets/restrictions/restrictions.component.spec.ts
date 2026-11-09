@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { RestrictionsComponent } from './restrictions.component';
+import {RestrictionNumericUtil} from '../../restriction-numeric-util';
 
 xdescribe('RestrictionsComponent', () => {
   let component: RestrictionsComponent;
@@ -60,6 +61,31 @@ for (const original of ['', []]) {
 }
 
 describe('RestrictionsComponent primitive metadata migration', () => {
+  for (const operator of ['minValue', 'maxValue']) {
+    for (const original of [2.1, 2147483648, '2.1']) {
+      it(`should retain the JSON type of ${JSON.stringify(original)} through an integer/decimal ${operator} round trip`, () => {
+        const component = Object.create(RestrictionsComponent.prototype) as RestrictionsComponent;
+        component.formProperty = {root: {getProperty: () => ({value: component.dataType})}} as any;
+        const url = `http://hl7.org/fhir/StructureDefinition/${operator}`;
+        const metadata = {id: 'note', extension: [{url: 'https://example.org/note', valueString: 'Keep this note'}]};
+        const extensions: any[] = [{url, id: 'bound', valueDecimal: original, _valueDecimal: metadata}];
+        for (const type of ['integer', 'decimal']) {
+          component.dataType = type;
+          const row = component.getRestrictionValue(extensions[0]);
+          // A deliberate question type change selects the destination value field.
+          delete row.__$valueField;
+          component.updateOptionExtensions(extensions, operator, [row]);
+          const field = type === 'integer' ? 'valueInteger' : 'valueDecimal';
+          expect(extensions).toEqual([{url, id: 'bound', [field]: original, [`_${field}`]: metadata}]);
+        }
+        const row = component.getRestrictionValue(extensions[0]);
+        const issue = RestrictionNumericUtil.issue('decimal', operator, row.value, row.__$valueField, row.__$valueType);
+        if (typeof original === 'number') expect(issue).toBeNull();
+        else expect(issue?.message).toContain('imported value is text');
+      });
+    }
+  }
+
   for (const type of ['integer', 'decimal']) {
     for (const original of [[], '', '2']) {
       it(`should retain imported ${JSON.stringify(original)} and metadata when migrating a maximum to ${type}`, () => {

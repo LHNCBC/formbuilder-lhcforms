@@ -418,9 +418,10 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
           : this.getValue(restriction.value, fieldInfo.fieldType);
       if(index < extensionIndices.length) {
         const extension = extensions[extensionIndices[index]];
-        // Imported non-numeric primitives retain their original JSON value during a
-        // data-type change; the destination field may not exist until the rewrite.
-        const originalField = restriction.__$valueType ? RestrictionNumericUtil.valueField(extension, valueField) : valueField;
+        // Resolve the source choice even when a type change has not created the destination.
+        // Retain an incompatible number as a number so switching back can validate it again;
+        // imported non-numeric values keep their original JSON type until explicitly edited.
+        const originalField = RestrictionNumericUtil.valueField(extension, valueField);
         const originalText = extension[originalField] === null || extension[originalField] === undefined ? '' : String(extension[originalField]);
         if ((restriction.__$valueField || restriction.__$valueType ||
           (numeric && RestrictionNumericUtil.issue(this.dataType, option, restriction.value))) &&
