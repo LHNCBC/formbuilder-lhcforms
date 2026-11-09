@@ -51,10 +51,30 @@ describe('ExtensionObjComponent primitive metadata choices', () => {
     });
   }
 
-  it('should keep metadata-only primitives unchanged while initializing the dialog', () => {
-    const original = {url, _valueString: metadata};
-    initialize(original);
-    expect(output()).toEqual(original);
+  for (const field of ['valueString', 'valueInteger', 'valueDecimal', 'valueBoolean']) {
+    it(`should initialize metadata-only ${field} in primitive mode without adding a scalar`, () => {
+      const original = {url, [`_${field}`]: metadata};
+      initialize(original);
+      const root = component.sfFormRootProperty;
+      expect(root.getProperty('__$isValueX').value).toBeTrue();
+      expect(root.getProperty('__$valueTypePrimitive').value).toBe(field);
+      expect(output()).toEqual(original);
+    });
+  }
+
+  it('should remove a metadata-only primitive when explicitly switching to nested extensions', () => {
+    initialize({url, _valueInteger: metadata});
+    const root = component.sfFormRootProperty;
+    expect(root.getProperty('__$isValueX').value).toBeTrue();
+    root.getProperty('__$isValueX').setValue(false, false);
+    root.getProperty('extension').reset([{url: 'child', valueString: 'nested'}], false);
+    expect(output()).toEqual({url, extension: [{url: 'child', valueString: 'nested'}]});
+  });
+
+  it('should move a metadata-only primitive to a newly selected primitive type', () => {
+    initialize({url, _valueInteger: metadata});
+    component.sfFormRootProperty.getProperty('__$valueTypePrimitive').setValue('valueString', false);
+    expect(output()).toEqual({url, _valueString: metadata});
   });
 
   it('should move metadata through repeated primitive selections without modifying the input model', () => {

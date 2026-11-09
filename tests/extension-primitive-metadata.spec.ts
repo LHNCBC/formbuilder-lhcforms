@@ -13,11 +13,10 @@ const fixture = () => ({resourceType: 'Questionnaire', status: 'draft', title: '
   {url: 'https://example.org/item', id: 'item', valueString: 'item text', _valueString: note('item-note')}
 ]}]});
 
-async function initialize(page: Page) {
+async function initialize(page: Page, expected: any = fixture()) {
   await page.route(/\/StructureDefinition(?:\?|\/)/, route => route.fulfill({json: {resourceType: 'Bundle', type: 'searchset', entry: []}}));
   await page.goto('/');
   await new MainPO(page).loadFLPage();
-  const expected: any = fixture();
   await page.locator('input[type="file"]').setInputFiles({name: 'extension-metadata.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(expected))});
   await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue(expected.title);
@@ -60,6 +59,40 @@ function move(extension: any, from: string, to: string, value: any) {
 }
 
 for (const version of ['R4', 'R5']) {
+  test(`should preserve a metadata-only primitive until explicitly choosing nested extensions in ${version}`, async ({page}, testInfo) => {
+    test.setTimeout(60000);
+    const expected = await initialize(page, JSON.parse(await fs.readFile('tests/fixtures/extension-metadata-only.json', 'utf8')));
+    const exportExtension = async (name: string) => {
+      const downloading = page.waitForEvent('download');
+      await PWUtils.clickMenuBarDropdownItem(page, 'Export', `Export to file in FHIR ${version} format`);
+      const path = testInfo.outputPath(`${name}.${version}.json`);
+      await (await downloading).saveAs(path);
+      return JSON.parse(await fs.readFile(path, 'utf8')).extension;
+    };
+
+    let dialog = await openExtension(page, 'form', 0);
+    await expect(PWUtils.getRadioButton(page, 'Value or extension?', 'Use a value type', dialog)).toBeChecked();
+    await expect(dialog.getByRole('combobox', {name: 'Primitive Type'})).toHaveValue(/valueInteger$/);
+    await expect(dialog.getByRole('button', {name: 'Add new extension', exact: true})).not.toBeVisible();
+    await expect(dialog.getByRole('button', {name: 'Save and close', exact: true})).toBeDisabled();
+    await dialog.getByRole('button', {name: 'Discard changes', exact: true}).click();
+    await expect(dialog).toBeHidden();
+    expect(await exportExtension('unchanged-metadata-only')).toEqual(expected.extension);
+
+    dialog = await openExtension(page, 'form', 0);
+    await PWUtils.clickRadioButton(page, 'Value or extension?', 'Use an extension', dialog);
+    await dialog.getByRole('button', {name: 'Add new extension', exact: true}).click();
+    const child = page.locator('lfb-extension-dlg').last();
+    await child.getByLabel('Url', {exact: true}).fill('https://example.org/child');
+    await child.locator('input[id^="valueString"]').fill('Child extension value');
+    await save(child);
+    await save(dialog);
+    expect(await exportExtension('nested-extension')).toEqual([{
+      url: expected.extension[0].url,
+      extension: [{url: 'https://example.org/child', valueString: 'Child extension value'}]
+    }]);
+  });
+
   test(`should migrate metadata in form, item, and nested Extension dialogs through ${version} export and reimport`, async ({page}, testInfo) => {
     test.setTimeout(60000);
     const expected = await initialize(page);

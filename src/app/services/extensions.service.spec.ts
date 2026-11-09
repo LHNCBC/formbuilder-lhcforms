@@ -298,6 +298,34 @@ describe('ExtensionsService', () => {
 
   describe('updateExtension', () => {
 
+    for (const field of ['valueString', 'valueInteger', 'valueDecimal', 'valueBoolean']) {
+      it(`should recognize metadata-only ${field} as a primitive choice without adding a scalar`, () => {
+        const metadata = {id: 'primitive-note', extension: [{url: 'http://example.org/note', valueString: 'Keep this note'}]};
+        const result: any = service.updateExtension({url: 'http://example.org/custom', [`_${field}`]: metadata});
+        expect(result.__$isValueX).toBeTrue();
+        expect(result.__$valueType).toBe(field);
+        expect(result.__$valueTypeCategory).toBe('__$primitiveType');
+        expect(result.__$primitiveType).toBe(field);
+        expect(result.__$stringify).toBe(JSON.stringify(metadata));
+        expect(result[`_${field}`]).toEqual(metadata);
+        expect(field in result).toBeFalse();
+      });
+    }
+
+    it('should keep preferring an existing scalar over a competing metadata-only choice', () => {
+      const result: any = service.updateExtension({url: 'http://example.org/custom',
+        _valueInteger: {id: 'competing-note'}, valueString: 'Existing value'} as any);
+      expect(result.__$valueType).toBe('valueString');
+      expect(result.__$stringify).toBe('"Existing value"');
+    });
+
+    it('should ignore empty primitive companions after cleanup', () => {
+      const result: any = service.updateExtension({url: 'http://example.org/custom',
+        _valueInteger: {id: '', extension: []}} as any);
+      expect(result._valueInteger).toBeUndefined();
+      expect(result.__$isValueX).toBeFalse();
+    });
+
     it('should preserve an imported empty MIME code and primitive metadata while cleaning unrelated empty fields', () => {
       const metadata = {id: 'mime-metadata', extension: [{url: 'http://example.org/note', valueString: 'Keep this note'}]};
       const result: any = service.updateExtension({url: EXTENSION_URL_MIME_TYPE,

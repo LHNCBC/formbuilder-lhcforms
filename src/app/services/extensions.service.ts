@@ -629,16 +629,18 @@ export class ExtensionsService {
       if (retainedValue) delete newValue[retainedValue.field];
       Util.eliminateEmptyFields(newValue);
       if (retainedValue) newValue[retainedValue.field] = retainedValue.value;
+      // A primitive can exist through its metadata companion without a scalar value.
+      // Keep the existing scalar preference for malformed imports with competing choices.
       const valueX = Object.keys(newValue).find((key) => {
         return key.startsWith('value');
-      });
+      }) || RestrictionNumericUtil.valueFields(newValue)[0];
       newValue['__$isValueX'] = !!valueX;
       if(newValue['__$isValueX']) {
         newValue['__$valueType'] = valueX;
         const categoryMap = this.schemaService.valueXCategoryMap;
         newValue[categoryMap[valueX]] = valueX;
         newValue['__$valueTypeCategory'] = categoryMap[valueX];
-        newValue['__$stringify'] = JSON.stringify(newValue[valueX]);
+        newValue['__$stringify'] = JSON.stringify(valueX in newValue ? newValue[valueX] : newValue[`_${valueX}`]);
       }
       else {
         delete newValue[newValue['__$valueTypeCategory']];
