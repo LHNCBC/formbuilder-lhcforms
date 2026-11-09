@@ -1,5 +1,6 @@
 import fhir from 'fhir/r4';
 import copy from 'fast-copy';
+import {ExtensionValueUtil} from './extension-value-util';
 import {EXTENSION_URL_MAX_SIZE, EXTENSION_URL_MAX_VALUE, EXTENSION_URL_MIME_TYPE, EXTENSION_URL_MIN_LENGTH, EXTENSION_URL_MIN_VALUE, EXTENSION_URL_REGEX} from './constants/constants';
 
 export interface RestrictionRow {
@@ -307,10 +308,9 @@ export class RestrictionNumericUtil {
     const fields = this.valueFields(extension);
     if (fields.length === 1 && fields[0] === field && extension[field] === value) return false;
     const previousField = this.valueField(extension, field);
-    const metadata = extension[`_${previousField}`];
-    Object.keys(extension).filter(key => /^_?value[A-Z]/.test(key)).forEach(key => delete extension[key]);
+    ExtensionValueUtil.movePrimitiveMetadata(extension, previousField, field);
+    Object.keys(extension).filter(key => /^value[A-Z]/.test(key)).forEach(key => delete extension[key]);
     if (value !== undefined) extension[field] = value;
-    if (metadata !== undefined) extension[`_${field}`] = metadata;
     return true;
   }
 

@@ -17,6 +17,8 @@ import {ExtensionsService} from '../../../services/extensions.service';
 import {FormService} from '../../../services/form.service';
 import {TableService} from "../../../services/table.service";
 import {Subscription} from "rxjs";
+import copy from 'fast-copy';
+import {ExtensionValueUtil} from '../../extension-value-util';
 
 export interface DuplicateUrlErrorState {
   url: string;
@@ -65,6 +67,8 @@ export class ExtensionObjComponent implements AfterViewInit, OnDestroy {
 
   extSchema = this.formService.getExtensionSchema();
   sfFormRootProperty: PropertyGroup;
+  private initializingChoices = true;
+  private updatingChoice = false;
 
   ngAfterViewInit() {
     this.sfFormRootProperty = this.sfForm.rootProperty as PropertyGroup;
@@ -82,6 +86,16 @@ export class ExtensionObjComponent implements AfterViewInit, OnDestroy {
       this.subscriptions.push(sub);
     });
     this.handler(this.sfFormRootProperty.getProperty('__$valueTypeCategory').value);
+    const useValue = this.sfFormRootProperty.getProperty('__$isValueX');
+    let previousUseValue = useValue.value;
+    this.subscriptions.push(useValue.valueChanges.subscribe(value => {
+      const changed = previousUseValue !== value;
+      previousUseValue = value;
+      if (changed && value === false && !this.updatingChoice) {
+        this.updateValueChoice();
+      }
+    }));
+    this.initializingChoices = false;
     this.updateUrlValidationError();
     this.cdr.detectChanges();
   }
@@ -125,9 +139,36 @@ export class ExtensionObjComponent implements AfterViewInit, OnDestroy {
   handler (typeCategory: string)  {
     const valueXProp = this.sfFormRootProperty.getProperty('__$valueType');
     const categoryTypeProp = this.sfFormRootProperty.getProperty(typeCategory);
-    if (categoryTypeProp.visible && categoryTypeProp.value !== valueXProp.value) {
-      valueXProp.setValue(categoryTypeProp.value, false);
+    if (!this.updatingChoice && categoryTypeProp.visible && categoryTypeProp.value !== valueXProp.value) {
+      if (this.initializingChoices) valueXProp.setValue(categoryTypeProp.value, false);
+      else this.updateValueChoice(categoryTypeProp.value);
     }
+  }
+
+  /** Publish a complete choice change after moving or removing the previous primitive's metadata. */
+  private updateValueChoice(field?: string): void {
+    const root = this.sfFormRootProperty;
+    const valueType = root.getProperty('__$valueType');
+    const value = copy(root.value) as fhir.Extension;
+    // A metadata-only primitive may have no scalar for the dialog's helper fields to identify.
+    const previousField = /^value[A-Z]/.test(valueType.value) ? valueType.value
+      : Object.keys(value).find(key => /^_value[A-Z]/.test(key))?.slice(1);
+    const companion = field && `_${field}`;
+    const primitiveField = companion && root.schema.properties[companion] ? field : undefined;
+    ExtensionValueUtil.movePrimitiveMetadata(value, previousField, primitiveField);
+    this.updatingChoice = true;
+    try {
+      Object.keys(root.properties).filter(key => /^_value[A-Z]/.test(key)).forEach(key => {
+        root.getProperty(key).reset(value[key] ?? null, true);
+      });
+      if (companion && value[companion] !== undefined && !root.getProperty(companion)) {
+        root.setValue({[companion]: value[companion]}, true);
+      }
+      if (field) valueType.setValue(field, true);
+    } finally {
+      this.updatingChoice = false;
+    }
+    root.updateValueAndValidity(false, true);
   }
 
   /**
@@ -135,6 +176,7 @@ export class ExtensionObjComponent implements AfterViewInit, OnDestroy {
    * @param value
    */
   handleChange(value: fhir.Extension) {
+    if (this.updatingChoice) return;
     this.extensionsService.updateExtension(value);
     this.changed.emit(value);
   }
