@@ -3,6 +3,7 @@ import {of} from 'rxjs';
 import {NgbModal} from '@ng-bootstrap/ng-bootstrap';
 import fhir from 'fhir/r4';
 import {RestrictionImportService} from './restriction-import.service';
+import {RestrictionNumericUtil} from '../lib/restriction-numeric-util';
 import {
   EXTENSION_URL_MAX_SIZE, EXTENSION_URL_MAX_VALUE, EXTENSION_URL_MIME_TYPE,
   EXTENSION_URL_MIN_LENGTH, EXTENSION_URL_MIN_VALUE, EXTENSION_URL_REGEX
@@ -30,6 +31,19 @@ describe('RestrictionImportService', () => {
       }]
     };
   }
+
+  it('should review imported numeric strings even when the file includes an editor input marker', async () => {
+    const input = questionnaire([{url: EXTENSION_URL_MAX_VALUE, valueDecimal: '2.1',
+      [RestrictionNumericUtil.EDITOR_INPUT]: '2.1'} as any]);
+    input.item[0].item[0].type = 'decimal';
+    const original = structuredClone(input);
+    const resolved = await service.resolve(input);
+    expect(modal.open).toHaveBeenCalledTimes(1);
+    expect(instance.issues[0].messages[0]).toContain('imported value is text');
+    expect(resolved.item[0].item[0].extension[0].valueDecimal as unknown).toBe('2.1');
+    expect(resolved.item[0].item[0].extension[0][RestrictionNumericUtil.EDITOR_INPUT]).toBeUndefined();
+    expect(input).toEqual(original);
+  });
 
   for (const accept of [true, false]) {
     it(`should review an empty MIME code and ${accept ? 'preserve it on continuing' : 'leave the source intact on canceling'}`, async () => {

@@ -93,6 +93,9 @@ for (const version of ['R4', 'R5']) {
     await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue(expected.title);
     await PWUtils.clickMenuBarButton(page, 'Edit questions');
     await PWUtils.clickTreeNode(page, expected.item[0].text);
+    await PWUtils.clickMenuBarButton(page, 'Edit form attributes');
+    await PWUtils.clickMenuBarButton(page, 'Edit questions');
+    await PWUtils.clickTreeNode(page, expected.item[0].text);
     const rows = page.locator('lfb-restrictions tbody tr');
 
     for (const type of ['integer', 'decimal']) {

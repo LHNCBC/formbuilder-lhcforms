@@ -410,6 +410,7 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     restrictions.forEach((restriction, index) => {
       const numeric = RestrictionNumericUtil.isNumeric(this.dataType, option);
       const valueField = restriction.__$valueField || fieldInfo.fieldName;
+      const editorInput = numeric && !restriction.__$valueType && !restriction.__$valueField;
       let value = restriction.__$valueField
         ? valueField === 'valueInteger' ? RestrictionNumericUtil.parse(restriction.value, true) ?? restriction.value
           : valueField === 'valueDecimal' ? RestrictionNumericUtil.parse(restriction.value, false) ?? restriction.value
@@ -427,9 +428,12 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
           (numeric && RestrictionNumericUtil.issue(this.dataType, option, restriction.value))) &&
           originalText === (restriction.value ?? '')) value = extension[originalField];
         changed = RestrictionNumericUtil.updateValue(extension, valueField, value) || changed;
+        changed = RestrictionNumericUtil.updateEditorInput(extension, valueField, editorInput) || changed;
       }
       else {
-        extensions.push({url: extUrl, [valueField]: value} as fhir.Extension);
+        const extension = {url: extUrl, [valueField]: value} as fhir.Extension;
+        RestrictionNumericUtil.updateEditorInput(extension, valueField, editorInput);
+        extensions.push(extension);
         changed = true;
       }
     });
@@ -518,7 +522,8 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
         this.mimeExtensions.set(ret.__$extensionId, ext);
       }
       if(field !== valField.fieldName || (!(field in ext) && `_${field}` in ext)) ret.__$valueField = field;
-      const numericType = RestrictionNumericUtil.importedNumericType(this.dataType, operator, ext[field]);
+      const numericType = RestrictionNumericUtil.isEditorInput(ext, field) ? undefined
+        : RestrictionNumericUtil.importedNumericType(this.dataType, operator, ext[field]);
       if (numericType) ret.__$valueType = numericType;
       // The textbox needs display text, but that must not validate or rewrite an imported
       // non-string primitive or empty MIME code. Keep the original until explicitly edited.

@@ -128,7 +128,8 @@ describe('RestrictionsComponent primitive metadata migration', () => {
       const url = 'http://hl7.org/fhir/StructureDefinition/maxValue';
       const extensions: any[] = [{url, [from]: 2, [`_${from}`]: metadata}];
       component.updateOptionExtensions(extensions, 'maxValue', [{operator: 'maxValue', value: text}]);
-      expect(extensions).toEqual([{url, [to]: value, [`_${to}`]: metadata}]);
+      expect(extensions).toEqual([{url, [to]: value, [`_${to}`]: metadata,
+        ...(typeof value === 'string' ? {[RestrictionNumericUtil.EDITOR_INPUT]: value} : {})}]);
       component.updateOptionExtensions(extensions, 'maxValue', []);
       expect(extensions).toEqual([]);
     });
@@ -153,6 +154,44 @@ describe('RestrictionsComponent primitive metadata migration', () => {
       {url, valueCode: 'image/jpeg', _valueCode: {id: 'corrected-row'}},
       {url, valueCode: 'image/png', _valueCode: {id: 'neighbor'}}
     ]);
+  });
+});
+
+describe('RestrictionsComponent editor numeric input origin', () => {
+  for (const operator of ['minValue', 'maxValue']) {
+    for (const text of ['2.1', '1e3', '2147483648']) {
+      it(`should recognize reopened editor ${operator} ${text} and convert it when decimal is selected`, () => {
+        const component = Object.create(RestrictionsComponent.prototype) as RestrictionsComponent;
+        component.dataType = 'integer';
+        component.formProperty = {root: {getProperty: () => ({value: component.dataType})}} as any;
+        const url = `http://hl7.org/fhir/StructureDefinition/${operator}`;
+        const extensions: any[] = [];
+        component.updateOptionExtensions(extensions, operator, [{operator, value: text}]);
+        expect(extensions).toEqual([{url, valueInteger: text, [RestrictionNumericUtil.EDITOR_INPUT]: text}]);
+        const reopened = component.getRestrictionValue(structuredClone(extensions[0]));
+        expect(reopened.__$valueType).toBeUndefined();
+        expect(RestrictionNumericUtil.issue('integer', operator, reopened.value)).not.toBeNull();
+
+        component.dataType = 'decimal';
+        const row = component.getRestrictionValue(extensions[0]);
+        delete row.__$valueField;
+        component.updateOptionExtensions(extensions, operator, [row]);
+        expect(extensions).toEqual([{url, valueDecimal: Number(text)}]);
+      });
+    }
+  }
+
+  it('should save an explicit edit even when only the input origin changes', () => {
+    const component = Object.create(RestrictionsComponent.prototype) as RestrictionsComponent;
+    component.dataType = 'integer';
+    component.formProperty = {root: {getProperty: () => ({value: 'integer'})}} as any;
+    const extension: any = {url: 'http://hl7.org/fhir/StructureDefinition/maxValue', valueInteger: '2.1'};
+    const row = component.getRestrictionValue(extension);
+    expect(row.__$valueType).toBe('string');
+    delete row.__$valueType;
+    expect(component.updateOptionExtensions([extension], 'maxValue', [row])).toBeTrue();
+    expect(RestrictionNumericUtil.isEditorInput(extension, 'valueInteger')).toBeTrue();
+    expect(component.getRestrictionValue(extension).__$valueType).toBeUndefined();
   });
 });
 

@@ -2671,6 +2671,11 @@
             "id": "string"
           }
         },
+        "__$numericInput": {
+          "description": "Internal origin of numeric bound text, retained in editor state and removed from external outputs.",
+          "type": ["string", "null"],
+          "widget": {"id": "hidden"}
+        },
         "__$stringify": {
           // String representation of this extension.
           "description": "Value of the extension.",

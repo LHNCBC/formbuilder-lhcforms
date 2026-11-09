@@ -84,6 +84,10 @@ export class RestrictionImportService {
     let hasNumericErrors = false;
     const visit = (items: fhir.QuestionnaireItem[] = []) => {
       items?.forEach((item) => {
+        // External imports cannot claim an internal editor origin for numeric strings.
+        item.extension?.forEach(extension => {
+          if (extension) delete extension[RestrictionNumericUtil.EDITOR_INPUT];
+        });
         const rows = new Map<string, RestrictionImportIssue>();
         const rowFor = (operator: string, rowIndex?: number): RestrictionImportIssue => {
           const key = operator === 'mimeType' ? `${operator}:${rowIndex}` : operator;

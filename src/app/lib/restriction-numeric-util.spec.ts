@@ -4,6 +4,44 @@ import {Util} from './util';
 const url = (name: string) => `http://hl7.org/fhir/StructureDefinition/${name}`;
 
 describe('numeric restriction input', () => {
+  it('should retain editor input origin only in editor/autosave JSON and leave external values unchanged', () => {
+    const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [{
+      linkId: 'group', type: 'group', item: [{linkId: 'score', type: 'integer', extension: [{
+        url: url('maxValue'), valueInteger: '2.1', [Numeric.EDITOR_INPUT]: '2.1', _valueInteger: {id: 'note'}
+      }]}]
+    }]};
+    const original = structuredClone(source);
+    const saved = JSON.parse(JSON.stringify(Util.convertToQuestionnaireJSON(source, true)));
+    expect(saved.item).toEqual(original.item);
+    const external = Util.convertToQuestionnaireJSON(saved);
+    const expected = structuredClone(original.item);
+    delete expected[0].item[0].extension[0][Numeric.EDITOR_INPUT];
+    expect(external.item).toEqual(expected);
+    for (const version of ['R4', 'R5'] as const) {
+      const converted = Util.convertQuestionnaire(external, version);
+      expect(converted.item).toEqual(expected);
+      expect(JSON.stringify(converted)).not.toContain(Numeric.EDITOR_INPUT);
+    }
+    expect(source).toEqual(original);
+  });
+
+  for (const [urlValue, field, value, marker] of [
+    [url('maxValue'), 'valueInteger', '2.1', 'different'],
+    [url('maxValue'), 'valueInteger', '', ''],
+    [url('maxValue'), 'valueInteger', 2.1, '2.1'],
+    [url('maxValue'), 'valueString', '2.1', '2.1'],
+    ['https://example.org/custom', 'valueInteger', '2.1', '2.1']
+  ]) {
+    it(`should reject an inapplicable editor input origin for ${String(urlValue)} ${String(field)} ${JSON.stringify(value)}`, () => {
+      const extension: any = {url: urlValue, [String(field)]: value, [Numeric.EDITOR_INPUT]: marker};
+      expect(Numeric.isEditorInput(extension, String(field))).toBeFalse();
+      const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [{
+        linkId: 'score', type: 'integer', extension: [extension]
+      }]};
+      expect(JSON.stringify(Util.convertToQuestionnaireJSON(source, true))).not.toContain(Numeric.EDITOR_INPUT);
+    });
+  }
+
   it('should retain empty MIME codes and metadata through cleanup, autosave, and R4/R5 conversion', () => {
     const source: any = {resourceType: 'Questionnaire', status: 'draft', item: [{
       linkId: 'upload', type: 'attachment', extension: [

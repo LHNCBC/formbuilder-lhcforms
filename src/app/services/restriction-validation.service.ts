@@ -190,7 +190,8 @@ export class RestrictionValidationService {
         if (field !== RestrictionNumericUtil.expectedField(item.type, info.operator)) {
           row.__$valueField = field;
         }
-        const valueType = RestrictionNumericUtil.importedNumericType(item.type, info.operator, extension[field]);
+        const valueType = RestrictionNumericUtil.isEditorInput(extension, field) ? undefined
+          : RestrictionNumericUtil.importedNumericType(item.type, info.operator, extension[field]);
         if (valueType) row.__$valueType = valueType;
         // A present empty code is invalid imported data, unlike a cleared editor row.
         if (mime && extension[field] === '') row.__$valueType = 'string';

@@ -42,7 +42,8 @@ test.describe('resuming autosaved restriction errors', () => {
       await expect(minimum(page)).toHaveValue('10abc');
       await expect(minimum(page)).toHaveAttribute('aria-invalid', 'true');
       await expect(page.locator('tree-root fa-icon#error')).toHaveCount(1);
-      expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).item).toEqual(original.item);
+      const external = await page.evaluate(saved => window['fbUtil'].convertToQuestionnaireJSON(saved), original);
+      expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).item).toEqual(external.item);
 
       await PWUtils.clickMenuBarButton(page, 'Preview');
       const preview = page.locator('lfb-preview-dlg');

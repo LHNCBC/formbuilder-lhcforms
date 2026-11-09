@@ -23,6 +23,7 @@ export interface NumericRestrictionIssue {
 /** Strict numeric conversion and lossless handling of invalid restriction input. */
 export class RestrictionNumericUtil {
   static readonly ERROR_CODE = 'RESTRICTION_NUMBER_INVALID';
+  static readonly EDITOR_INPUT = '__$numericInput';
   static readonly INTEGER_MIN = -2147483648;
   static readonly INTEGER_MAX = 2147483647;
   static readonly SIZE_MAX = Number.MAX_SAFE_INTEGER;
@@ -60,6 +61,24 @@ export class RestrictionNumericUtil {
   static importedNumericType(type: string, operator: string, value: unknown): string | undefined {
     return this.isNumeric(type, operator) && value !== null && value !== undefined &&
       typeof value !== 'number' ? typeof value : undefined;
+  }
+
+  /** Recognize a saved editor input only while it matches the current numeric bound. */
+  static isEditorInput(extension: fhir.Extension, field: string): boolean {
+    return [EXTENSION_URL_MIN_VALUE, EXTENSION_URL_MAX_VALUE].includes(extension.url) &&
+      ['valueInteger', 'valueDecimal'].includes(field) && typeof extension[field] === 'string' &&
+      extension[field] !== '' && extension[this.EDITOR_INPUT] === extension[field];
+  }
+
+  /** Keep the origin of invalid bound text across editor resets; clear it after correction. */
+  static updateEditorInput(extension: fhir.Extension, field: string, editorInput: boolean): boolean {
+    const value = editorInput && [EXTENSION_URL_MIN_VALUE, EXTENSION_URL_MAX_VALUE].includes(extension.url) &&
+      ['valueInteger', 'valueDecimal'].includes(field) && typeof extension[field] === 'string' && extension[field] !== ''
+      ? extension[field] : undefined;
+    if (extension[this.EDITOR_INPUT] === value) return false;
+    if (value === undefined) delete extension[this.EDITOR_INPUT];
+    else extension[this.EDITOR_INPUT] = value;
+    return true;
   }
 
   /**
@@ -361,10 +380,11 @@ export class RestrictionNumericUtil {
    * @param source - Questionnaire to copy and process.
    * @param operation - Conversion or cleanup applied to the copy containing valid placeholders;
    * must keep item ids.
+   * @param keepEditorInput - Retain internal input origin for editor state and autosave cleanup.
    * @returns Operation result with retained restriction values, original field names, and original
    * item ids restored on every item derived from a tagged item, wherever matching extensions still exist.
    */
-  static preserve<T extends fhir.Questionnaire>(source: T, operation: (safe: T) => T): T {
+  static preserve<T extends fhir.Questionnaire>(source: T, operation: (safe: T) => T, keepEditorInput = false): T {
     const safe = copy(source);
     const retained: {tag: string; hasId: boolean; id: unknown; maxLength?: unknown; extensions: {url: string; occurrence: number; values: Record<string, unknown>}[]}[] = [];
     const usedIds = new Set<unknown>();
@@ -404,8 +424,9 @@ export class RestrictionNumericUtil {
         // are pruned, while temporarily replacing only the scalar choices.
         const valueKeys = Object.keys(extension).filter(key => /^value[A-Z]/.test(key));
         // Keep every competing field until import review can explain and resolve the conflict.
-        const retainValueFields = () => {
+        const retainValueFields = (editorInput = false) => {
           const values = Object.fromEntries(valueKeys.map(key => [key, extension[key]]));
+          if (editorInput) values[this.EDITOR_INPUT] = extension[this.EDITOR_INPUT];
           entry.extensions.push({url: extension.url, occurrence, values});
           valueKeys.forEach(key => delete extension[key]);
         };
@@ -426,7 +447,7 @@ export class RestrictionNumericUtil {
         const info = this.extensionField(item.type, extension);
         if (info && (valueFields.length > 1 || this.issue(item.type, info.operator, extension[info.field], info.field,
           this.importedNumericType(item.type, info.operator, extension[info.field])))) {
-          retainValueFields();
+          retainValueFields(keepEditorInput && this.isEditorInput(extension, info.field));
           // A valid placeholder keeps the extension and its metadata in the normal cleanup path.
           extension[this.expectedField(item.type, info.operator)] = 0;
         }

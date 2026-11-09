@@ -638,14 +638,14 @@ export class Util {
    * Prunes the questionnaire model using the following conditions:
    * . Removes 'empty' values from the object. Emptiness is defined in Util.isEmpty().
    *   The following are considered empty: undefined, null, {}, [], and  ''.
-   * . Removes anything with __$* keys.
+   * . Removes internal __$* keys from external outputs.
    * . Removes functions.
    * . Converts __$helpText to appropriate FHIR help text item.
    * . Converts enableWhen[x].question object to linkId.
    *
    * @param fhirQInternal - Questionnaire object used in the form builder.
-   * @param includeInactiveRestrictions - Retain inactive answer-list restrictions for editor state and autosave.
-   * External outputs omit them by default.
+   * @param includeInactiveRestrictions - Retain inactive answer-list restrictions and numeric input origin
+   * for editor state and autosave. External outputs omit them by default.
    */
   static convertToQuestionnaireJSON(fhirQInternal, includeInactiveRestrictions = false) {
     const source = includeInactiveRestrictions ? fhirQInternal : copy(fhirQInternal);
@@ -696,7 +696,7 @@ export class Util {
         });
       });
       return value;
-    });
+    }, includeInactiveRestrictions);
     // Apply FHIR canonical field ordering to the final output
     return Util.orderQuestionnaireFields(value);
   }
