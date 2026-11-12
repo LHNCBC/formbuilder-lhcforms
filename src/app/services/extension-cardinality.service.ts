@@ -77,7 +77,7 @@ export class ExtensionCardinalityService {
     if (localCardinality !== 'unknown') {
       return of({status: 'resolved', maxCardinality: localCardinality});
     }
-    if (!this.isAbsoluteCanonical(normalizedUrl)) {
+    if (!this.isAbsoluteUri(normalizedUrl)) {
       return of({status: 'unknown'});
     }
 
@@ -95,8 +95,10 @@ export class ExtensionCardinalityService {
 
     let lookup = this.lookupCache.get(cacheKey);
     if (!lookup) {
+      // Escape literal FHIR search separators before applying URL encoding.
+      const searchValue = this.fhirService.escapeSearchValue(normalizedUrl, 'uri');
       const query = 'StructureDefinition?'
-        + `url=${encodeURIComponent(normalizedUrl)}`
+        + `url=${encodeURIComponent(searchValue)}`
         + '&_count=100'
         + `&_format=${encodeURIComponent('application/fhir+json')}`;
       const fhirClient = this.fhirService.getSmartClient();
@@ -258,12 +260,17 @@ export class ExtensionCardinalityService {
   }
 
   /**
-   * Determine whether a URL is an absolute HTTP or HTTPS canonical URL.
+   * Determine whether an extension URL is an absolute URI.
+   *
+   * Relative child URLs identify components of their containing complex
+   * extension and must not be resolved as independent StructureDefinitions.
+   * Absolute logical identifiers such as URNs can still be discovered through
+   * the selected FHIR server's StructureDefinition.url search parameter.
    * @param url - URL to inspect.
-   * @returns True when the URL is an absolute HTTP or HTTPS URL.
+   * @returns True when the URL begins with an RFC 3986 URI scheme.
    */
-  private isAbsoluteCanonical(url: string): boolean {
-    return /^https?:\/\//i.test(url);
+  private isAbsoluteUri(url: string): boolean {
+    return /^[a-z][a-z0-9+.-]*:/i.test(url);
   }
 
   /**
