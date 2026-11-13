@@ -2,6 +2,21 @@
 
 This project follows [Semantic Versioning](http://semver.org/).
 
+## [12.12.0] 2026-11-10
+### Added
+- Support for Boolean checkboxes. Under "Question item control", choose
+  "Check-box", "Radio Button", or "Unspecified" to leave the control to the
+  renderer.
+  - A checkbox has two states (true and false) when the answer is required and
+    an explicit initial Boolean value is set. Otherwise, it has three states:
+    true, false, and unanswered. A computed initial value alone does not select
+    two-state mode.
+  - Both checkbox modes use the standard `questionnaire-itemControl` extension
+    with code `check-box`. Previewing both modes requires LHC-Forms 44.2.0 or
+    later; 44.1.0 supports three-state Boolean checkboxes only.
+  - The item editor shows the resulting checkbox mode as the required and
+    initial-value settings change, and notes when the preview renderer is too old.
+
 ## [12.11.0] 2026-10-27
 ### Added
 - Contained resources of any FHIR resource type. The Add menu of the form-level
