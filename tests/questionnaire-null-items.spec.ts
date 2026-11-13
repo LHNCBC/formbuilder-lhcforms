@@ -21,7 +21,7 @@ for (const sourceVersion of ['R4', 'R5']) {
       await PWUtils.clickMenuBarButton(page, 'Preview');
       const preview = page.locator('lfb-preview-dlg');
       await expect(preview).toBeVisible();
-      await preview.getByRole('tab', {name: 'View/Validate Questionnaire JSON', exact: true}).click();
+      await preview.getByRole('tab', {name: 'Questionnaire JSON', exact: true}).click();
       await preview.getByRole('tab', {name: 'R5 Version', exact: true}).click();
       await preview.getByRole('button', {name: 'Copy questionnaire to clipboard'}).click();
       const previewQuestionnaire = JSON.parse(await PWUtils.getClipboardContent(page));

@@ -106,7 +106,7 @@ test('should retain restriction values on their own questions when cleanup remov
   await expect(previewWarning.locator('tbody tr')).toHaveCount(1);
   await expect(previewWarning).toContainText('linkId: A');
   await expect(previewWarning).not.toContainText('linkId: B');
-  await page.getByText('View/Validate Questionnaire JSON', {exact: true}).first().click();
+  await page.getByRole('tab', {name: 'Questionnaire JSON', exact: true}).click();
   for (const version of ['R4', 'R5']) {
     await page.getByText(version + ' Version', {exact: true}).click();
     await page.getByRole('button', {name: 'Copy questionnaire to clipboard'}).click();
@@ -145,7 +145,7 @@ test('should warn for unvisited items and preserve invalid text in Preview, down
   await expect(warning(page)).not.toBeVisible();
   await page.locator('lfb-preview-dlg .preview-restriction-warning').getByRole('button', {name: 'Show issues', exact: true}).click();
   await expect(page.locator('lfb-preview-dlg .preview-restriction-warning tbody tr')).toHaveCount(5);
-  await page.getByText('View/Validate Questionnaire JSON', {exact: true}).first().click();
+  await page.getByRole('tab', {name: 'Questionnaire JSON', exact: true}).click();
   for (const version of ['R4', 'R5']) {
     await page.getByText(version + ' Version', {exact: true}).click();
     await page.getByRole('button', {name: 'Copy questionnaire to clipboard'}).click();

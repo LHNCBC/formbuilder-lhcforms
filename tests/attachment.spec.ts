@@ -1004,7 +1004,7 @@ test.describe('attachment data type', () => {
         const preview = page.locator('lfb-preview-dlg');
         await expect(preview.locator('.preview-restriction-warning')).toHaveCount(0);
         await expect(preview.locator('wc-lhc-form input[type="file"]').first()).toBeVisible();
-        await preview.getByRole('tab', {name: 'View/Validate Questionnaire JSON', exact: true}).click();
+        await preview.getByRole('tab', {name: 'Questionnaire JSON', exact: true}).click();
         await preview.getByRole('tab', {name: `${version} Version`, exact: true}).click();
         await preview.getByRole('button', {name: 'Copy questionnaire to clipboard'}).click();
         expectStoredSize(JSON.parse(await PWUtils.getClipboardContent(page)));
@@ -1167,7 +1167,7 @@ test.describe('attachment data type', () => {
       await expect(warning).toContainText('2 restriction issues.');
       await warning.getByRole('button', {name: 'Show issues', exact: true}).click();
       await expect(warning.locator('tbody td:last-child')).toHaveText(messages);
-      await preview.getByRole('tab', {name: 'View/Validate Questionnaire JSON', exact: true}).click();
+      await preview.getByRole('tab', {name: 'Questionnaire JSON', exact: true}).click();
       await preview.getByRole('tab', {name: `${version} Version`, exact: true}).click();
       await preview.getByRole('button', {name: 'Copy questionnaire to clipboard'}).click();
       expect(JSON.parse(await PWUtils.getClipboardContent(page)).item).toEqual(fixture.item);
@@ -1476,7 +1476,7 @@ test.describe('attachment data type', () => {
 
     // Open the preview dialog and switch to the rendered LForms widget.
     await PWUtils.clickMenuBarButton(page, 'Preview');
-    await page.getByRole('tab', { name: 'View Rendered Form' }).click();
+    await page.getByRole('tab', { name: 'Rendered Form' }).click();
 
     const form = page.locator('wc-lhc-form');
     await expect(form).toBeVisible({ timeout: 15000 });

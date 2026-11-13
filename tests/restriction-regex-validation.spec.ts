@@ -143,7 +143,7 @@ test('should warn for unvisited regex errors and preserve patterns and metadata 
   await expect(warning(page)).not.toBeVisible();
   await page.locator('lfb-preview-dlg .preview-restriction-warning').getByRole('button', {name: 'Show issues', exact: true}).click();
   await expect(page.locator('lfb-preview-dlg .preview-restriction-warning tbody tr')).toHaveCount(3);
-  await page.getByText('View/Validate Questionnaire JSON', {exact: true}).first().click();
+  await page.getByRole('tab', {name: 'Questionnaire JSON', exact: true}).click();
   for (const version of ['R4', 'R5']) {
     await page.getByText(version + ' Version', {exact: true}).click();
     await page.getByRole('button', {name: 'Copy questionnaire to clipboard'}).click();
@@ -184,7 +184,7 @@ test('should warn for unvisited regex errors and preserve patterns and metadata 
   }
   await expect(page.locator('tree-root fa-icon#error')).toHaveCount(0);
   await page.getByRole('button', {name: 'Preview', exact: true}).click();
-  await expect(page.getByText('View/Validate Questionnaire JSON', {exact: true})).toBeVisible();
+  await expect(page.getByRole('tab', {name: 'Questionnaire JSON', exact: true})).toBeVisible();
   await expect(warning(page)).not.toBeVisible();
   await expect(page.locator('lfb-preview-dlg .preview-restriction-warning')).toHaveCount(0);
 });

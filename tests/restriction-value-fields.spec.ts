@@ -70,7 +70,7 @@ for (const version of ['R4', 'R5']) {
     await expect(warning).toContainText('4 restriction issues.');
     await warning.getByRole('button', {name: 'Show issues', exact: true}).click();
     await expectIssues(warning);
-    await preview.getByRole('tab', {name: 'View/Validate Questionnaire JSON', exact: true}).click();
+    await preview.getByRole('tab', {name: 'Questionnaire JSON', exact: true}).click();
     await preview.getByRole('tab', {name: `${version} Version`, exact: true}).click();
     await preview.getByRole('button', {name: 'Copy questionnaire to clipboard'}).click();
     expect(JSON.parse(await PWUtils.getClipboardContent(page)).item).toEqual(fixture.item);

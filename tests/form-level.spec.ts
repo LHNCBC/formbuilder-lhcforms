@@ -66,6 +66,13 @@ const assertCodeField = async (page: Page, jsonPointerToCodeField: string) => {
   ]);
 };
 
+/**
+ * Search a mocked FHIR server by form title and open the first result.
+ *
+ * @param page - The Playwright page, with the FHIR server selection dialog open.
+ * @param titleSearchTerm - Title search term; also selects the mock response fixture
+ *   `fixtures/fhir-server-mock-response-<titleSearchTerm>.json`.
+ */
 const fhirSearch = async (page: Page, titleSearchTerm: string) => {
   const fixturePath = path.join(__dirname, 'fixtures', `fhir-server-mock-response-${titleSearchTerm}.json`);
   const fixture = await fs.readFile(fixturePath, 'utf-8');
@@ -80,7 +87,7 @@ const fhirSearch = async (page: Page, titleSearchTerm: string) => {
   await page.locator('#searchField1').selectOption('Form title only');
   await page.locator('#button-addon2').click();
   await expect(page.locator('div.list-group')).toBeVisible();
-  await page.locator('a.result-item').first().click();
+  await page.locator('button.result-item').first().click();
 };
 
 const saveDownload = async (download: Download, filePath: string) => {
@@ -443,7 +450,7 @@ test.describe('Home page', () => {
       const downloadedJson = await saveDownload(download, downloadPath);
 
       await PWUtils.clickMenuBarButton(page, 'Preview');
-      await page.getByText('View/Validate Questionnaire JSON').click();
+      await page.getByRole('tab', {name: 'Questionnaire JSON', exact: true}).click();
       await page.getByText('R4 Version').click();
       await page.getByRole('button', { name: 'Copy questionnaire to clipboard' }).click();
 
@@ -482,7 +489,7 @@ test.describe('Home page', () => {
 
       await PWUtils.clickMenuBarButton(page, 'Preview');
 
-      await page.getByText('View/Validate Questionnaire JSON').click();
+      await page.getByRole('tab', {name: 'Questionnaire JSON', exact: true}).click();
       await page.getByText('STU3 Version').click();
       await page.getByRole('button', { name: 'Copy questionnaire to clipboard' }).click();
 
@@ -508,7 +515,7 @@ test.describe('Home page', () => {
       const downloadedJson = await saveDownload(download, downloadPath);
 
       await PWUtils.clickMenuBarButton(page, 'Preview');
-      await page.getByText('View/Validate Questionnaire JSON').click();
+      await page.getByRole('tab', {name: 'Questionnaire JSON', exact: true}).click();
       await page.getByText('R4 Version').click();
       await page.getByRole('button', { name: 'Copy questionnaire to clipboard' }).click();
 
@@ -626,7 +633,7 @@ test.describe('Home page', () => {
       await expect(titleField).toHaveValue('Answer options form', { timeout: 10000 });
 
       await PWUtils.clickMenuBarButton(page, 'Preview');
-      await page.getByRole('tab', { name: 'View Rendered Form' }).click();
+      await page.getByRole('tab', { name: 'Rendered Form' }).click();
 
       const form = page.locator('wc-lhc-form');
       await expect(form).toBeVisible();
@@ -652,7 +659,7 @@ test.describe('Home page', () => {
       await expect(titleField).toHaveValue('US Surgeon General family health portrait', { timeout: 10000 });
 
       await PWUtils.clickMenuBarButton(page, 'Preview');
-      await page.getByRole('tab', { name: 'View Rendered Form' }).click();
+      await page.getByRole('tab', { name: 'Rendered Form' }).click();
 
       const form = page.locator('wc-lhc-form');
       await expect(form).toBeVisible({ timeout: 10000 });

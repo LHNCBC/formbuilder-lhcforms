@@ -1,5 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
+import fhir from 'fhir/r4';
+
 import { RestrictionsComponent } from './restrictions.component';
 import {RestrictionNumericUtil} from '../../restriction-numeric-util';
 
@@ -280,5 +282,52 @@ describe('RestrictionsComponent MIME occurrence metadata', () => {
     expect(extensions).toEqual([
       {url, valueCode: 'image/png', id: 'png'}, {url, valueCode: 'text/plain'}
     ]);
+  });
+});
+
+describe('RestrictionsComponent.updateOptionExtensions', () => {
+  const metadata = {id: 'note'};
+
+  /**
+   * Create a component for the item data type, without the Angular dependencies.
+   *
+   * @param dataType - Item data type.
+   * @returns The component.
+   */
+  function createComponent(dataType: string): RestrictionsComponent {
+    const component = Object.create(RestrictionsComponent.prototype) as RestrictionsComponent;
+    (component as any).dataType = dataType;
+    component.formProperty = {root: {getProperty: () => ({value: dataType})}} as any;
+    return component;
+  }
+
+  it('should migrate the element field of the previous value type', () => {
+    const extUrl = RestrictionsComponent.optionsDef.minValue.extUrl;
+    const extensions = [{url: extUrl, valueInteger: 1, _valueInteger: metadata} as fhir.Extension];
+
+    const changed = createComponent('decimal').updateOptionExtensions(extensions, 'minValue', [{value: '1.5'}]);
+
+    expect(changed).toBeTrue();
+    expect(extensions).toEqual([{url: extUrl, valueDecimal: 1.5, _valueDecimal: metadata} as fhir.Extension]);
+  });
+
+  it('should drop a stale element field of another value type', () => {
+    const extUrl = RestrictionsComponent.optionsDef.minValue.extUrl;
+    const extensions = [{url: extUrl, valueDecimal: 1.5, _valueInteger: metadata} as fhir.Extension];
+
+    const changed = createComponent('decimal').updateOptionExtensions(extensions, 'minValue', [{value: '1.5'}]);
+
+    expect(changed).toBeTrue();
+    expect(extensions).toEqual([{url: extUrl, valueDecimal: 1.5} as fhir.Extension]);
+  });
+
+  it('should keep the element field of an unchanged value type', () => {
+    const extUrl = RestrictionsComponent.optionsDef.minValue.extUrl;
+    const extensions = [{url: extUrl, valueDecimal: 1.5, _valueDecimal: metadata} as fhir.Extension];
+
+    const changed = createComponent('decimal').updateOptionExtensions(extensions, 'minValue', [{value: '2'}]);
+
+    expect(changed).toBeTrue();
+    expect(extensions).toEqual([{url: extUrl, valueDecimal: 2, _valueDecimal: metadata} as fhir.Extension]);
   });
 });
