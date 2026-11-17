@@ -240,9 +240,8 @@ export class ItemControlComponent extends LfbControlWidgetComponent implements O
       return this.schema.widget?.note || '';
     }
 
-    const guidance = this.schema.widget?.booleanNote || '';
     if(this.option !== 'check-box') {
-      return guidance;
+      return '';
     }
 
     const required = this.formProperty.searchProperty('/required').value === true;
@@ -251,7 +250,7 @@ export class ItemControlComponent extends LfbControlWidgetComponent implements O
     const hasInitial = pickInitial && Array.isArray(initial) &&
       initial.some(answer => typeof answer?.valueBoolean === 'boolean');
     const mode = required && hasInitial ? 'two-state (true and false)' : 'three-state (true, false, and unanswered)';
-    let note = `Current checkbox mode: ${mode}. ${guidance}`;
+    let note = `Current checkbox mode: ${mode}.`;
 
     const version = this.formService.lformsVersion;
     const match = /^(\d+)\.(\d+)\./.exec(version || '');

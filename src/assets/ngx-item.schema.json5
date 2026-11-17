@@ -1495,8 +1495,7 @@
         "labelClasses": "col-2 ps-0 pe-1",
         "controlClasses": "col-10 btn-group btn-group-sm p-0",
         "note": "(1) - not yet supported by LHC-Forms preview.",
-        "booleanNote": "For a two-state checkbox, set Answer required to Yes and choose Yes or No as the Initial value. Otherwise, the checkbox has three states, including unanswered. A computed initial value alone does not select two-state mode.",
-        "booleanDescription": "Choose a checkbox or radio buttons for a Boolean answer. A checkbox has two states when Answer required is Yes and an explicit Initial value of Yes or No is set; otherwise, it has three states, including unanswered. Previewing both checkbox modes requires LHC-Forms 44.2.0 or later."
+        "booleanDescription": "Choose a checkbox or radio buttons for a Boolean answer. A checkbox has two states when Answer required is Yes and an explicit Initial value of Yes or No is set; otherwise, it has three states, including unanswered. A computed initial value alone does not select two-state mode. Previewing both checkbox modes requires LHC-Forms 44.2.0 or later."
       }
     },
     "__$itemControlGroup": {

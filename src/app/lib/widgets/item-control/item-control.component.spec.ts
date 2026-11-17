@@ -63,7 +63,7 @@ describe('ItemControlComponent', () => {
     ]});
     component = TestBed.runInInjectionContext(() => new ItemControlComponent());
     component.control = new UntypedFormControl('');
-    component.schema = {widget: {note: 'Unsupported controls note', booleanNote: 'Boolean guidance'}};
+    component.schema = {widget: {note: 'Unsupported controls note'}};
     const proxy = property('');
     proxy.schema = {oneOf: [
       {enum: ['check-box'], display: 'Check-box', dataType: ['boolean', 'coding']},
@@ -218,13 +218,13 @@ describe('ItemControlComponent', () => {
   it('reports two-state mode for either explicit Boolean initial value', () => {
     for (const valueBoolean of [false, true]) {
       fields['/initial'].setValue([{valueBoolean}]);
-      expect(component.getControlNote()).toContain('Current checkbox mode: two-state');
+      expect(component.getControlNote()).toBe('Current checkbox mode: two-state (true and false).');
     }
   });
 
   it('reports three-state mode for an optional question or a missing initial value', () => {
     fields['/required'].setValue(false);
-    expect(component.getControlNote()).toContain('Current checkbox mode: three-state');
+    expect(component.getControlNote()).toBe('Current checkbox mode: three-state (true, false, and unanswered).');
     fields['/required'].setValue(true);
     for (const initial of [[], [{valueBoolean: null}], [{}]]) {
       fields['/initial'].setValue(initial);
@@ -263,7 +263,7 @@ describe('ItemControlComponent', () => {
 
   it('only reports a checkbox mode for a selected Boolean checkbox', () => {
     component.updateItemControlExt('radio-button');
-    expect(component.getControlNote()).toBe('Boolean guidance');
+    expect(component.getControlNote()).toBe('');
     component.dataType = 'decimal';
     expect(component.getControlNote()).toBe('Unsupported controls note');
   });
