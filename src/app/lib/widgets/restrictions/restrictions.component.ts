@@ -82,7 +82,11 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
   private mimeExtensions = new Map<string, fhir.Extension>();
   private nextMimeExtensionId = 0;
 
-  /** Imported blank values still need a visible correction message beside the input. */
+  /**
+   * Collect restriction value errors, including errors for imported blank values that need correction.
+   * @param rowProperty - Restriction row containing the value property to validate.
+   * @returns Observable emitting comma-separated error messages, or null when no messages are present.
+   */
   override getRowPropertyFieldErrors(rowProperty: PropertyGroup): Observable<string> {
     return of(this.getFieldErrors(rowProperty.getProperty('value'))?.join() || null);
   }
@@ -135,7 +139,10 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     attachment: RestrictionsComponent.attachOptions
   };
 
-  // Map extension urls to options.
+  /**
+   * Build the lookup from extension URLs to restriction operator keys.
+   * @returns Map of extension URLs to their corresponding keys in optionsDef.
+   */
   static extUrlToOptionsMap = ((): any => {
     const ret = {};
     Object.keys(RestrictionsComponent.optionsDef).forEach((k) => {
@@ -152,9 +159,9 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
   selectedOptions: Set<string> = new Set<string>();
 
   /**
-   * Get list of optionsDef objects for list of options.
-   * @param optKeys - List of keys as defined in this.optionsDef.
-   * @returns The restriction option definitions for the requested keys.
+   * Look up restriction option definitions in the requested order.
+   * @param optKeys - Restriction operator keys defined in optionsDef.
+   * @returns Option definitions corresponding to the supplied keys, in the same order.
    */
   static getOptions(optKeys: string[]) {
     return optKeys.map((opt) => {
@@ -162,7 +169,10 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     });
   }
 
-  /** Initialize restriction options and synchronize form values with item extensions. */
+  /**
+   * Initialize restriction options and subscribe to question type, extension, and row changes
+   * to synchronize restriction values and prevent duplicate singular operators.
+   */
   ngOnInit(): void {
     super.ngOnInit();
     let initializedType = false;
@@ -259,7 +269,10 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
       root.getProperty('type').value === 'attachment';
   }
 
-  /** Avoid creating an empty dropdown after all singular restriction choices have been used. */
+  /**
+   * Check whether another restriction row can be added without creating an empty operator dropdown.
+   * @returns True when the base table disables adding rows or no unused or repeatable option is available.
+   */
   isAddButtonDisabled(): boolean {
     const selected = new Set((this.formProperty.value || []).map((restriction) => restriction.operator));
     return super.isAddButtonDisabled() || !(this.appliedOptions || []).some((option) => {
@@ -288,8 +301,8 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
   }
 
   /**
-   * Reset cache of selections
-   * @param restrictions - Array of restriction objects.
+   * Rebuild the selected operator cache from the current restriction rows.
+   * @param restrictions - Restriction rows whose operators should be cached; an absent list clears the cache.
    */
   updateSelectedOptions(restrictions ) {
     this.selectedOptions.clear();
@@ -299,8 +312,8 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
   }
 
   /**
-   * Handle booleanControlled change event.
-   * @param event - Angular event emitted value.
+   * Update the restriction toggle state and clear the restriction rows when it is disabled.
+   * @param event - True when restrictions are enabled, or false when they are disabled.
    */
   onBooleanControlledChange(event: boolean) {
     super.onBooleanControlledChange(event);
@@ -310,10 +323,11 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
   }
 
   /**
-   * Get list of restrictions reading the fhir extensions and maxLength.
-   * @param rootProperty - Root form property which represents an item level data.
-   * @param appliedOptions - The options that are applicable to selected data type.
-   * @returns The restrictions represented by the item's fields and extensions.
+   * Build restriction rows from maxLength and applicable item extensions, refreshing the
+   * selected operator cache and MIME row associations while retaining imported value details.
+   * @param rootProperty - Root form property representing the question being edited.
+   * @param appliedOptions - Restriction option definitions applicable to the question's data type.
+   * @returns Restriction rows with the first occurrence of each singular operator and all repeatable MIME entries.
    */
   getRestrictions(rootProperty: PropertyGroup, appliedOptions: any []): any [] {
     const ret = [];
@@ -346,9 +360,9 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
   }
 
   /**
-   * Max length is not part of extensions.
-   * @param maxLength - String representation of input value.
-   * @param valueType - Original imported JSON type until this value is explicitly edited.
+   * Update the item's maxLength field, preserving an unchanged invalid imported value for correction.
+   * @param maxLength - Length input as text, or null to clear the field.
+   * @param valueType - Optional original imported JSON type retained until the value is explicitly edited.
    */
   updateMaxLength(maxLength: string, valueType?: string) {
     const property = this.formProperty.root.getProperty('maxLength');
@@ -360,10 +374,10 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
   }
 
   /**
-   * Update item level fhir extensions array with relevant restrictions.
-   * @param extensions - Array of item level extensions.
-   * @param restrictions - Array of internally defined restriction objects.
-   * @returns True when the extensions were changed.
+   * Synchronize restriction extensions and the separate maxLength field with the current rows.
+   * @param extensions - Item-level extensions to update in place.
+   * @param restrictions - Current restriction rows, including imported value preservation markers.
+   * @returns True when the extensions changed; changes to maxLength alone do not affect the result.
    */
   updateRelevantExtensions(extensions: fhir.Extension [], restrictions: any []) {
     let ret = false; // Return true if extensions are changed.
@@ -450,7 +464,7 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
    * Synchronize repeatable MIME extensions by row identity, preserving each occurrence's metadata.
    * Cleared rows keep their association so re-entering a value cannot borrow a neighbor's extension.
    * @param extensions - The item-level extensions to synchronize in place.
-   * @param restrictions - Nonempty MIME rows in their current table order.
+   * @param restrictions - MIME rows to retain in table order, including imported blank values marked for preservation.
    * @returns True when extensions were changed.
    */
   private updateMimeExtensions(extensions: fhir.Extension[], restrictions: any[]): boolean {
@@ -482,10 +496,11 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
   }
 
   /**
-   * Convert to string representation of value to appropriate value
-   * @param value - String representation of value.
-   * @param valueType - fhir data type of the value.
-   * @returns The value converted to the requested FHIR primitive type.
+   * Convert restriction input to a number or date string when the requested type requires it.
+   * @param value - Restriction value as entered in the editor.
+   * @param valueType - Conversion type, such as integer, decimal, date, dateTime, time, or string.
+   * @returns Parsed number for valid numeric input, an ISO date string for date/time types,
+   *   or the original text for invalid numeric input and types requiring no conversion.
    */
   getValue(value: string, valueType: string): number | string {
     let ret: number | string = value;
@@ -506,9 +521,10 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
 
 
   /**
-   * Given a fhir extension, convert to restriction object.
-   * @param ext - fhir extension representing a restriction.
-   * @returns The internal restriction object, or null for an unsupported extension.
+   * Convert a restriction extension to an editor row, retaining its original value field,
+   * JSON type, and MIME occurrence identity when needed for preservation.
+   * @param ext - Item-level FHIR extension representing the restriction to display.
+   * @returns Restriction row with display text and preservation markers, or null when no value field can be mapped.
    */
   getRestrictionValue(ext: fhir.Extension) {
     let ret = null;
@@ -535,10 +551,10 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
 
 
   /**
-   * Return value[x] field based on option and data type.
-   * @param option - 'maxLength'|'minLength'|'maxSize'|'minValue'|'maxValue'|'mimeType'|'regex'
-   * @param type - one of the fhir data types.
-   * @returns The value field name and primitive type for the restriction.
+   * Determine the extension value[x] field and conversion type for a restriction operator.
+   * @param option - Restriction operator key, such as minLength, maxSize, minValue, maxValue, mimeType, or regex.
+   * @param type - Question's FHIR data type, used to map minimum and maximum value restrictions.
+   * @returns Object containing fieldName and fieldType, with empty strings when the operator has no extension mapping.
    */
   getValueFieldName(option: string, type: string): any {
     const ret = {fieldName: '', fieldType: ''};

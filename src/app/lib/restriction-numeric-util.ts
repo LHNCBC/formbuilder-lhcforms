@@ -63,14 +63,25 @@ export class RestrictionNumericUtil {
       typeof value !== 'number' ? typeof value : undefined;
   }
 
-  /** Recognize a saved editor input only while it matches the current numeric bound. */
+  /**
+   * Recognize saved editor-origin text only while it matches the current numeric bound.
+   * @param extension - Restriction extension containing the bound and any saved input-origin marker.
+   * @param field - Value field to inspect, which must be valueInteger or valueDecimal for a matching bound.
+   * @returns True when a minimum or maximum value extension contains nonempty text matching its input-origin marker.
+   */
   static isEditorInput(extension: fhir.Extension, field: string): boolean {
     return [EXTENSION_URL_MIN_VALUE, EXTENSION_URL_MAX_VALUE].includes(extension.url) &&
       ['valueInteger', 'valueDecimal'].includes(field) && typeof extension[field] === 'string' &&
       extension[field] !== '' && extension[this.EDITOR_INPUT] === extension[field];
   }
 
-  /** Keep the origin of invalid bound text across editor resets; clear it after correction. */
+  /**
+   * Keep the origin of invalid bound text across editor resets and clear the marker after correction.
+   * @param extension - Restriction extension whose input-origin marker is updated in place.
+   * @param field - Value field containing the current numeric bound.
+   * @param editorInput - Whether the value came from the editor; false removes any existing marker.
+   * @returns True when the marker is added, changed, or removed, or false when it already matches the required state.
+   */
   static updateEditorInput(extension: fhir.Extension, field: string, editorInput: boolean): boolean {
     const value = editorInput && [EXTENSION_URL_MIN_VALUE, EXTENSION_URL_MAX_VALUE].includes(extension.url) &&
       ['valueInteger', 'valueDecimal'].includes(field) && typeof extension[field] === 'string' && extension[field] !== ''
@@ -391,7 +402,6 @@ export class RestrictionNumericUtil {
     /**
      * Recursively collect existing item ids so temporary tags cannot collide with them.
      * @param items - Items to inspect; defaults to an empty array.
-     * @returns Nothing; populates the used-id set.
      */
     const collectIds = (items: fhir.QuestionnaireItem[] = []): void => items?.forEach(item => {
       if (!item || typeof item !== 'object') return;
@@ -403,7 +413,6 @@ export class RestrictionNumericUtil {
     /**
      * Recursively retain invalid restriction values and replace them with valid placeholders.
      * @param items - Items in the copied questionnaire to inspect; defaults to an empty array.
-     * @returns Nothing; updates the copied items and the retained-value collection.
      */
     const visit = (items: fhir.QuestionnaireItem[] = []) => items?.forEach(item => {
       // Leave empty entries to the operation, which removes them during cleanup.
@@ -468,7 +477,6 @@ export class RestrictionNumericUtil {
     /**
      * Index converted items by temporary tag. An operation that copies an item yields several matches.
      * @param items - Converted items to index, including their descendants.
-     * @returns Nothing; populates the tag index used for restoration.
      */
     const indexItems = (items: fhir.QuestionnaireItem[] = []): void => items?.forEach(item => {
       if (!item || typeof item !== 'object') return;

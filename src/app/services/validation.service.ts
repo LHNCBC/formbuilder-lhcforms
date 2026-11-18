@@ -89,7 +89,7 @@ export class ValidationService {
    * @param node - The tree node to validate.
    * @param clearStatusOnValid - Whether to clear status on valid result.
    * @param validatorKeyFilter - If provided, only this validator will run.
-   * @returns Promise resolving to array of validation results.
+   * @returns Promise resolving to one result per validator run, using an empty object when no errors are reported.
    */
   validateItem(node: TreeNode, clearStatusOnValid: boolean = false, validatorKeyFilter?: string): Promise<any[]> {
     const promises: Promise<any>[] = [];
@@ -115,7 +115,13 @@ export class ValidationService {
     return Promise.all(promises);
   }
 
-  /** Share restriction validation between unopened tree nodes and the active editor. */
+  /**
+   * Validate active restrictions for unopened tree nodes and the active editor, updating
+   * the tree's status for numeric, regex, MIME, duplicate, and conflicting restriction errors.
+   * @param item - Questionnaire item or editor model containing its id, linkId, type, and optional restriction rows.
+   * @param isSchemaFormValidation - Whether to clear each restriction status when valid; false updates only error statuses.
+   * @returns Restriction error objects, or null when no errors are found or the restrictions are inactive.
+   */
   validateRestrictions(item: any, isSchemaFormValidation = true): any[] | null {
     const rows = !RestrictionApplicability.isActive(item) ? []
       : item.restrictions !== undefined ? item.restrictions : this.restrictionValidationService.rowsInItem(item);
@@ -167,7 +173,8 @@ export class ValidationService {
    * @param linkId - linkId associated with item of the node.
    * @param enableWhen - EnableWhen object which consists of question, operator, and answer sub-fields.
    * @param index - position within the 'EnableWhen' arrays to be validated.
-   * @returns - EnableWhen validation object.
+   * @param validateSpecific - Whether to skip checks that reject references to the current item or its descendants.
+   * @returns EnableWhen validation object with source question details, field paths, answer type, and allowed operators.
    */
   createEnableWhenValidationObj(id: string, linkId: string, enableWhen: any, index: number, validateSpecific = false): EnableWhenValidationObject {
     const questionItem = this.formService.getTreeNodeByLinkId(enableWhen.question);
@@ -225,11 +232,11 @@ export class ValidationService {
 
 
   /**
-   * Create sub-field validation object for the EnableWhen field. The includes the sub-field: 'question', 'operator', or 'answer'.
-   * @param enableWhenObj - EnableWhen validation object.
-   * @param fieldName - sub-field name (question, operator, or answer)
-   * @param index - position within the 'EnableWhen' arrays to be validated.
-   * @returns - EnableWhen field validation object.
+   * Build a validation descriptor for one field of an enableWhen condition.
+   * @param enableWhenObj - EnableWhen condition containing the field value to validate.
+   * @param fieldName - Condition field name, such as question, operator, or answerString.
+   * @param index - Zero-based index of the condition in the enableWhen array.
+   * @returns Field value with its slash-separated canonical path and dot notation path.
    */
   createEnableWhenFieldValidationObject(enableWhenObj: any, fieldName: string, index: number): EnableWhenFieldValidationObject {
     return {
@@ -245,6 +252,7 @@ export class ValidationService {
    * accordingly, depending on the outcome of the validation.
    * @param hasDuplicateError - True if there is a duplicate 'linkId', otherwise false.
    * @param prevLinkId - existing linkId associated with item of the node.
+   * @param nodeId - Identifier of the tree node whose linkId is being validated.
    * @param newLinkId - updated linkId associated with item of the node.
    * @param errors - Array of errors from the validation or null.
    */
@@ -298,10 +306,10 @@ export class ValidationService {
 
 
   /**
-   * Converts a given canonical path into a dot notation path by removing the
-   * leading slash and replacing all remaining slashes with periods.
+   * Convert a canonical path to dot notation by removing leading and trailing slashes
+   * and replacing the remaining slashes with periods.
    * @param canonicalPath - the input canonical path string to be converted.
-   * @returns - dot notation path string.
+   * @returns Path in dot notation.
    */
   convertToDotNotationPath(canonicalPath: string): string {
     return canonicalPath.replace(/^\/+|\/+$/g, '')
@@ -314,8 +322,7 @@ export class ValidationService {
    * If there are no dots, it returns the string itself as the key.
    * @param canonicalPathNotation - the dot-separated string representing the path to
    *                                a nested property.
-   * @returns - property key in the canonical path or the original string if no dots
-   *            are present.
+   * @returns Last property key, the original string if no dots are present, or an empty string for missing input.
    */
   getLastPathSegment(canonicalPathNotation: string): string {
     return (canonicalPathNotation || '').split('.').pop();
@@ -340,7 +347,7 @@ export class ValidationService {
    * string, and options or type.
    * @param enableWhenObj - The EnableWhen validation object containing question, answer, and
    *                        constraint details.
-   * @returns An error if no match is found, or null if the answer is valid.
+   * @returns Error message when the answer violates the available options and answer constraint, or null otherwise.
    */
   checkAnswerAgainstAnswerOptions(enableWhenObj: EnableWhenValidationObject): string | null {
     if (Array.isArray(enableWhenObj.qItem.answerOption) &&
@@ -437,11 +444,13 @@ export class ValidationService {
 
 
   /**
-   * Custom validator for the 'enableWhen' (Array of conditions) field.
-   * @param validationObj - an object that contains field data for validation.
+   * Validate each enableWhen condition and collect the error arrays from failing conditions.
+   * @param validationObj - Validation context containing the node id, linkId, condition array in value, and validation mode.
    * @param isSchemaFormValidation - indicates whether this is a specific schema form validation (true)
    *                                 or a validation for all items (false).
-   * @returns Array of errors if validation fails, or null if it passes.
+   * @param displayError - Whether each condition updates the tree's validation status; does not suppress returned errors.
+   * @returns Array containing each failing condition's error array, an empty array when all conditions pass,
+   *   or null when the node id or condition array is missing.
    */
   validateEnableWhenAll(validationObj: any, isSchemaFormValidation = true, displayError = true): any[] | null {
     let errors: any[] = [];
@@ -467,16 +476,19 @@ export class ValidationService {
 
 
   /**
-   * Custom validator for single condition in 'enableWhen' field.
-   * @param enableWhenObj - an object that contains field data for validation.
+   * Validate one enableWhen condition's source question, operator, and answer, optionally updating its tree status.
+   * @param enableWhenObj - Condition validation context containing source question details, field descriptors, and allowed operators.
    * @param isSchemaFormValidation - indicates whether this is a specific schema form validation (true)
    *                                 or a validation for all items (false).
+   * @param displayError - Whether to update the tree's validation status; schema-form field errors may still be attached.
    * @returns Array of errors if validation fails, or null if it passes. This returns an error in the following cases:
-   *          1. (ENABLEWHEN_INVALID_QUESTION) - The question, which is the 'linkId', is an invalid 'linkId'.
+   *          1. (ENABLEWHEN_INVALID_QUESTION) - The referenced question is missing, has an unsupported type,
+   *                                             or is the current item or one of its descendants.
    *          2. (ENABLEWHEN_INVALID_OPERATOR) - The selected operator value does not match the available operator
    *                                             options.
    *          3. (ENABLEWHEN_ANSWER_REQUIRED)  - The question is provided and valid, the operator is provided and not
    *                                             equal to 'exists', and the answer is empty.
+   *          4. (ENABLEWHEN_INVALID_ANSWER)   - The answer violates the source question's answer options and constraint.
    */
   validateEnableWhenSingle(enableWhenObj: any, isSchemaFormValidation = true, displayError = true): any[] | null {
     let errors: any[] = [];
@@ -661,15 +673,16 @@ export class ValidationService {
   }
 
   /**
-   * Create error object
+   * Create a validation error and optionally attach it to a schema-form field if its code is not already present.
    *
-   * @param code - Error code
+   * @param code - Error code identifying the validation failure.
    * @param path - Path to the field in the form.
    * @param message - Error message to be displayed.
-   * @param indexPath -
+   * @param indexPath - Dot-separated tree index path locating the affected item, or an empty string when not applicable.
    * @param params - Array of parameters to be used in the error message.
-   * @param isSchemaFormValidation - Indicates whether this is a specific schema form validation (true)
-   * @param fieldProperty - FormProperty associated with the field.
+   * @param isSchemaFormValidation - Whether to attach the error to the supplied schema-form field.
+   * @param fieldProperty - Field receiving the error when schema-form validation is enabled; otherwise may be null.
+   * @returns Error object containing the code, field path, message, item index path, and context parameters.
    */
   createErrorObj(code: string, path: string, message: string, indexPath: string, params: any[], isSchemaFormValidation: boolean, fieldProperty: FormProperty): any {
     const err: any = {};
@@ -697,7 +710,7 @@ export class ValidationService {
    *          1. (REQUIRED)          - linkId is empty.
    *          2. (PATTERN)           - linkId does not match the required pattern.
    *          3. (DUPLICATE_LINK_ID) - duplicate linkId.
-   *          4. (MAX_LENGTH)        - linkId is 255 characters or longer.
+   *          4. (MAX_LENGTH)        - linkId is longer than 255 characters.
    */
   validateLinkId(validationObj: any, isSchemaFormValidation = true): any[] | null {
     let errors: any[] = [];

@@ -1,6 +1,10 @@
 import mimeDb from 'mime-db';
 
-/** Shared registry and parameter-syntax validation for MIME values. */
+/**
+ * Validate a MIME type against the bundled IANA registry entries and check optional parameter syntax.
+ * @param mimeType - Value to validate as a MIME type string, optionally including semicolon-separated parameters.
+ * @returns True when the value is a string with a registered media type and valid parameter syntax, or false otherwise.
+ */
 export function isValidMimeType(mimeType: unknown): boolean {
   if(typeof mimeType !== 'string') {
     return false;

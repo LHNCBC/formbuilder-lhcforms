@@ -13,12 +13,35 @@ export class RestrictionImportDlgComponent {
   @Input() issues: RestrictionImportIssue[] = [];
   @Input() hasNumericErrors = false;
 
+  /**
+   * Check whether the import review includes duplicate restrictions.
+   * @returns True when at least one issue identifies a duplicated restriction.
+   */
   get hasDuplicates(): boolean { return this.issues.some(issue => !!issue.duplicate); }
+
+  /**
+   * Check whether the import review includes restrictions unsupported for their question types.
+   * @returns True when at least one issue identifies an unsupported restriction.
+   */
   get hasUnsupported(): boolean { return this.issues.some(issue => !!issue.unsupported); }
+
+  /**
+   * Check whether the import review includes extensions with multiple value[x] fields.
+   * @returns True when at least one issue identifies conflicting value fields.
+   */
   get hasMultipleValueFields(): boolean { return this.issues.some(issue => !!issue.valueFields); }
+
+  /**
+   * Check whether any import issue includes restriction validation messages.
+   * @returns True when at least one issue has a validation message.
+   */
   get hasValidationErrors(): boolean { return this.issues.some(issue => issue.messages.length > 0); }
 
-  /** Display the first imported value, using exact size units for attachment limits. */
+  /**
+   * Format the first occurrence of a duplicated restriction, using exact size units for attachment limits.
+   * @param duplicate - Duplicate restriction identifying the item, extension URL, and value field to retain.
+   * @returns Retained value as display text, companion metadata when no scalar exists, or "No value specified".
+   */
   valueToKeep(duplicate: RestrictionImportDuplicate): string {
     const extension = duplicate.item.extension.find((entry) => entry.url === duplicate.url);
     const field = duplicate.valueField;
@@ -37,7 +60,12 @@ export class RestrictionImportDlgComponent {
     return value === undefined ? 'No value specified' : typeof value === 'object' ? JSON.stringify(value) : `${value}`;
   }
 
-  /** Show the exact fields and values affected by continuing the import. */
+  /**
+   * Describe the extension fields and values that will be retained or removed when the import continues.
+   * @param conflict - Extension with multiple value fields identified during import review.
+   * @param fields - Value field names to describe; an absent field uses its primitive metadata companion.
+   * @returns Comma-separated field names and JSON-serialized values, or an empty string when no fields are supplied.
+   */
   describeValueFields(conflict: RestrictionImportValueFields, fields: string[]): string {
     return fields.map(field => {
       const key = field in conflict.extension ? field : `_${field}`;

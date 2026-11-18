@@ -197,8 +197,9 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
   click$ = new Subject<string>();
 
   /**
-   * Search function for url input.
+   * Suggest validation server URLs when the user types, focuses, or clicks the URL input.
    * @param text$ - Observable of text from user input.
+   * @returns Observable emitting matching server endpoint lists for the selected FHIR version.
    */
   search = (text$: Observable<string>) => {
     const debouncedText$ = text$.pipe(debounceTime(200), distinctUntilChanged());
@@ -219,8 +220,9 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
    * Filter server list based on version and matching text.
    *
    * @param serverList - Set of FHIRServer objects.
-   * @param version - R4|STU3 etc.
-   * @param term - Text to match
+   * @param version - FHIR version required of the validation servers, such as R4, R5, or STU3.
+   * @param term - Search text used to filter server endpoints; empty text applies only the version filter.
+   * @returns Validation servers that pass the version and text filters.
    */
   filterServers = (serverList: Set<FHIRServer>, version: string, term: string) => {
     return Array.from(serverList.values()).filter((server) => {
@@ -278,7 +280,7 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
    * Build the warning about items that use an answer value set without a preferred terminology
    * server in scope, naming the affected items by linkId.
    * @param linkIds - linkIds of the affected items.
-   * @return Warning message text, or an empty string when there are no affected items.
+   * @returns Warning message text, or an empty string when there are no affected items.
    */
   private buildPreferredTerminologyServerMsg(linkIds: string []): string {
     if(!linkIds.length) {
@@ -293,6 +295,9 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
       "'Advanced fields'.";
   }
 
+  /**
+   * Close the preview dialog.
+   */
   close() {
     this.dialogRef.close();
   }
@@ -330,8 +335,9 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Access different versions of questionnaire.
-   * @param version - 'STU3' | 'R4' and other defined version types in LForms.
+   * Convert the preview questionnaire from internal R5 to the requested FHIR version.
+   * @param version - Target FHIR version, such as STU3, R4, or R5; defaults to R5.
+   * @returns Questionnaire converted to the requested FHIR version.
    */
   getQuestionnaire(version = 'R5') {
     return this.formService.convertFromR5(this.data.questionnaire, version);
@@ -371,7 +377,10 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
     return this.activeTopLevelTabIndex === PreviewTab.ExtractedResources ? 'extracted resources' : 'QuestionnaireResponse';
   }
 
-  /** Return whether either of the paired extraction snapshot tabs is selected. */
+  /**
+   * Check whether either of the paired extraction snapshot tabs is selected.
+   * @returns True when the Questionnaire Response or Extracted Resources tab is selected.
+   */
   get isExtractionTabSelected(): boolean {
     return this.activeTopLevelTabIndex === PreviewTab.QuestionnaireResponse ||
       this.activeTopLevelTabIndex === PreviewTab.ExtractedResources;
@@ -380,12 +389,16 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
   /**
    * Return whether snapshot tabs can show their results. Content is hidden while the
    * export runs or while waiting for the rendered form, so tabs show only final results.
+   * @returns True when the form has finished loading and no extraction is in progress.
    */
   get snapshotsSettled(): boolean {
     return !this.extractionInProgress && this.formSettled;
   }
 
-  /** Return whether the rendered form has finished loading, successfully or with an error. */
+  /**
+   * Check whether the rendered form has finished loading, successfully or with an error.
+   * @returns True when the form is ready or LForms has reported a loading error.
+   */
   private get formSettled(): boolean {
     return this.formReady || !!this.lformsErrors;
   }
@@ -544,12 +557,16 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
     }
   }
 
-  /** Hide the tooltips of the snapshot tab labels. */
+  /**
+   * Hide the tooltips of the snapshot tab labels.
+   */
   private hideSnapshotTabTooltips(): void {
     this.snapshotTabTooltips?.forEach(tooltip => tooltip.hide(0));
   }
 
-  /** Allow extraction only after the widget has finished its initial processing and rendering. */
+  /**
+   * Allow extraction only after the widget has finished its initial processing and rendering.
+   */
   handleFormReady(): void {
     this.formReady = true;
     this.lformsErrors = '';
@@ -558,7 +575,9 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
     }
   }
 
-  /** Schedule extraction after allowing pending input changes to settle. */
+  /**
+   * Schedule extraction after allowing pending input changes to settle.
+   */
   refreshExtraction(): void {
     if(!this.formSettled || this.extractionInProgress) {
       return;
@@ -722,7 +741,9 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
     return error instanceof Error ? error.message : String(error);
   }
 
-  /** Download the selected snapshot without submitting it to a FHIR server. */
+  /**
+   * Download the selected snapshot without submitting it to a FHIR server.
+   */
   downloadExtractionJSON(): void {
     if(!this.extractionJSON || this.extractionInProgress) {
       return;
@@ -791,9 +812,9 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Run validations and set UI elements on response.
-   * @param format - R4|STU3
-   * @param rawInput - Url from the input box.
+   * Validate the questionnaire using the supplied FHIR server URL and update validation feedback.
+   * @param format - FHIR version of the questionnaire submitted for validation.
+   * @param rawInput - Validation server URL entered in the input box.
    */
   runValidations(format: FHIR_VERSION_TYPE, rawInput: fhirPrimitives.url) {
     const url = Util.extractBaseUrl(rawInput);
@@ -821,7 +842,10 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
       });
   }
 
-  /** Size the JSON editor to the dialog while keeping CodeMirror's viewport rendering. */
+  /**
+   * Size the JSON editor to the dialog while keeping CodeMirror's viewport rendering.
+   * @param cm - Loaded questionnaire JSON editor component.
+   */
   codeMirrorLoaded(cm: CodemirrorComponent) {
     const height = this.calculateJSONElementHeight();
     if(height > 0) {
@@ -850,7 +874,10 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
     cm.codeMirror.setSize(null, Math.max(height, PreviewDlgComponent.MIN_SNAPSHOT_EDITOR_HEIGHT));
   }
 
-  /** Allow space for the two tab headers, validation toolbar, and dialog padding. */
+  /**
+   * Calculate the JSON editor height, allowing space for tab headers, the validation toolbar, and dialog padding.
+   * @returns Available height in pixels, or zero when the dialog content is unavailable.
+   */
   calculateJSONElementHeight() {
     return this.dlgContent ? this.dlgContent.nativeElement.offsetHeight - 160 : 0;
   }

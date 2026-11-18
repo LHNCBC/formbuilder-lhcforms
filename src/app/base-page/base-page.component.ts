@@ -195,17 +195,17 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 
 
-/**
- * Parse location object for url of window.opener.
- * window.location.href is expected to have url path of the form
- * '/window-open?referrer=[openerUrl], where <code>openerUrl</code> is location.href
- * of the parent window (window.opener, or window.parent if embedded in an iframe). The referrer must be an
- * absolute http or https URL. Otherwise, it is ignored as if it was missing, and the window-open API is not
- * used (see FormService.windowOpenerUrl).
- *
- * @param location - Window location object
- * @returns Always null. The referrer and fhirVersion parameters are stored in FormService.
- */
+  /**
+   * Parse location object for url of window.opener.
+   * window.location.href is expected to have url path of the form
+   * '/window-open?referrer=[openerUrl], where <code>openerUrl</code> is location.href
+   * of the parent window (window.opener, or window.parent if embedded in an iframe). The referrer must be an
+   * absolute http or https URL. Otherwise, it is ignored as if it was missing, and the window-open API is not
+   * used (see FormService.windowOpenerUrl).
+   *
+   * @param location - Window location object
+   * @returns Always null. The referrer and fhirVersion parameters are stored in FormService.
+   */
   private parseOpenerUrl(location: Location): string {
     let ret = null;
     const pathname = location?.pathname.replace(/^.*\//, '').toLowerCase();
@@ -218,7 +218,8 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * getter for url of the window.opener
+   * Get the URL of the host window using the window-open API.
+   * @returns Host window URL, or null when the window-open API is not configured.
    */
   get openerUrl(): string {
     return this.formService.windowOpenerUrl;
@@ -397,14 +398,14 @@ export class BasePageComponent implements OnInit, OnDestroy {
 
 
   /**
-   * Set questionnaire.
+   * Review and load a questionnaire into the form and item editors.
    * Converts the input to internal R5. The conversion records the FHIR version each
    * contained resource came from, so later exports can warn about version mismatches.
-   * @param questionnaire - Input FHIR questionnaire
+   * @param questionnaire - Input FHIR questionnaire to convert and load.
    * @param confirmSubjectTypeImport - Whether to ask how to handle imported subjectType values invalid in internal R5.
    * @param clearCardinalitySelections - Whether to clear choices associated with the previous Questionnaire.
    * @param confirmRestrictionImport - Whether to review restriction issues before loading imported content.
-   * @return True when the questionnaire was loaded; false when the import was canceled.
+   * @returns Promise resolving to true when the questionnaire was loaded, or false when import was canceled.
    */
   async setQuestionnaire(
     questionnaire: fhir.Questionnaire,
@@ -469,20 +470,24 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Switch guiding step
-   * @param step - a
+   * Switch the current editing step and save it for restoration in a later session.
+   * @param step - Destination page or editor step.
    */
   setStep(step: GuidingStep) {
     this.formService.setGuidingStep(step);
     this.formService.autoSave('state', step);
   }
 
+  /**
+   * Switch between the form-level attribute editor and the question editor.
+   */
   toggleGuidingStep() {
     this.setStep(this.guidingStep === 'fl-editor' ? 'item-editor' : 'fl-editor');
   }
 
   /**
-   * Check auto save status
+   * Check whether a questionnaire has been autosaved in local storage.
+   * @returns True when an autosaved questionnaire exists, or false when absent or storage is unavailable.
    */
   isAutoSaved() {
     return this.formService.isAutoSaved();
@@ -498,8 +503,9 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Handle Continue after LForms loads. Restore autosaved work without import review,
-   * and navigate only when restoration succeeds.
+   * Handle the home page's Continue action after LForms loads: restore autosaved work,
+   * create a default form, or start the selected import flow. Autosaved work is restored
+   * without import review, and navigation follows only when restoration succeeds.
    */
   async onContinue(): Promise<void> {
     if(!this.lformsReady) {
@@ -571,9 +577,9 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 */
   /**
-   * Select form from local file system. Copied from current form builder.
-   *
-   * @param event - Object having selected file from the browser file dialog.
+   * Read and review a questionnaire from the selected local file, confirming replacement
+   * of an existing questionnaire and reporting parsing or loading errors.
+   * @param event - File input change event containing the selected file in target.files.
    */
   async onFileSelected(event) {
     const file = event?.target?.files?.[0];
@@ -617,6 +623,10 @@ export class BasePageComponent implements OnInit, OnDestroy {
     }
   }
 
+  /**
+   * Display an error message in a danger dialog.
+   * @param error - Error object with a message, or the message text to display.
+   */
   showError(error: any) {
     this.formService.showMessage('Error', error.message || error, MessageType.DANGER);
   }
@@ -648,17 +658,18 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Format result item for auto complete.
-   * @param acResult - Result item.
+   * Format a LOINC form search result for the autocomplete control.
+   * @param acResult - Search result containing the form's id and title.
+   * @returns Form identifier and title separated by a colon.
    */
   formatter(acResult: any) {
     return acResult.id + ': ' + acResult.title;
   }
 
   /**
-   * Save form to local file, mostly copied from current form builder.
-   * Returns without saving if the user cancels the contained-resource compatibility
-   * warning or the subjectType compatibility prompt.
+   * Download the questionnaire as a JSON file in the requested FHIR version after
+   * reviewing restriction issues and compatibility warnings. Canceling a warning or
+   * encountering a conversion error stops the download.
    * @param exportVersion - One of the defined version types: 'STU3' || 'R4' || 'R5'.
    *   'R5' is assumed if not specified.
    */
@@ -705,10 +716,9 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Call back to auto complete search.
-   * @param term$ - Search term
-   * @return An observable emitting the list of matching LOINC forms, or an
-   *   empty list when the search term has fewer than two characters.
+   * Search for LOINC forms using debounced, distinct autocomplete input.
+   * @param term$ - Observable emitting the user's search text.
+   * @returns Observable emitting matching LOINC form lists; terms shorter than two characters emit no results.
    */
   acSearch = (term$: Observable<string>): Observable<AutoCompleteResult []> => {
     return term$.pipe(
@@ -718,8 +728,8 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Get LOINC form in questionnaire format using LOINC number.
-   * @param LOINCNumber - LOINC number of the form to fetch. If empty, return empty questionnaire.
+   * Load a LOINC form by its number, confirming replacement of the current questionnaire when needed.
+   * @param LOINCNumber - LOINC number of the form to fetch; an empty value loads the default questionnaire.
    */
   getLoincForm(LOINCNumber: string) {
     const func = () => {
@@ -749,7 +759,8 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Change button text based on context
+   * Choose the question editor button label based on whether the questionnaire has items.
+   * @returns "Edit questions" when items exist, or "Create questions" otherwise.
    */
   createButtonLabel(): string {
     let ret = 'Create questions';
@@ -761,7 +772,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
 
 
   /**
-   * Close menu handler.
+   * Handle Close by completing the host session or returning to the home page with autosaved work available.
    */
   async close() {
     if(this.openerUrl) {
@@ -814,7 +825,9 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Fetch form from FHIR server invoking dialogs for server selection and search for forms.
+   * Open server selection and questionnaire search dialogs, then fetch the chosen questionnaire.
+   * @returns Observable emitting the fetched questionnaire, or null when a selection returns false.
+   *   Dismissing either dialog rejects its promise and errors the observable.
    */
   fetchFormFromFHIRServer$(): Observable<any> {
     return from(this.modalService.open(FhirServersDlgComponent, {size: 'lg'}).result)
@@ -837,9 +850,9 @@ export class BasePageComponent implements OnInit, OnDestroy {
 
 
   /**
-   * Create or update a Questionnaire on the selected FHIR server after confirming
-   * contained-resource compatibility and resolving subjectType compatibility.
-   * @param type - Export operation type ('CREATE' | 'UPDATE')
+   * Create or update a Questionnaire on a FHIR server after reviewing restriction issues,
+   * confirming contained-resource compatibility, and resolving subjectType compatibility.
+   * @param type - CREATE to choose a server and create a resource, or UPDATE to update on the current server.
    */
   async exportToServer(type: ExportType) {
     if (!await this.confirmRestrictionConflicts(Util.convertToQuestionnaireJSON(this.formValue))) return;
@@ -882,7 +895,13 @@ export class BasePageComponent implements OnInit, OnDestroy {
     }
   }
 
-  /** Warn before export, including when no question editor has been opened. */
+  /**
+   * Validate restrictions throughout the questionnaire and ask whether export should
+   * continue when invalid or conflicting restrictions are found, even in unopened questions.
+   * @param questionnaire - Questionnaire whose restrictions are checked before export.
+   * @returns Promise resolving to true when no issues are found or the user chooses to export anyway,
+   *   or false when the user cancels or dismisses the warning. Resolves after the warning is hidden.
+   */
   async confirmRestrictionConflicts(questionnaire: fhir.Questionnaire): Promise<boolean> {
     const conflicts = this.restrictionValidationService.findAllInQuestionnaire(questionnaire);
     if (!conflicts.length) return true;
@@ -942,7 +961,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
    * Ask how to handle imported subjectType values that are invalid for the target FHIR version.
    * @param version - Target FHIR version.
    * @param invalidTypes - subjectType values invalid for the target version.
-   * @returns User's import choice.
+   * @returns Promise resolving to keep or drop incompatible types, or cancel when the dialog is canceled or dismissed.
    */
   async confirmSubjectTypeImport(version: string, invalidTypes: string[]): Promise<SubjectTypeImportChoice> {
     const modalRef = this.modalService.open(MessageDlgComponent, {scrollable: true, size: 'lg'});
@@ -980,7 +999,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
    * Ask how to handle subjectType values that are invalid for the export FHIR version.
    * @param version - Target export FHIR version.
    * @param invalidTypes - subjectType values invalid for the target version.
-   * @returns User's export choice.
+   * @returns Promise resolving to export with incompatible types, drop them, or cancel when canceled or dismissed.
    */
   async confirmSubjectTypeExport(version: string, invalidTypes: string[]): Promise<SubjectTypeExportChoice> {
     const modalRef = this.modalService.open(MessageDlgComponent, {scrollable: true, size: 'lg'});
@@ -1031,7 +1050,8 @@ export class BasePageComponent implements OnInit, OnDestroy {
   /**
    * Extract fields assigned by the FHIR server after create/update.
    *
-   * @param response - FHIR server response.
+   * @param response - Questionnaire returned by the FHIR server after a create or update operation.
+   * @returns Returned id and merged metadata, preserving existing metadata and applying server-assigned values.
    */
   getServerAssignedFields(response: fhir.Questionnaire): Partial<fhir.Questionnaire> {
     const fields: Partial<fhir.Questionnaire> = {};
@@ -1070,16 +1090,17 @@ export class BasePageComponent implements OnInit, OnDestroy {
    * The questionnaire, although mostly a FHIR questionnaire object, has some internal fields for processing.
    * Get a fully compliant FHIR questionnaire in string format.
    *
-   * @param questionnaire - Questionnaire model is in the form builder.
+   * @param questionnaire - Questionnaire model to serialize, which may contain internal editing fields.
+   * @returns Formatted questionnaire JSON with internal editing fields removed.
    */
   toString(questionnaire: fhir.Questionnaire): string {
     return this.appJsonPipe.transform(questionnaire);
   }
 
   /**
-   * Show warning dialog when overwriting existing form.
-   * @param loadFn - Callback method after user clicks continue button.
-   * @param cancelFn - Callback method after user clicks cancel button.
+   * Confirm replacement of an existing form, or proceed immediately when the current form is the default.
+   * @param loadFn - Callback receiving the dialog's load decision, or true when no warning is needed.
+   * @param cancelFn - Optional callback receiving the dismissal reason when the warning is canceled or dismissed.
    */
   warnFormLoading(loadFn, cancelFn?) {
     if(Util.isDefaultForm(this.questionnaire)) {
@@ -1097,7 +1118,8 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Compare if a stored form is equal to default form.
+   * Compare the autosaved questionnaire with the default form after normalizing optional item and profile fields.
+   * @returns True when the normalized autosaved questionnaire matches the default form.
    */
   isDefaultForm(): boolean {
     const storedQ = this.formService.autoLoadForm();
@@ -1110,8 +1132,9 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Returns the title of a questionnaire if it exists; otherwise, provides a default name.
-   * @returns - Questionnaire title or "Untitled Form".
+   * Build the title button's accessible label with instructions for opening the form-level attribute editor.
+   * @param title - Questionnaire title; an empty value uses the "Untitled Form" label and a prompt to enter a title.
+   * @returns Accessible label containing the title or its fallback and navigation instructions.
    */
   getTitleAriaLabel(title: string): string {
     return (title) ?

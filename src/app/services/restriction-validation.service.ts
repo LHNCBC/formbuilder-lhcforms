@@ -87,13 +87,25 @@ export class RestrictionValidationService {
     }));
   }
 
-  /** Only complete, finite numeric inputs participate in pair comparisons. */
+  /**
+   * Parse a complete, finite numeric input for bound comparisons, rejecting invalid lengths.
+   * @param value - Restriction value to parse without coercing malformed input.
+   * @param integer - Whether to require integer notation within the signed 32-bit range.
+   * @param length - Whether to reject negative numbers because the value represents a character length.
+   * @returns Parsed number, or null when the input cannot participate in a numeric comparison.
+   */
   private numericValue(value: unknown, integer: boolean, length: boolean): number | null {
     const number = RestrictionNumericUtil.parse(value, integer);
     return number !== null && (!length || number >= 0) ? number : null;
   }
 
-  /** Validate editable rows; a missing or malformed side is not a contradictory pair. */
+  /**
+   * Find minimum/maximum value and length pairs whose minimum exceeds their maximum,
+   * ignoring pairs with a missing or invalid bound.
+   * @param type - FHIR Questionnaire item type used to determine which bound pairs apply.
+   * @param restrictions - Restriction rows to compare, using the first occurrence of each operator.
+   * @returns Conflicts containing the operators, numeric bounds, and correction message for each contradictory pair.
+   */
   findPairs(type: string, restrictions: RestrictionRow[] = []): RestrictionPairConflict[] {
     const conflicts: RestrictionPairConflict[] = [];
     const numericType = type === 'integer' || type === 'decimal';
@@ -159,7 +171,12 @@ export class RestrictionValidationService {
     return [{kind: 'valueLength', operators, message}];
   }
 
-  /** Describe the correction relative to the field carrying the error. */
+  /**
+   * Describe a contradictory pair relative to the field carrying the error.
+   * @param conflict - Minimum/maximum pair conflict whose correction should be displayed.
+   * @param operator - Restriction operator of the field receiving the message.
+   * @returns Maximum-specific correction for the maximum operator, or the conflict's original message otherwise.
+   */
   messageForOperator(conflict: RestrictionPairConflict, operator: string): string {
     if (operator === conflict.maximumOperator) {
       const name = operator === 'maxLength' ? 'length' : 'value';
@@ -168,12 +185,21 @@ export class RestrictionValidationService {
     return conflict.message;
   }
 
-  /** Read the first singular restriction, matching the duplicate-import policy. */
+  /**
+   * Find contradictory bound pairs in an item, using the first occurrence of each singular restriction.
+   * @param item - Questionnaire item whose active value and length restrictions should be checked.
+   * @returns Pair conflicts found in the item, or an empty array when no contradictory bounds are present.
+   */
   findInItem(item: fhir.QuestionnaireItem): RestrictionPairConflict[] {
     return this.findPairs(item.type, this.rowsInItem(item));
   }
 
-  /** Read values without coercion, before an item editor has been opened. */
+  /**
+   * Read active restriction values without coercion, retaining imported field and JSON type details.
+   * @param item - Questionnaire item containing maxLength and restriction extensions to inspect.
+   * @returns Rows containing maxLength, the first occurrence of each supported singular extension, and all MIME entries;
+   *   an empty array when restrictions are inactive for the item.
+   */
   rowsInItem(item: fhir.QuestionnaireItem): RestrictionRow[] {
     if (!RestrictionApplicability.isActive(item)) return [];
     const rows: RestrictionRow[] = [{operator: 'maxLength', value: item.maxLength as unknown}];
@@ -202,11 +228,23 @@ export class RestrictionValidationService {
     return rows;
   }
 
+  /**
+   * Validate numeric restriction fields, input syntax, range, precision, and imported JSON types.
+   * @param type - FHIR Questionnaire item type used to determine numeric restriction requirements.
+   * @param rows - Restriction rows to inspect, including any imported value preservation markers.
+   * @returns Numeric validation issues for invalid supported restrictions, or an empty array when none are found.
+   */
   findNumeric(type: string, rows: RestrictionRow[] = []): NumericRestrictionIssue[] {
     return (rows || []).map(row => RestrictionNumericUtil.issue(type, row.operator, row.value, row.__$valueField, row.__$valueType)).filter(issue => !!issue);
   }
 
-  /** Match LHC-Forms' JavaScript pattern and optional /pattern/flags syntax; compile only. */
+  /**
+   * Validate the first regex restriction's storage field, text type, and JavaScript syntax,
+   * accepting plain patterns and /pattern/flags syntax without executing a match.
+   * @param type - FHIR Questionnaire item type; regex restrictions are checked only for string and text questions.
+   * @param rows - Restriction rows to inspect, using the first regex occurrence.
+   * @returns Regex validation issues, or an empty array when the pattern is valid, absent, or unsupported for the type.
+   */
   findRegex(type: string, rows: RestrictionRow[] = []): RestrictionRegexIssue[] {
     if (!['string', 'text'].includes(type)) return [];
     const row = rows?.find(row => row.operator === 'regex');
@@ -234,7 +272,12 @@ export class RestrictionValidationService {
     return [{kind: 'regex', operator: 'regex', message: 'Regex pattern is invalid.'}];
   }
 
-  /** Check every repeatable MIME row, retaining its index so valid neighbors stay unmarked. */
+  /**
+   * Validate every repeatable MIME restriction's storage field and value, retaining its row index.
+   * @param type - FHIR Questionnaire item type; MIME restrictions are checked only for attachment questions.
+   * @param rows - Restriction rows to inspect, including imported type markers and repeated MIME entries.
+   * @returns MIME validation issues with row indices, or an empty array when no applicable errors are found.
+   */
   findMime(type: string, rows: RestrictionRow[] = []): RestrictionMimeIssue[] {
     if (type !== 'attachment') return [];
     return (rows || []).flatMap((row, rowIndex) => {
@@ -249,7 +292,12 @@ export class RestrictionValidationService {
     });
   }
 
-  /** Use the same field messages for row tooltips and the item's error summary. */
+  /**
+   * Combine numeric, regex, MIME, duplicate, and bound conflict messages for row tooltips and item summaries.
+   * @param type - FHIR Questionnaire item type used to determine applicable checks.
+   * @param rows - Restriction rows to validate, including duplicates and imported value preservation markers.
+   * @returns Field errors with operator keys, error codes, messages, and row indices for MIME and duplicate errors.
+   */
   fieldErrors(type: string, rows: RestrictionRow[] = []): {operator: string; code: string; message: string; rowIndex?: number}[] {
     const errors: {operator: string; code: string; message: string; rowIndex?: number}[] = this.findNumeric(type, rows).map(issue => ({operator: issue.operator, code: RestrictionNumericUtil.ERROR_CODE, message: issue.message}));
     errors.push(...this.findRegex(type, rows).map(issue => ({operator: issue.operator, code: RestrictionValidationService.REGEX_ERROR_CODE, message: issue.message})));
@@ -269,6 +317,12 @@ export class RestrictionValidationService {
     return errors;
   }
 
+  /**
+   * Collect bound conflicts, value/length conflicts, and numeric, regex, and MIME validation issues
+   * throughout the questionnaire, including questions that have not been opened in the editor.
+   * @param questionnaire - Questionnaire whose items and descendants should be validated.
+   * @returns Issues with their affected items and restriction labels, in item traversal order and restriction order per item.
+   */
   findAllInQuestionnaire(questionnaire: fhir.Questionnaire): QuestionnaireRestrictionIssue[] {
     const issues: QuestionnaireRestrictionIssue[] = [];
     const visit = (items: fhir.QuestionnaireItem[] = []) => items?.forEach(item => {
@@ -289,7 +343,11 @@ export class RestrictionValidationService {
     return issues;
   }
 
-  /** Scan every item, including questions that have never been opened in the editor. */
+  /**
+   * Find contradictory minimum/maximum pairs throughout the questionnaire, including unopened questions.
+   * @param questionnaire - Questionnaire whose items and descendants should be checked for pair conflicts.
+   * @returns Pair conflicts with their affected questionnaire items, in item traversal order.
+   */
   findInQuestionnaire(questionnaire: fhir.Questionnaire): QuestionnaireRestrictionConflict[] {
     const conflicts: QuestionnaireRestrictionConflict[] = [];
     const visit = (items: fhir.QuestionnaireItem[] = []) => items?.forEach(item => {

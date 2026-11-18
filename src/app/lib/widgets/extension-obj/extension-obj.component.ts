@@ -51,6 +51,10 @@ export class ExtensionObjComponent implements AfterViewInit, OnDestroy {
   @Input() model;
   private _duplicateUrlError: DuplicateUrlErrorState | null = null;
 
+  /**
+   * Update the duplicate URL error and refresh validation on the URL form property.
+   * @param error - Duplicate URL error details, or null to clear the error.
+   */
   @Input()
   set duplicateUrlError(error: DuplicateUrlErrorState | null) {
     this._duplicateUrlError = error;
@@ -59,6 +63,10 @@ export class ExtensionObjComponent implements AfterViewInit, OnDestroy {
 
   private _managedUrlError: string | null = null;
 
+  /**
+   * Update the managed URL error and refresh validation on the URL form property.
+   * @param error - Managed URL error message, or null to clear the error.
+   */
   @Input()
   set managedUrlError(error: string | null) {
     this._managedUrlError = error;
@@ -70,6 +78,9 @@ export class ExtensionObjComponent implements AfterViewInit, OnDestroy {
   private initializingChoices = true;
   private updatingChoice = false;
 
+  /**
+   * Initialize the extension form, subscribe to value choice changes, and apply URL validation errors.
+   */
   ngAfterViewInit() {
     this.sfFormRootProperty = this.sfForm.rootProperty as PropertyGroup;
     // Subscribe to value type category changes to update the value[x] field accordingly.
@@ -133,8 +144,9 @@ export class ExtensionObjComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
-   *
-   * @param typeCategory
+   * Synchronize the selected value[x] field with the visible category control,
+   * migrating primitive metadata when the choice changes after initialization.
+   * @param typeCategory - Name of the form property holding the category's selected value[x] field.
    */
   handler (typeCategory: string)  {
     const valueXProp = this.sfFormRootProperty.getProperty('__$valueType');
@@ -145,7 +157,10 @@ export class ExtensionObjComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  /** Publish a complete choice change after moving or removing the previous primitive's metadata. */
+  /**
+   * Publish a complete choice change after moving or removing the previous primitive's metadata.
+   * @param field - Destination value[x] field name; omit when switching to nested extensions.
+   */
   private updateValueChoice(field?: string): void {
     const root = this.sfFormRootProperty;
     const valueType = root.getProperty('__$valueType');
@@ -172,8 +187,8 @@ export class ExtensionObjComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * Handle changes to the <sf-form>.
-   * @param value
+   * Update the extension service and emit the changed extension unless a value choice update is in progress.
+   * @param value - Current extension value emitted by the schema form.
    */
   handleChange(value: fhir.Extension) {
     if (this.updatingChoice) return;
@@ -181,6 +196,9 @@ export class ExtensionObjComponent implements AfterViewInit, OnDestroy {
     this.changed.emit(value);
   }
 
+  /**
+   * Release the form value change subscriptions when the component is destroyed.
+   */
   ngOnDestroy() {
     this.subscriptions.forEach((sub) => sub?.unsubscribe());
   }

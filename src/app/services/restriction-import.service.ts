@@ -28,7 +28,13 @@ const restrictionOperators: Record<string, string> = {
   [EXTENSION_URL_MIME_TYPE]: 'mimeType'
 };
 
-/** Match the current restriction editor; other item types need a separate support decision. */
+/**
+ * Check whether a restriction is unsupported by the current editor for attachment, string,
+ * text, integer, or decimal questions, leaving other question types outside this support check.
+ * @param type - FHIR Questionnaire item type whose supported restrictions should be checked.
+ * @param operator - Restriction operator key, such as minValue, maxLength, regex, or mimeType.
+ * @returns True when the restriction is unsupported for one of the checked question types, or false otherwise.
+ */
 function isUnsupported(type: string, operator: string): boolean {
   if (!['attachment', 'string', 'text', 'integer', 'decimal'].includes(type)) return false;
   return !RestrictionNumericUtil.isNumeric(type, operator) &&
@@ -44,14 +50,18 @@ export interface RestrictionImportDuplicate {
   valueField: string;
 }
 
-/** Resolve conflicting value fields only after the import review is accepted. */
+/**
+ * Resolve conflicting value fields only after the import review is accepted.
+ */
 export interface RestrictionImportValueFields {
   extension: fhir.Extension;
   keepField: string;
   removeFields: string[];
 }
 
-/** Combine findings per restriction; each invalid repeatable MIME occurrence has its own row. */
+/**
+ * Combine findings per restriction; each invalid repeatable MIME occurrence has its own row.
+ */
 export interface RestrictionImportIssue {
   item: fhir.QuestionnaireItem;
   name: string;
@@ -62,19 +72,21 @@ export interface RestrictionImportIssue {
   messages: string[];
 }
 
-/** Review all restriction issues before any imported item editor can change their values. */
+/**
+ * Review all restriction issues before any imported item editor can change their values.
+ */
 @Injectable({providedIn: 'root'})
 export class RestrictionImportService {
   private modalService = inject(NgbModal);
   private restrictionValidationService = inject(RestrictionValidationService);
 
   /**
-   * Review duplicates and validation errors throughout a questionnaire, including nested items.
+   * Review duplicate, unsupported, and invalid restrictions throughout a questionnaire, including nested items.
    * Continuing removes unsupported restrictions and keeps the first supported singular restriction.
    * Multiple value fields are reduced to the expected field, or the first field if absent,
    * after review. The retained value is preserved even when invalid, including attachment MIME values.
    * @param questionnaire - The incoming questionnaire; it is never modified.
-   * @returns A resolved copy, or null when the import is canceled.
+   * @returns Promise resolving to a copy with accepted import cleanup applied, or null when the review is canceled or dismissed.
    */
   async resolve(questionnaire: fhir.Questionnaire): Promise<fhir.Questionnaire | null> {
     const resolved = copy(questionnaire);

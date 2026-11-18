@@ -5,6 +5,13 @@ import {PWUtils} from './pw-utils';
 const numericOptions = ['Maximum value', 'Minimum value', 'Maximum length', 'Minimum length'];
 const stringOptions = ['Maximum length', 'Minimum length', 'Regex pattern'];
 
+/**
+ * Select an operator and enter a restriction value, adding a row when the target index is greater than zero.
+ * @param page - Playwright page with the question editor open and restrictions enabled.
+ * @param index - Zero-based index of the restriction row to populate.
+ * @param label - Display label of the restriction operator to select.
+ * @param value - Text to enter in the restriction's value input.
+ */
 async function addRestriction(page: Page, index: number, label: string, value: string): Promise<void> {
   const restrictions = page.locator('lfb-restrictions');
   if (index > 0) {
@@ -15,7 +22,11 @@ async function addRestriction(page: Page, index: number, label: string, value: s
   await row.getByRole('textbox').fill(value);
 }
 
-/** Seed live rows directly: normal questionnaire loading already folds singular extensions into one row. */
+/**
+ * Seed live restriction rows directly to test duplicates that normal questionnaire loading consolidates.
+ * @param page - Playwright page exposing the Angular application test hook with an active restrictions component.
+ * @param rows - Restriction operator keys and value strings to assign to the component's form property.
+ */
 async function seedRestrictionRows(page: Page, rows: {operator: string; value: string}[]): Promise<void> {
   await page.evaluate(rows => {
     const appRef = window['appRef'];
@@ -42,6 +53,10 @@ async function seedRestrictionRows(page: Page, rows: {operator: string; value: s
   }, rows);
 }
 
+/**
+ * Assert that the first question exports as decimal with the expected value and length restrictions in R4 and R5.
+ * @param page - Playwright page containing the questionnaire configured with the expected decimal restrictions.
+ */
 async function expectDecimalExport(page: Page): Promise<void> {
   for (const version of ['R4', 'R5']) {
     const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, version);

@@ -153,6 +153,10 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
   maxSizeInvalid = false;
   mimeTypeInvalid = false;
 
+  /**
+   * Get the first restriction validation message associated with the value editor.
+   * @returns Original message of the first matching restriction error, or null when the message is absent or empty.
+   */
   get restrictionError(): string | null {
     return this.errors?.find(error => RestrictionValidationService.ERROR_CODES.includes(error.code))?.originalMessage || null;
   }
@@ -177,7 +181,10 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
     return !!this.schema.readOnly || !this.currentOperator || invalidAttachmentOperator;
   }
 
-  /** Initialize the operator-specific editor and keep it synchronized with the form model. */
+  /**
+   * Initialize the operator-specific editor, subscribe to validation errors, and keep its
+   * state synchronized with question type, operator, and form value changes.
+   */
   ngOnInit(): void {
     super.ngOnInit();
     this.subscribeToErrors();
@@ -306,7 +313,9 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
     this.setValueGuarded(byteString);
   }
 
-  /** Clear imported field/type markers together with an explicit value, unit, or operator edit. */
+  /**
+   * Clear imported field/type markers together with an explicit value, unit, or operator edit.
+   */
   private clearOriginalField(): void {
     for (const name of ['__$valueField', '__$valueType']) {
       const original = this.formProperty.parent?.getProperty(name);
