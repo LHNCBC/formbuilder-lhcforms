@@ -1111,7 +1111,8 @@ test.describe('Item control', () => {
       await PWUtils.selectDataType(page, 'boolean');
       await PWUtils.clickRadioButton(page, 'Question item control', 'Check-box');
       await expect(PWUtils.getRadioButton(page, 'Question item control', 'Check-box')).toBeChecked();
-      await expect(page.locator('p[id="hint___$itemControlQuestion"]')).toContainText('two-state checkbox');
+      const hint = page.locator('p[id="hint___$itemControlQuestion"]');
+      await expect(hint).toHaveText('Current checkbox mode: three-state (true, false, and unanswered).');
       await expect(page.getByText('Answer list layout', {exact: true})).toHaveCount(0);
 
       await PWUtils.clickRadioButton(page, 'Answer required', 'Yes');
@@ -1123,6 +1124,7 @@ test.describe('Item control', () => {
         if(value) {
           await initial.locator('label[for^="booleanRadio_true"]').click();
         }
+        await expect(hint).toHaveText('Current checkbox mode: two-state (true and false).');
         for (const version of ['R4', 'R4B', 'R5']) {
           const json = await PWUtils.getQuestionnaireJSONWithoutUI(page, version);
           expect(json.item[0]).toMatchObject({type: 'boolean', required: true, initial: [{valueBoolean: value}]});
