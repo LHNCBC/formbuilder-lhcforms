@@ -6,7 +6,7 @@ import {Subject} from 'rxjs';
 import {FormService} from '../../../services/form.service';
 import {ExtensionsService} from '../../../services/extensions.service';
 import {SharedObjectService} from '../../../services/shared-object.service';
-import {EXTENSION_URL_ITEM_CONTROL} from '../../constants/constants';
+import {EXTENSION_URL_CHOICE_ORIENTATION, EXTENSION_URL_COLUMN_COUNT, EXTENSION_URL_ITEM_CONTROL} from '../../constants/constants';
 import {ItemControlComponent} from './item-control.component';
 
 describe('ItemControlComponent', () => {
@@ -112,6 +112,78 @@ describe('ItemControlComponent', () => {
     expect(component.option).toBe('radio-button');
     expect(component.getItemControlOptions().map(option => option.enum[0])).toEqual(['radio-button']);
   });
+
+  for (const [repeats, control] of [[false, 'check-box'], [true, 'radio-button']] as const) {
+    it(`keeps imported ${control} layout settings editable when repeats is ${repeats}`, () => {
+      fields['/type'].value = 'coding';
+      fields['/repeats'].value = repeats;
+      fields['/__$isAnswerList'].value = true;
+      fields['/__$choiceOrientation'].value = 'horizontal';
+      fields['/__$columnCount'].value = 3;
+      extensions[0].valueCodeableConcept.coding[0].code = control;
+      extensions.push(
+        {url: EXTENSION_URL_CHOICE_ORIENTATION, valueCode: 'horizontal'},
+        {url: EXTENSION_URL_COLUMN_COUNT, valuePositiveInt: 3}
+      );
+      const original = JSON.parse(JSON.stringify(extensions));
+
+      component.init();
+
+      // Layout visibility depends on the proxy retaining radio-button or check-box,
+      // even when that imported control is filtered out of the available buttons.
+      expect(component.option).toBe(control);
+      expect(component.formProperty.value).toBe(control);
+      expect(component.getItemControl()).toBe(control);
+      expect(extensions).toEqual(original);
+
+      fields['/repeats'].setValue(!repeats);
+
+      expect(component.option).toBe(control);
+      expect(component.formProperty.value).toBe(control);
+      expect(component.getItemControl()).toBe(control);
+      expect(fields['/__$choiceOrientation'].value).toBe('horizontal');
+      expect(fields['/__$columnCount'].value).toBe(3);
+      expect(extensions).toEqual(original);
+    });
+  }
+
+  it('re-reads the imported answer-list control when repeats changes with an empty selection', () => {
+    fields['/type'].value = 'coding';
+    fields['/repeats'].value = true;
+    extensions[0].valueCodeableConcept.coding[0].code = 'radio-button';
+    component.init();
+    const original = JSON.parse(JSON.stringify(extensions));
+    component.option = '';
+    component.formProperty.setValue('', false);
+
+    fields['/repeats'].setValue(false);
+
+    expect(component.option).toBe('radio-button');
+    expect(component.formProperty.value).toBe('radio-button');
+    expect(extensions).toEqual(original);
+  });
+
+  for (const method of ['value-set', 'answer-option']) {
+    it(`re-reads an imported autocomplete control when changing to ${method} with an empty selection`, () => {
+      fields['/type'].value = 'coding';
+      fields['/__$answerOptionMethods'].value = method === 'value-set' ? 'answer-option' : 'value-set';
+      component.formProperty.schema.oneOf.push(
+        {enum: ['autocomplete'], display: 'Auto-complete', dataType: ['coding']},
+        {enum: ['drop-down'], display: 'Drop down', dataType: ['coding']}
+      );
+      extensions[0].valueCodeableConcept.coding[0].code = 'autocomplete';
+      component.init();
+      component.option = '';
+      component.formProperty.setValue('', false);
+
+      fields['/__$answerOptionMethods'].setValue(method);
+
+      const expected = method === 'value-set' ? 'autocomplete' : 'drop-down';
+      expect(component.option).toBe(expected);
+      expect(component.formProperty.value).toBe(expected);
+      expect(component.getItemControlExtension().valueCodeableConcept.coding[0].code).toBe(expected);
+    });
+  }
 
   for (const [source, target] of [['coding', 'boolean'], ['boolean', 'coding'], ['boolean', 'decimal'], ['group', 'boolean']]) {
     it(`clears the item control when changing from ${source} to ${target}`, () => {

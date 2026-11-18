@@ -90,15 +90,19 @@ export class ItemControlComponent extends LfbControlWidgetComponent implements O
   }
 
   /**
-   * Read the first coding, as LHC-Forms does. An unrecognized control is shown as Unspecified
-   * without changing the imported extension.
+   * Read the first coding, as LHC-Forms does. For Boolean questions, show an unrecognized
+   * control as Unspecified without changing the imported extension. Other data types retain
+   * imported controls even when they are not among the currently available buttons.
    * @param dataTypeChanged - indicates if there is a change to the data type. True if the
    *                          data type changed; otherwise, False.
    * @returns - item control
    */
   getItemControl(dataTypeChanged: boolean = false): string {
     const code = this.getItemControlExtension()?.valueCodeableConcept?.coding?.[0]?.code;
-    return code && this.getItemControlOptions().some(option => option.enum[0] === code) ? code : '';
+    if(this.dataType === 'boolean' && !this.getItemControlOptions().some(option => option.enum[0] === code)) {
+      return '';
+    }
+    return code || '';
   }
 
   /**
@@ -144,7 +148,7 @@ export class ItemControlComponent extends LfbControlWidgetComponent implements O
 
       this.isRepeat = !!isRepeat;
       // If repeats is changed, change to appropriate extension.
-      this.updateItemControlExt(this.option, false);
+      this.updateItemControlExt(this.option || this.getItemControl(), false);
       this.cdr.markForCheck();
     })
     this.subscriptions.push(sub);
@@ -195,7 +199,7 @@ export class ItemControlComponent extends LfbControlWidgetComponent implements O
 
       this.answerMethod = method;
       // No autocomplete for answerOption.
-      this.updateItemControlExt(this.option, false);
+      this.updateItemControlExt(this.option || this.getItemControl(), false);
       this.cdr.markForCheck();
     })
     this.subscriptions.push(sub);
@@ -278,8 +282,9 @@ export class ItemControlComponent extends LfbControlWidgetComponent implements O
    * @param userInitiated - Whether the author explicitly selected a control.
    */
   updateItemControlExt(option: string, userInitiated = true) {
-    // Unspecified can represent an imported, unrecognized first coding. Unrelated edits must keep it.
-    if(!userInitiated && !option) {
+    // For Boolean questions, Unspecified can represent an unrecognized imported coding.
+    // Unrelated edits must keep that extension.
+    if(this.dataType === 'boolean' && !userInitiated && !option) {
       return;
     }
     if(this.answerMethod === 'answer-option' && option === 'autocomplete') {
