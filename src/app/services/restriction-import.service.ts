@@ -108,7 +108,7 @@ export class RestrictionImportService {
           }
           return rows.get(key);
         };
-        if ('maxLength' in item && isUnsupported(item.type, 'maxLength')) {
+        if (('maxLength' in item || '_maxLength' in item) && isUnsupported(item.type, 'maxLength')) {
           rowFor('maxLength').unsupported = true;
           unsupported.push({item, operator: 'maxLength'});
         }
@@ -178,6 +178,7 @@ export class RestrictionImportService {
     unsupported.forEach(({item, operator, url}) => {
       if (operator === 'maxLength') {
         delete item.maxLength;
+        delete item['_maxLength'];
       } else {
         item.extension = item.extension.filter(extension => extension.url !== url);
         if (!item.extension.length) delete item.extension;

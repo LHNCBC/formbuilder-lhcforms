@@ -4,6 +4,7 @@ import {NgbModal} from '@ng-bootstrap/ng-bootstrap';
 import fhir from 'fhir/r4';
 import {RestrictionImportService} from './restriction-import.service';
 import {RestrictionNumericUtil} from '../lib/restriction-numeric-util';
+import {Util} from '../lib/util';
 import {
   EXTENSION_URL_MAX_SIZE, EXTENSION_URL_MAX_VALUE, EXTENSION_URL_MIME_TYPE,
   EXTENSION_URL_MIN_LENGTH, EXTENSION_URL_MIN_VALUE, EXTENSION_URL_REGEX
@@ -419,7 +420,61 @@ describe('RestrictionImportService', () => {
     expect(JSON.stringify(input)).toBe(before);
   });
 
+  for (const includeValue of [true, false]) {
+    for (const accept of [true, false]) {
+      it(`should review unsupported attachment maxLength ${includeValue ? 'with scalar and metadata' : 'metadata alone'} and ${accept ? 'remove both fields on confirmation' : 'preserve the source on canceling'}`, async () => {
+        const input = questionnaire([{url: EXTENSION_URL_MIME_TYPE, valueCode: 'application/pdf'}]);
+        const item = input.item[0].item[0];
+        item['_maxLength'] = {id: 'length-metadata', extension: [
+          {url: 'http://example.org/length-note', valueString: 'Review before removing'}
+        ]};
+        if (includeValue) item.maxLength = 8;
+        const original = structuredClone(input);
+        let confirm: (result: boolean) => void;
+        modal.open.and.returnValue({componentInstance: instance,
+          result: new Promise<boolean>(resolve => confirm = resolve), hidden: of(undefined)} as any);
+
+        const pending = service.resolve(input);
+        expect(modal.open).toHaveBeenCalledTimes(1);
+        expect(instance.issues.length).toBe(1);
+        expect(instance.issues[0].operator).toBe('maxLength');
+        expect(instance.issues[0].unsupported).toBeTrue();
+        expect(instance.issues[0].item).toEqual(original.item[0].item[0]);
+        confirm(accept);
+        const resolved = await pending;
+
+        if (accept) {
+          const expected = structuredClone(original);
+          delete expected.item[0].item[0].maxLength;
+          delete expected.item[0].item[0]['_maxLength'];
+          expect(resolved).toEqual(expected);
+          const exported = Util.convertToQuestionnaireJSON(resolved).item[0].item[0];
+          expect('maxLength' in exported).toBeFalse();
+          expect('_maxLength' in exported).toBeFalse();
+        } else {
+          expect(resolved).toBeNull();
+        }
+        expect(input).toEqual(original);
+      });
+    }
+  }
+
   for (const type of ['string', 'text', 'integer', 'decimal'] as const) {
+    for (const includeValue of [true, false]) {
+      it(`should retain supported ${type} maxLength ${includeValue ? 'with scalar and metadata' : 'metadata alone'} without import review`, async () => {
+        const input = questionnaire([]);
+        const item = input.item[0].item[0];
+        item.type = type;
+        item['_maxLength'] = {id: 'keep-length-metadata'};
+        if (includeValue) item.maxLength = 8;
+        const original = structuredClone(input);
+
+        expect(await service.resolve(input)).toEqual(original);
+        expect(modal.open).not.toHaveBeenCalled();
+        expect(input).toEqual(original);
+      });
+    }
+
     it(`should remove only restrictions unsupported by ${type} questions`, async () => {
       const input = questionnaire([
         {url: EXTENSION_URL_MAX_SIZE, valueDecimal: 100},
