@@ -3,6 +3,77 @@ import fs from 'node:fs/promises';
 import {MainPO} from './po/main-po';
 import {PWUtils} from './pw-utils';
 
+for (const kind of ['valid', 'invalid', 'metadata-only']) {
+  const actions = kind === 'metadata-only' ? ['disable', 'attachment'] : ['clear', 'remove', 'change operator', 'disable', 'attachment'];
+  for (const action of actions) {
+    test(`should remove ${kind} maxLength metadata after ${action}`, async ({page}, testInfo) => {
+      await page.goto('/');
+      await new MainPO(page).loadFLPage();
+      const item: any = {linkId: 'length', text: 'Remove Maximum length', type: 'string',
+        _maxLength: {id: 'length-note', extension: [{url: 'https://example.org/length-note', valueString: 'Remove with restriction'}]}};
+      if (kind !== 'metadata-only') item.maxLength = kind === 'valid' ? 5 : 'bad';
+      const questionnaire = {resourceType: 'Questionnaire', status: 'draft', title: 'Remove length metadata', item: [item]};
+      await page.locator('input[type="file"]').setInputFiles({name: 'remove-length-metadata.json', mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(questionnaire))});
+      if (kind === 'invalid') {
+        await page.getByRole('dialog', {name: 'Review restriction issues', exact: true})
+          .getByRole('button', {name: 'Continue import', exact: true}).click();
+      }
+      await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue(questionnaire.title);
+      await PWUtils.clickMenuBarButton(page, 'Edit questions');
+      const restrictions = page.locator('lfb-restrictions');
+      const rows = restrictions.locator('tbody tr');
+      if (action === 'clear') await rows.first().getByRole('textbox').fill('');
+      else if (action === 'remove') {
+        await rows.first().getByRole('button', {name: 'Remove this row', exact: true}).click();
+        await PWUtils.clickDialogButton(page, {title: 'Confirm deletion'}, 'Delete');
+      } else if (action === 'change operator') {
+        await rows.first().getByRole('combobox').selectOption({label: 'Minimum length'});
+      } else if (action === 'disable') {
+        // Metadata alone does not enable the table. Enable it before explicitly disabling all restrictions.
+        if (kind === 'metadata-only') await restrictions.locator('[for^="booleanControlled_Yes"]').click();
+        await restrictions.locator('[for^="booleanControlled_No"]').click();
+      } else {
+        await page.getByRole('combobox', {name: /^Data type/}).selectOption({label: 'attachment'});
+        item.type = 'attachment';
+      }
+      delete item.maxLength;
+      delete item._maxLength;
+      for (const version of ['R4', 'R5']) {
+        const downloading = page.waitForEvent('download');
+        await PWUtils.clickMenuBarDropdownItem(page, 'Export', `Export to file in FHIR ${version} format`);
+        const output = testInfo.outputPath(`removed.${version}.json`);
+        await (await downloading).saveAs(output);
+        expect(JSON.parse(await fs.readFile(output, 'utf8')).item).toEqual(questionnaire.item);
+      }
+    });
+  }
+}
+
+test('should preserve metadata-only maxLength through unrelated restriction edits and supported type changes', async ({page}) => {
+  await page.goto('/');
+  await new MainPO(page).loadFLPage();
+  const metadata = {id: 'keep-length-note', extension: [{url: 'https://example.org/length-note', valueString: 'Keep this note'}]};
+  const item = {linkId: 'length', text: 'Metadata only', type: 'string', _maxLength: metadata,
+    extension: [{url: 'http://hl7.org/fhir/StructureDefinition/regex', valueString: '[A-Z]+'}]};
+  await page.locator('input[type="file"]').setInputFiles({name: 'metadata-only-length.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({resourceType: 'Questionnaire', status: 'draft', title: 'Keep metadata', item: [item]}))});
+  await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue('Keep metadata');
+  await PWUtils.clickMenuBarButton(page, 'Edit questions');
+  const restrictions = page.locator('lfb-restrictions');
+  await restrictions.getByRole('button', {name: 'Add new restriction', exact: true}).click();
+  const added = restrictions.locator('tbody tr').last();
+  await added.getByRole('combobox').selectOption({label: 'Minimum length'});
+  await added.getByRole('textbox').fill('2');
+  await page.getByRole('combobox', {name: /^Data type/}).selectOption({label: 'text'});
+  for (const version of ['R4', 'R5']) {
+    const exported = (await PWUtils.getQuestionnaireJSONWithoutUI(page, version)).item[0];
+    expect(exported._maxLength).toEqual(metadata);
+    expect(exported.maxLength).toBeUndefined();
+    expect(exported.extension).toEqual([item.extension[0], {url: 'http://hl7.org/fhir/StructureDefinition/minLength', valueInteger: 2}]);
+  }
+});
+
 for (const version of ['R4', 'R5']) {
   for (const kind of ['valid', 'invalid', 'metadata-only']) {
     test(`should preserve ${kind} maxLength metadata through ${version} question editing and reimport`, async ({page}, testInfo) => {

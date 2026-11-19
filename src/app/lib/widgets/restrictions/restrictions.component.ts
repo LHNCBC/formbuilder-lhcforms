@@ -186,6 +186,8 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
       // A deliberate type change converts compatible bounds; loading another item preserves its fields.
       const typeChanged = initializedType && previousType !== type && !this.formService.loading;
       if(typeChanged) {
+        // Attachment does not support Maximum length, including a metadata-only primitive.
+        if (type === 'attachment') this.formProperty.root.getProperty('_maxLength')?.reset(null, true);
         const extensions = this.extensionsService.getExtensionsValue();
         restrictions.forEach(restriction => {
           const originalField = restriction.__$valueField;
@@ -318,6 +320,8 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
   onBooleanControlledChange(event: boolean) {
     super.onBooleanControlledChange(event);
     if(!event) {
+      // Explicitly disabling restrictions also removes metadata-only Maximum length.
+      this.formProperty.root.getProperty('_maxLength')?.reset(null, true);
       this.formProperty.reset(null, false);
     }
   }
@@ -360,7 +364,8 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
   }
 
   /**
-   * Update the item's maxLength field, preserving an unchanged invalid imported value for correction.
+   * Update maxLength, removing its metadata when a scalar is cleared while preserving
+   * untouched metadata-only primitives and unchanged invalid imported values.
    * @param maxLength - Length input as text, or null to clear the field.
    * @param valueType - Optional original imported JSON type retained until the value is explicitly edited.
    */
@@ -369,6 +374,9 @@ export class RestrictionsComponent extends TableComponent implements OnInit {
     let value = RestrictionNumericUtil.serialize(this.dataType, 'maxLength', maxLength);
     if (RestrictionNumericUtil.issue(this.dataType, 'maxLength', maxLength, undefined, valueType) &&
       String(property.value) === (maxLength ?? '')) value = property.value;
+    if (value === null && property.value !== null && property.value !== undefined) {
+      this.formProperty.root.getProperty('_maxLength')?.reset(null, true);
+    }
     // NumberProperty.setValue() truncates malformed text; reset() preserves the supplied primitive.
     property.reset(value, false);
   }
