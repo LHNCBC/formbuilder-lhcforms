@@ -84,7 +84,8 @@ export class RestrictionImportService {
    * Review duplicate, unsupported, and invalid restrictions throughout a questionnaire, including nested items.
    * Continuing removes unsupported restrictions and keeps the first supported singular restriction.
    * Multiple value fields are reduced to the expected field, or the first field if absent,
-   * after review. The retained value is preserved even when invalid, including attachment MIME values.
+   * after review, including when restrictions are inactive. The retained value is preserved even
+   * when invalid, including attachment MIME values. Inactive restrictions are not validated.
    * @param questionnaire - The incoming questionnaire; it is never modified.
    * @returns Promise resolving to a copy with accepted import cleanup applied, or null when the review is canceled or dismissed.
    */
@@ -131,10 +132,9 @@ export class RestrictionImportService {
             rowFor(operator).duplicate = duplicate;
           }
         });
-        // Read singular restrictions' first occurrences and every repeatable MIME value.
-        const restrictionRows = this.restrictionValidationService.rowsInItem(item);
+        // Review competing choices even on inactive restrictions before the editor can remove them.
         let mimeOccurrence = 0;
-        restrictionRows.forEach((restriction, rowIndex) => {
+        this.restrictionValidationService.rowsInItem(item, true).forEach((restriction, rowIndex) => {
           const url = Object.keys(restrictionOperators).find(url => restrictionOperators[url] === restriction.operator);
           if (!url) return;
           const occurrence = restriction.operator === 'mimeType' ? mimeOccurrence++ : 0;
@@ -147,6 +147,7 @@ export class RestrictionImportService {
             extension, keepField, removeFields: fields.filter(field => field !== keepField)
           };
         });
+        const restrictionRows = this.restrictionValidationService.rowsInItem(item);
         const errors = this.restrictionValidationService.fieldErrors(item.type, restrictionRows);
         errors.forEach(error => rowFor(error.operator, error.rowIndex).messages.push(error.message));
         hasNumericErrors ||= errors.some(error => error.code === RestrictionNumericUtil.ERROR_CODE);

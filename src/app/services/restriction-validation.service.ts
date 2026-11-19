@@ -195,13 +195,14 @@ export class RestrictionValidationService {
   }
 
   /**
-   * Read active restriction values without coercion, retaining imported field and JSON type details.
+   * Read restriction values without coercion, retaining imported field and JSON type details.
    * @param item - Questionnaire item containing maxLength and restriction extensions to inspect.
+   * @param includeInactive - Include inactive restrictions for import cleanup review; validation excludes them by default.
    * @returns Rows containing maxLength, the first occurrence of each supported singular extension, and all MIME entries;
-   *   an empty array when restrictions are inactive for the item.
+   *   an empty array when restrictions are inactive and includeInactive is false.
    */
-  rowsInItem(item: fhir.QuestionnaireItem): RestrictionRow[] {
-    if (!RestrictionApplicability.isActive(item)) return [];
+  rowsInItem(item: fhir.QuestionnaireItem, includeInactive = false): RestrictionRow[] {
+    if (!includeInactive && !RestrictionApplicability.isActive(item)) return [];
     const rows: RestrictionRow[] = [{operator: 'maxLength', value: item.maxLength as unknown}];
     const maxLengthType = RestrictionNumericUtil.importedNumericType(item.type, 'maxLength', item.maxLength);
     if (maxLengthType) rows[0].__$valueType = maxLengthType;

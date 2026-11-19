@@ -8,6 +8,19 @@ describe('RestrictionValidationService', () => {
     {operator: length ? 'maxLength' : 'maxValue', value: maximum}
   ];
 
+  it('should expose inactive rows for import cleanup only when requested', () => {
+    const item: any = {linkId: 'q', type: 'integer', answerOption: [{valueInteger: 5}], extension: [
+      {url: EXTENSION_URL_MIN_VALUE, valueInteger: 20}, {url: EXTENSION_URL_MAX_VALUE, valueInteger: 10}
+    ]};
+    const original = structuredClone(item);
+    expect(service.rowsInItem(item)).toEqual([]);
+    expect(service.rowsInItem(item, true)).toEqual([
+      {operator: 'maxLength', value: undefined}, {operator: 'minValue', value: 20}, {operator: 'maxValue', value: 10}
+    ]);
+    expect(service.findAllInQuestionnaire({item: [item]} as any)).toEqual([]);
+    expect(item).toEqual(original);
+  });
+
   it('should tolerate null item collections and still validate the containing question', () => {
     const empty: any = {resourceType: 'Questionnaire', item: null};
     expect(service.findAllInQuestionnaire(empty)).toEqual([]);

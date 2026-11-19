@@ -206,18 +206,52 @@ describe('RestrictionImportService', () => {
     ]);
   });
 
-  it('should leave multiple value fields on inactive and unvalidated restrictions unchanged', async () => {
-    for (const item of [
-      {linkId: 'inactive', type: 'integer', answerOption: [{valueInteger: 1}],
-        extension: [{url: EXTENSION_URL_MAX_VALUE, valueInteger: 10, valueDecimal: 20}]},
-      {linkId: 'unsupported-type', type: 'date',
-        extension: [{url: EXTENSION_URL_MAX_VALUE, valueDate: '2026-01-01', valueInteger: 10}]}
-    ]) {
-      const input: any = {resourceType: 'Questionnaire', status: 'draft', item: [item]};
-      const original = structuredClone(input);
-      expect(await service.resolve(input)).toEqual(original);
-      expect(input).toEqual(original);
+  for (const answerConstraint of [undefined, 'optionsOnly']) {
+    for (const includeScalar of [true, false]) {
+      for (const accept of [true, false]) {
+        it(`should review inactive competing choices (${answerConstraint}, scalar=${includeScalar}, accept=${accept}) before cleanup`, async () => {
+          let confirm: (result: boolean) => void;
+          modal.open.and.returnValue({componentInstance: instance,
+            result: new Promise<boolean>(resolve => confirm = resolve), hidden: of(undefined)} as any);
+          const extension: any = {url: EXTENSION_URL_MIN_VALUE, valueInteger: 1,
+            _valueInteger: {id: 'keep'}, _valueString: {id: 'remove', extension: [
+              {url: 'http://example.org/note', valueString: 'Retain until reviewed'}
+            ]}};
+          if (includeScalar) extension.valueString = 'retain competing';
+          const input = questionnaire([extension, {url: EXTENSION_URL_MAX_VALUE, valueInteger: 0}]);
+          const item = input.item[0].item[0];
+          item.type = 'integer';
+          item.answerOption = [{valueInteger: 5}];
+          if (answerConstraint) item['answerConstraint'] = answerConstraint;
+          const original = structuredClone(input);
+          const pending = service.resolve(input);
+          expect(modal.open).toHaveBeenCalledTimes(1);
+          expect(instance.issues.length).toBe(1);
+          expect(instance.issues[0].valueFields.keepField).toBe('valueInteger');
+          expect(instance.issues[0].valueFields.removeFields).toEqual(['valueString']);
+          expect(instance.issues[0].valueFields.extension).toEqual(extension);
+          // Even contradictory bounds stay inactive; only destructive cleanup requires review.
+          expect(instance.issues[0].messages).toEqual([]);
+          expect(instance.hasNumericErrors).toBeFalse();
+          confirm(accept);
+          const expected = structuredClone(original);
+          delete expected.item[0].item[0].extension[0]['valueString'];
+          delete expected.item[0].item[0].extension[0]['_valueString'];
+          expect(await pending).toEqual(accept ? expected : null);
+          expect(input).toEqual(original);
+        });
+      }
     }
+  }
+
+  it('should leave multiple value fields on unvalidated question types unchanged', async () => {
+    const input: any = {resourceType: 'Questionnaire', status: 'draft', item: [{
+      linkId: 'unsupported-type', type: 'date',
+      extension: [{url: EXTENSION_URL_MAX_VALUE, valueDate: '2026-01-01', valueInteger: 10}]
+    }]};
+    const original = structuredClone(input);
+    expect(await service.resolve(input)).toEqual(original);
+    expect(input).toEqual(original);
     expect(modal.open).not.toHaveBeenCalled();
   });
 

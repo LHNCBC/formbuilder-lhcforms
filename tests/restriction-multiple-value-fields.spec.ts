@@ -8,6 +8,57 @@ test.beforeEach(async ({page}) => {
   await new MainPO(page).loadFLPage();
 });
 
+for (const explicitConstraint of [false, true]) {
+  for (const action of ['Continue import', 'Cancel import', 'Escape']) {
+    test(`should review inactive competing values with ${explicitConstraint ? 'explicit' : 'missing'} optionsOnly before ${action}`, async ({page}, testInfo) => {
+      await page.locator('lfb-form-fields').getByLabel('Title', {exact: true}).fill('Keep current form');
+      const original = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+      const extension = {url: 'http://hl7.org/fhir/StructureDefinition/minValue', valueInteger: 1,
+        _valueInteger: {id: 'keep-minimum'}, valueString: 'retain competing',
+        _valueString: {id: 'competing-note', extension: [{url: 'http://example.org/note', valueString: 'Keep until reviewed'}]}};
+      const unrelated = {url: 'http://example.org/unrelated', valueString: 'keep'};
+      const item = {linkId: 'q', text: 'Inactive competing values', type: 'integer', answerOption: [{valueInteger: 5}],
+        ...(explicitConstraint ? {answerConstraint: 'optionsOnly'} : {}), extension: [extension, unrelated]};
+      const questionnaire = {resourceType: 'Questionnaire', status: 'draft', title: 'Inactive choices', item: [item]};
+      await page.locator('input[type="file"]').setInputFiles({name: 'inactive-choices.json', mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(questionnaire))});
+      await PWUtils.clickDialogButton(page, {title: 'Replace existing form?'}, 'Continue');
+      const review = page.getByRole('dialog', {name: 'Review restriction issues', exact: true});
+      await expect(review.locator('tbody tr')).toHaveCount(1);
+      await expect(review).toContainText('Multiple value fields. Keep valueInteger: 1; remove valueString: "retain competing".');
+      await expect(review).toContainText('Extra value fields will be removed when you continue importing.');
+      await expect(review).not.toContainText('Invalid restriction values will be preserved');
+      if (action === 'Escape') await review.getByRole('button', {name: 'Cancel import', exact: true}).press('Escape');
+      else await review.getByRole('button', {name: action, exact: true}).click();
+      await expect(review).toHaveCount(0);
+      if (action !== 'Continue import') {
+        expect(await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).toEqual(original);
+        return;
+      }
+      const expected = [{url: extension.url, valueInteger: 1, _valueInteger: extension._valueInteger}, unrelated];
+      await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue(questionnaire.title);
+      const draftExtensions = () => page.evaluate(() =>
+        JSON.parse(localStorage.getItem('fhirQuestionnaire') || 'null')?.item[0].extension);
+      await expect.poll(draftExtensions).toEqual(expected);
+      await PWUtils.clickMenuBarButton(page, 'Edit questions');
+      await PWUtils.clickTreeNode(page, item.text);
+      await expect(page.locator('lfb-restrictions')).not.toBeAttached();
+      await expect.poll(draftExtensions).toEqual(expected);
+      await PWUtils.clickRadioButton(page, 'Answer constraint', 'Allow off list');
+      await expect(page.locator('lfb-restrictions tbody tr').getByRole('textbox')).toHaveValue('1');
+      await expect(review).toHaveCount(0);
+      expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).item[0].extension).toEqual(expected);
+      const downloading = page.waitForEvent('download');
+      await PWUtils.clickMenuBarDropdownItem(page, 'Export', 'Export to file in FHIR R5 format');
+      const output = testInfo.outputPath('reactivated.R5.json');
+      await (await downloading).saveAs(output);
+      const exported = JSON.parse(await fs.readFile(output, 'utf8')).item[0];
+      expect(exported.extension).toEqual(expected);
+      expect(exported.answerOption).toEqual(item.answerOption);
+    });
+  }
+}
+
 test('should review competing values and normalize them on import before any question is opened', async ({page}, testInfo) => {
   const fixture = await PWUtils.uploadFile(page, 'restriction-multiple-value-fields.json');
   const review = page.getByRole('dialog', {name: 'Review restriction issues', exact: true});
