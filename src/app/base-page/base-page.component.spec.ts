@@ -90,7 +90,7 @@ describe('BasePageComponent', () => {
 
       await component.onContinue();
 
-      expect(setQuestionnaire).toHaveBeenCalledOnceWith(savedForm, false, true, false);
+      expect(setQuestionnaire).toHaveBeenCalledOnceWith(savedForm, false, true, 'restore');
       expect(setGuidingStep).toHaveBeenCalledOnceWith('item-editor');
     });
 
@@ -196,12 +196,14 @@ describe('BasePageComponent', () => {
     });
 
     it('should restore invalid restriction text without import review and reset previous cardinality choices', async () => {
-      const review = spyOn(TestBed.inject(RestrictionImportService), 'resolve');
+      const review = spyOn(TestBed.inject(RestrictionImportService), 'resolve').and.callThrough();
+      const modal = spyOn(TestBed.inject(NgbModal), 'open');
       const clear = spyOn(TestBed.inject(ExtensionCardinalityService), 'clearSelections');
 
       await component.onContinue();
 
-      expect(review).not.toHaveBeenCalled();
+      expect(review).toHaveBeenCalledOnceWith(jasmine.any(Object), 'restore');
+      expect(modal).not.toHaveBeenCalled();
       expect(clear).toHaveBeenCalledOnceWith();
       expect(component.formValue.item[0].extension[0]).toEqual(jasmine.objectContaining(saved.item[0].extension[0]));
       expect(component.guidingStep).toBe('item-editor');
@@ -234,7 +236,8 @@ describe('BasePageComponent', () => {
 
         expect(navigate).not.toHaveBeenCalled();
         expect(save).not.toHaveBeenCalled();
-        expect(showMessage).toHaveBeenCalledOnceWith('Unable to restore saved form',
+        if(outcome === 'declined') expect(showMessage).not.toHaveBeenCalled();
+        else expect(showMessage).toHaveBeenCalledOnceWith('Unable to restore saved form',
           jasmine.stringMatching('The saved copy has not been changed'), jasmine.anything());
       });
     }

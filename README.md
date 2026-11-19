@@ -34,7 +34,7 @@ imported, except that duplicate copies of a singular restriction are removed, ke
 the first. Editing and validating restrictions for date, time, dateTime, and url
 questions is not yet supported.
 
-When a supported, active restriction extension contains multiple `value[x]` fields,
+When a supported restriction extension contains multiple `value[x]` fields, including while inactive,
 import review shows which field and value will be kept and which will be removed.
 This includes a competing primitive represented only by its `_value[x]` metadata;
 a scalar and its matching companion count as one value choice.
@@ -42,6 +42,10 @@ Continuing keeps the field matching the expected value type (for example,
 `valueInteger` for an integer question's Maximum value), or the first value field
 if the expected field is missing. The retained value is still flagged for correction
 if invalid. Canceling the import leaves the current form unchanged.
+
+Restoring an autosaved form reviews any unresolved competing restriction value fields
+before opening the editor. Other restriction validation errors do not repeat import
+review. Canceling restoration leaves the saved copy unchanged.
 
 Changing a restriction's value type moves its primitive metadata to the matching
 `_value[x]` companion, preserving its ID and nested extensions. Removing a restriction

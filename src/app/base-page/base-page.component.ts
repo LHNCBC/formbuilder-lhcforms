@@ -404,14 +404,15 @@ export class BasePageComponent implements OnInit, OnDestroy {
    * @param questionnaire - Input FHIR questionnaire to convert and load.
    * @param confirmSubjectTypeImport - Whether to ask how to handle imported subjectType values invalid in internal R5.
    * @param clearCardinalitySelections - Whether to clear choices associated with the previous Questionnaire.
-   * @param confirmRestrictionImport - Whether to review restriction issues before loading imported content.
+   * @param confirmRestrictionImport - Whether to review restriction issues before loading imported content,
+   * or 'restore' to review only unresolved competing value fields in a saved draft.
    * @returns Promise resolving to true when the questionnaire was loaded, or false when import was canceled.
    */
   async setQuestionnaire(
     questionnaire: fhir.Questionnaire,
     confirmSubjectTypeImport = false,
     clearCardinalitySelections = true,
-    confirmRestrictionImport = true
+    confirmRestrictionImport: boolean | 'restore' = true
   ): Promise<boolean> {
     let q = this.formService.convertToR5(questionnaire);
     if(confirmSubjectTypeImport) {
@@ -421,7 +422,9 @@ export class BasePageComponent implements OnInit, OnDestroy {
       }
     }
     if(confirmRestrictionImport) {
-      q = await this.restrictionImportService.resolve(q);
+      q = confirmRestrictionImport === 'restore'
+        ? await this.restrictionImportService.resolve(q, 'restore')
+        : await this.restrictionImportService.resolve(q);
       if(!q) {
         return false;
       }
@@ -504,8 +507,8 @@ export class BasePageComponent implements OnInit, OnDestroy {
 
   /**
    * Handle the home page's Continue action after LForms loads: restore autosaved work,
-   * create a default form, or start the selected import flow. Autosaved work is restored
-   * without import review, and navigation follows only when restoration succeeds.
+   * create a default form, or start the selected import flow. Restoring a draft reviews only
+   * unresolved competing restriction fields, and navigation follows only when restoration succeeds.
    */
   async onContinue(): Promise<void> {
     if(!this.lformsReady) {
@@ -518,10 +521,10 @@ export class BasePageComponent implements OnInit, OnDestroy {
         state = Util.isGuidingStep(state) ? state : 'fl-editor';
         state = state === 'home' ? 'fl-editor' : state;
         const saved = this.formService.autoLoadForm();
-        if(!saved || saved.resourceType !== 'Questionnaire' ||
-          !await this.setQuestionnaire(saved, false, true, false)) {
+        if(!saved || saved.resourceType !== 'Questionnaire') {
           throw new Error('The saved questionnaire could not be loaded.');
         }
+        if(!await this.setQuestionnaire(saved, false, true, 'restore')) return;
         this.formService.setGuidingStep(state);
       } catch {
         this.formService.showMessage('Unable to restore saved form',

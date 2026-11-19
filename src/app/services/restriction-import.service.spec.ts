@@ -33,6 +33,59 @@ describe('RestrictionImportService', () => {
     };
   }
 
+  it('should restore ordinary invalid draft values without import validation or clearing editor origin', async () => {
+    const input = questionnaire([
+      {url: EXTENSION_URL_MIN_VALUE, valueInteger: '1e3', [RestrictionNumericUtil.EDITOR_INPUT]: '1e3'},
+      {url: EXTENSION_URL_REGEX, valueString: 'Keep unsupported draft content'}
+    ] as any);
+    input.item[0].item[0].type = 'integer';
+    input.item[0].item[0].maxLength = 'bad' as any;
+    const original = structuredClone(input);
+    expect(await service.resolve(input, 'restore')).toEqual(original);
+    expect(modal.open).not.toHaveBeenCalled();
+    expect(input).toEqual(original);
+  });
+
+  for (const answerConstraint of [undefined, 'optionsOnly', 'optionsOrType']) {
+    for (const includeScalar of [true, false]) {
+      for (const accept of [true, false]) {
+        it(`should review saved competing values (${answerConstraint}, scalar=${includeScalar}, accept=${accept}) before restoring`, async () => {
+          let confirm: (result: boolean) => void;
+          modal.open.and.returnValue({componentInstance: instance,
+            result: new Promise<boolean>(resolve => confirm = resolve), hidden: of(undefined)} as any);
+          const extension: any = {url: EXTENSION_URL_MIN_VALUE, valueInteger: 1,
+            _valueInteger: {id: 'keep'}, _valueString: {id: 'competing-note', extension: [
+              {url: 'http://example.org/note', valueString: 'Keep until reviewed'}
+            ]}};
+          if (includeScalar) extension.valueString = 'retain competing';
+          const input = questionnaire([extension, {url: EXTENSION_URL_MAX_VALUE, valueInteger: '1e3',
+            [RestrictionNumericUtil.EDITOR_INPUT]: '1e3'} as any]);
+          const item = input.item[0].item[0];
+          item.type = 'integer';
+          item.answerOption = [{valueInteger: 5}];
+          item.maxLength = 'bad' as any;
+          if (answerConstraint) item['answerConstraint'] = answerConstraint;
+          const original = structuredClone(input);
+
+          const pending = service.resolve(input, 'restore');
+          expect(modal.open).toHaveBeenCalledTimes(1);
+          expect(instance.restoringDraft).toBeTrue();
+          expect(instance.issues.length).toBe(1);
+          expect(instance.issues[0].valueFields.keepField).toBe('valueInteger');
+          expect(instance.issues[0].valueFields.removeFields).toEqual(['valueString']);
+          expect(instance.issues[0].valueFields.extension).toEqual(extension);
+          expect(instance.issues[0].messages).toEqual([]);
+          confirm(accept);
+          const expected = structuredClone(original);
+          delete expected.item[0].item[0].extension[0]['valueString'];
+          delete expected.item[0].item[0].extension[0]['_valueString'];
+          expect(await pending).toEqual(accept ? expected : null);
+          expect(input).toEqual(original);
+        });
+      }
+    }
+  }
+
   it('should review imported numeric strings even when the file includes an editor input marker', async () => {
     const input = questionnaire([{url: EXTENSION_URL_MAX_VALUE, valueDecimal: '2.1',
       [RestrictionNumericUtil.EDITOR_INPUT]: '2.1'} as any]);

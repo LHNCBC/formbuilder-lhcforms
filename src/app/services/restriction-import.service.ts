@@ -87,9 +87,12 @@ export class RestrictionImportService {
    * after review, including when restrictions are inactive. The retained value is preserved even
    * when invalid, including attachment MIME values. Inactive restrictions are not validated.
    * @param questionnaire - The incoming questionnaire; it is never modified.
+   * @param mode - Import reviews all issues; restore reviews only unresolved competing value fields
+   * and preserves saved editor input origin without repeating validation or other import cleanup.
    * @returns Promise resolving to a copy with accepted import cleanup applied, or null when the review is canceled or dismissed.
    */
-  async resolve(questionnaire: fhir.Questionnaire): Promise<fhir.Questionnaire | null> {
+  async resolve(questionnaire: fhir.Questionnaire, mode: 'import' | 'restore' = 'import'): Promise<fhir.Questionnaire | null> {
+    const importing = mode === 'import';
     const resolved = copy(questionnaire);
     const duplicates: RestrictionImportDuplicate[] = [];
     const unsupported: {item: fhir.QuestionnaireItem; operator: string; url?: string}[] = [];
@@ -98,7 +101,7 @@ export class RestrictionImportService {
     const visit = (items: fhir.QuestionnaireItem[] = []) => {
       items?.forEach((item) => {
         // External imports cannot claim an internal editor origin for numeric strings.
-        item.extension?.forEach(extension => {
+        if (importing) item.extension?.forEach(extension => {
           if (extension) delete extension[RestrictionNumericUtil.EDITOR_INPUT];
         });
         const rows = new Map<string, RestrictionImportIssue>();
@@ -109,12 +112,12 @@ export class RestrictionImportService {
           }
           return rows.get(key);
         };
-        if (('maxLength' in item || '_maxLength' in item) && isUnsupported(item.type, 'maxLength')) {
+        if (importing && ('maxLength' in item || '_maxLength' in item) && isUnsupported(item.type, 'maxLength')) {
           rowFor('maxLength').unsupported = true;
           unsupported.push({item, operator: 'maxLength'});
         }
         Object.entries(restrictionOperators).forEach(([url, operator]) => {
-          if (isUnsupported(item.type, operator) && item.extension?.some(extension => extension.url === url)) {
+          if (importing && isUnsupported(item.type, operator) && item.extension?.some(extension => extension.url === url)) {
             rowFor(operator).unsupported = true;
             unsupported.push({item, operator, url});
           }
@@ -122,7 +125,7 @@ export class RestrictionImportService {
         Object.entries(duplicateRestrictionNames).forEach(([url, name]) => {
           const operator = restrictionOperators[url];
           // Every unsupported occurrence will be removed, so no value is advertised as retained.
-          if (isUnsupported(item.type, operator)) return;
+          if (!importing || isUnsupported(item.type, operator)) return;
           const extensions = item.extension?.filter((extension) => extension.url === url) || [];
           if (extensions.length > 1) {
             const valueField = RestrictionNumericUtil.valueField(extensions[0],
@@ -148,7 +151,7 @@ export class RestrictionImportService {
           };
         });
         const restrictionRows = this.restrictionValidationService.rowsInItem(item);
-        const errors = this.restrictionValidationService.fieldErrors(item.type, restrictionRows);
+        const errors = importing ? this.restrictionValidationService.fieldErrors(item.type, restrictionRows) : [];
         errors.forEach(error => rowFor(error.operator, error.rowIndex).messages.push(error.message));
         hasNumericErrors ||= errors.some(error => error.code === RestrictionNumericUtil.ERROR_CODE);
         issues.push(...Array.from(rows.values()).sort((a, b) =>
@@ -163,6 +166,7 @@ export class RestrictionImportService {
       });
       modal.componentInstance.issues = issues;
       modal.componentInstance.hasNumericErrors = hasNumericErrors;
+      modal.componentInstance.restoringDraft = !importing;
       const hidden = firstValueFrom(modal.hidden);
       const continueImport = await modal.result.catch(() => false);
       await hidden;

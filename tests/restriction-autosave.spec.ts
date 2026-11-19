@@ -1,4 +1,5 @@
 import {test, expect, Page} from '@playwright/test';
+import fs from 'node:fs/promises';
 import {MainPO} from './po/main-po';
 import {PWUtils} from './pw-utils';
 
@@ -11,6 +12,78 @@ async function reloadHome(page: Page): Promise<void> {
   await new MainPO(page).assertLFormsLoaded();
   await page.getByLabel('Would you like to start from where you left off before?').check();
 }
+
+test.describe('restoring drafts with competing restriction values', () => {
+  test.beforeEach(async ({page}) => {
+    await page.goto('/');
+    await new MainPO(page).loadFLPage();
+    await expect.poll(() => savedForm(page)).not.toBeNull();
+  });
+
+  for (const step of ['fl-editor', 'item-editor']) {
+    for (const explicitConstraint of [false, true]) {
+      for (const action of ['Continue restoring', 'Cancel restoration', 'Escape']) {
+        test(`should review saved competing values before ${step} with ${explicitConstraint ? 'explicit' : 'missing'} optionsOnly and ${action}`, async ({page}, testInfo) => {
+          const extension = {url: 'http://hl7.org/fhir/StructureDefinition/minValue', valueInteger: 1,
+            _valueInteger: {id: 'keep-minimum'}, valueString: 'retain competing',
+            _valueString: {id: 'competing-note', extension: [{url: 'https://example.org/note', valueString: 'Keep until reviewed'}]}};
+          const unrelated = {url: 'https://example.org/unrelated', valueString: 'keep'};
+          const item = {linkId: 'q', text: 'Saved competing values', type: 'integer', answerOption: [{valueInteger: 5}],
+            ...(explicitConstraint ? {answerConstraint: 'optionsOnly'} : {}), extension: [extension, unrelated]};
+          const questionnaire = {resourceType: 'Questionnaire', status: 'draft', title: 'My saved form',
+            meta: {profile: ['http://hl7.org/fhir/5.0/StructureDefinition/Questionnaire']}, item: [item]};
+          const original = JSON.stringify(questionnaire);
+          await page.evaluate(({original, step}) => {
+            localStorage.setItem('fhirQuestionnaire', original);
+            localStorage.setItem('state', step);
+          }, {original, step});
+          await reloadHome(page);
+          await page.getByRole('button', {name: 'Continue', exact: true}).click();
+          const dialog = review(page);
+          await expect(dialog.locator('tbody tr')).toHaveCount(1);
+          await expect(dialog).toContainText('Your saved form contains restrictions with competing value fields.');
+          await expect(dialog).toContainText('Multiple value fields. Keep valueInteger: 1; remove valueString: "retain competing".');
+          await expect(page.locator('#starting_header')).toBeVisible();
+          expect(await page.evaluate(() => localStorage.getItem('fhirQuestionnaire'))).toBe(original);
+          if (action === 'Escape') await dialog.getByRole('button', {name: 'Cancel restoration', exact: true}).press('Escape');
+          else await dialog.getByRole('button', {name: action, exact: true}).click();
+          await expect(dialog).toHaveCount(0);
+          if (action !== 'Continue restoring') {
+            await expect(page.locator('#starting_header')).toBeVisible();
+            await expect(page.locator('lfb-item-component')).toHaveCount(0);
+            await expect(page.getByRole('dialog', {name: 'Unable to restore saved form', exact: true})).toHaveCount(0);
+            expect(await page.evaluate(() => localStorage.getItem('fhirQuestionnaire'))).toBe(original);
+            return;
+          }
+          const expected = [{url: extension.url, valueInteger: 1, _valueInteger: extension._valueInteger}, unrelated];
+          await expect.poll(async () => (await savedForm(page))?.item[0].extension).toEqual(expected);
+          if (step === 'fl-editor') {
+            await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue(questionnaire.title);
+            await PWUtils.clickMenuBarButton(page, 'Edit questions');
+          }
+          await expect(await PWUtils.getItemTextField(page)).toHaveValue(item.text);
+          await expect(page.locator('lfb-restrictions')).not.toBeAttached();
+          await PWUtils.clickRadioButton(page, 'Answer constraint', 'Allow off list');
+          await expect(minimum(page)).toHaveValue('1');
+          const downloading = page.waitForEvent('download');
+          await PWUtils.clickMenuBarDropdownItem(page, 'Export', 'Export to file in FHIR R5 format');
+          const output = testInfo.outputPath('restored.R5.json');
+          await (await downloading).saveAs(output);
+          const exported = JSON.parse(await fs.readFile(output, 'utf8')).item[0];
+          expect(exported.extension).toEqual(expected);
+          expect(exported.answerOption).toEqual(item.answerOption);
+          // Once reviewed, restoring the saved result must not ask again.
+          await expect.poll(async () => (await savedForm(page))?.item[0].answerConstraint).toBe('optionsOrType');
+          await reloadHome(page);
+          await page.getByRole('button', {name: 'Continue', exact: true}).click();
+          await expect(await PWUtils.getItemTextField(page)).toHaveValue(item.text);
+          await expect(dialog).toHaveCount(0);
+          expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).item[0].extension).toEqual(expected);
+        });
+      }
+    }
+  }
+});
 
 test.describe('resuming autosaved restriction errors', () => {
   test.beforeEach(async ({page}) => {

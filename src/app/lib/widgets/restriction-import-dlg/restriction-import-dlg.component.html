@@ -2,6 +2,10 @@
   <h4 id="restrictionImportTitle" class="modal-title text-white">Review restriction issues</h4>
 </div>
 <div class="modal-body">
+  @if (restoringDraft) {
+    <p>Your saved form contains restrictions with competing value fields.
+      Canceling keeps the saved copy unchanged.</p>
+  }
   @if (hasUnsupported) {
     <p>Restrictions not supported for a question's data type will be removed when you continue importing.</p>
   }
@@ -11,7 +15,7 @@
   }
   @if (hasMultipleValueFields) {
     <p>Extensions with multiple value fields will keep the field matching the restriction's expected value type,
-      or the first value field if that field is missing. Extra value fields will be removed when you continue importing.</p>
+      or the first value field if that field is missing. Extra value fields will be removed when you continue {{restoringDraft ? 'restoring the saved form' : 'importing'}}.</p>
   }
   @if (hasValidationErrors) {
     <p>Invalid restriction values will be preserved for correction after importing.
@@ -57,6 +61,6 @@
   </div>
 </div>
 <div class="modal-footer">
-  <button type="button" class="btn btn-secondary" (click)="activeModal.dismiss('cancel')">Cancel import</button>
-  <button type="button" class="btn btn-primary" (click)="activeModal.close(true)">Continue import</button>
+  <button type="button" class="btn btn-secondary" (click)="activeModal.dismiss('cancel')">{{restoringDraft ? 'Cancel restoration' : 'Cancel import'}}</button>
+  <button type="button" class="btn btn-primary" (click)="activeModal.close(true)">{{restoringDraft ? 'Continue restoring' : 'Continue import'}}</button>
 </div>

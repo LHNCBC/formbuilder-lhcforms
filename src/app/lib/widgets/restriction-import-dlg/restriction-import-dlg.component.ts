@@ -12,6 +12,7 @@ export class RestrictionImportDlgComponent {
   activeModal = inject(NgbActiveModal);
   @Input() issues: RestrictionImportIssue[] = [];
   @Input() hasNumericErrors = false;
+  @Input() restoringDraft = false;
 
   /**
    * Check whether the import review includes duplicate restrictions.
