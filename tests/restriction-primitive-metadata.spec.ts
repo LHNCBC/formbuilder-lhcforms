@@ -4,6 +4,74 @@ import {MainPO} from './po/main-po';
 import {PWUtils} from './pw-utils';
 
 for (const version of ['R4', 'R5']) {
+  for (const kind of ['valid', 'invalid', 'metadata-only']) {
+    test(`should preserve ${kind} maxLength metadata through ${version} question editing and reimport`, async ({page}, testInfo) => {
+      await page.goto('/');
+      await new MainPO(page).loadFLPage();
+      const item: any = {
+        linkId: 'length', text: 'Length metadata', type: 'string',
+        _maxLength: {id: 'length-note', extension: [{
+          url: 'https://example.org/length-note', valueString: 'Keep this note',
+          _valueString: {id: 'nested-note'}
+        }]}
+      };
+      if (kind !== 'metadata-only') item.maxLength = kind === 'valid' ? 5 : 'bad';
+      const questionnaire = {resourceType: 'Questionnaire', status: 'draft', title: 'Maximum length metadata', item: [
+        item, {linkId: 'other', text: 'Other question', type: 'string'}
+      ]};
+      const review = page.getByRole('dialog', {name: 'Review restriction issues', exact: true});
+      const acceptImport = async () => {
+        if (kind === 'invalid') {
+          await expect(review.locator('tbody tr')).toHaveCount(1);
+          await review.getByRole('button', {name: 'Continue import', exact: true}).click();
+        } else {
+          await expect(review).toHaveCount(0);
+        }
+        await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue(questionnaire.title);
+      };
+      const downloadItems = async (stage: string) => {
+        const downloading = page.waitForEvent('download');
+        await PWUtils.clickMenuBarDropdownItem(page, 'Export', `Export to file in FHIR ${version} format`);
+        if (kind === 'invalid') {
+          const warning = page.getByRole('dialog', {name: 'Invalid restrictions', exact: true});
+          await expect(warning.locator('tbody tr')).toHaveCount(1);
+          await warning.getByRole('button', {name: 'Export anyway', exact: true}).click();
+        }
+        const path = testInfo.outputPath(`${stage}.${version}.json`);
+        await (await downloading).saveAs(path);
+        expect(JSON.parse(await fs.readFile(path, 'utf8')).item).toEqual(questionnaire.item);
+        return path;
+      };
+      await page.locator('input[type="file"]').setInputFiles({name: 'max-length-metadata.json', mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(questionnaire))});
+      await acceptImport();
+      await downloadItems('unopened');
+      await PWUtils.clickMenuBarButton(page, 'Edit questions');
+      await PWUtils.clickTreeNode(page, item.text);
+      expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, version)).item).toEqual(questionnaire.item);
+      await (await PWUtils.getItemTextField(page)).fill('Length metadata edited');
+      item.text = 'Length metadata edited';
+      await PWUtils.clickTreeNode(page, 'Other question');
+      await PWUtils.clickTreeNode(page, item.text);
+      const output = await downloadItems('edited');
+      const choosing = page.waitForEvent('filechooser');
+      await PWUtils.clickMenuBarDropdownItem(page, 'Import', 'Import from file...');
+      await (await choosing).setFiles(output);
+      await PWUtils.clickDialogButton(page, {title: 'Replace existing form?'}, 'Continue');
+      await acceptImport();
+      await PWUtils.clickMenuBarButton(page, 'Edit questions');
+      await PWUtils.clickTreeNode(page, item.text);
+      expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, version)).item).toEqual(questionnaire.item);
+      if (kind !== 'metadata-only') {
+        await page.locator('lfb-restrictions tbody tr').getByRole('textbox').fill('8');
+        item.maxLength = 8;
+        expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, version)).item).toEqual(questionnaire.item);
+      }
+    });
+  }
+}
+
+for (const version of ['R4', 'R5']) {
   test(`should preserve primitive metadata when opening questions and through ${version} editing, export, and reimport`, async ({page}, testInfo) => {
     await page.goto('/');
     await new MainPO(page).loadFLPage();
