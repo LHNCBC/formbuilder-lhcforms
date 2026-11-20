@@ -2,8 +2,13 @@
 
 This project follows [Semantic Versioning](http://semver.org/).
 
-## [12.12.0] 2026-11-10
+## [12.12.0] 2026-11-12
 ### Added
+- Cardinality validation for extensions with absolute URIs other than HTTP or
+  HTTPS URLs, such as URNs. When a duplicate is entered, the selected FHIR
+  server is searched for its StructureDefinition by the `url` search parameter,
+  as for HTTP and HTTPS URLs. The URN itself is not requested. Relative URLs of
+  child extensions, such as `option` and `expression`, are still not looked up.
 - Support for Boolean checkboxes. Under "Question item control", choose
   "Check-box", "Radio Button", or "Unspecified" to leave the control to the
   renderer.
