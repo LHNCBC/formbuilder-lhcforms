@@ -1,8 +1,9 @@
 import {ContainedResourceService} from '../../../services/contained-resource.service';
 import {SharedObjectService} from '../../../services/shared-object.service';
-import {EXTENSION_URL_TEMPLATE_EXTRACT, EXTENSION_URL_TEMPLATE_EXTRACT_BUNDLE} from '../../constants/constants';
+import {EXTENSION_URL_RENDERING_XHTML, EXTENSION_URL_TEMPLATE_EXTRACT, EXTENSION_URL_TEMPLATE_EXTRACT_BUNDLE} from '../../constants/constants';
 import {TableComponent} from '../table/table.component';
 import {ContainedComponent} from './contained.component';
+import {getBinaryByteSize, getContainedResourceDisplay} from './contained-resource-display.util';
 import fhir from 'fhir/r4';
 import type fhir5 from 'fhir/r5';
 import {of} from 'rxjs';
@@ -211,15 +212,81 @@ describe('ContainedComponent', () => {
   it('routes Add menu actions to ValueSet creation and file upload', () => {
     spyOn(component, 'addItemWithAlert');
     spyOn(component, 'openResourceFilePicker');
+    spyOn(component, 'openBinaryFilePicker');
     const serverImport = spyOn<any>(component, 'importResourceFromFHIRServer');
 
     component.onAddMenuItem('create-value-set', {});
     component.onAddMenuItem('upload-file', {});
     component.onAddMenuItem('import-server', {});
+    component.onAddMenuItem('add-binary', {});
 
     expect(component.addItemWithAlert).toHaveBeenCalledTimes(1);
     expect(component.openResourceFilePicker).toHaveBeenCalledTimes(1);
     expect(serverImport).toHaveBeenCalledTimes(1);
+    expect(component.openBinaryFilePicker).toHaveBeenCalledTimes(1);
+  });
+
+  describe('adding a binary file', () => {
+    it('adds a selected file as a contained Binary', async () => {
+      component['formProperty'] = {value: [{resourceType: 'Binary', id: 'logo'}], addItem} as any;
+      const input = {
+        files: [new File([new Uint8Array([1, 2, 3])], 'logo.png', {type: 'image/png'})],
+        value: 'logo.png'
+      };
+
+      await component.onBinaryFileSelected({target: input} as unknown as Event);
+
+      expect(addItem).toHaveBeenCalledOnceWith(jasmine.objectContaining({
+        resourceType: 'Binary', id: 'logo-2', contentType: 'image/png', data: 'AQID'
+      }));
+      expect(showDialog).not.toHaveBeenCalled();
+      expect(input.value).toBe('');
+    });
+
+    it('reports a rejected file with its escaped name and does not add it', async () => {
+      const input = {
+        files: [new File([], '<i>empty.png', {type: 'image/png'})],
+        value: '<i>empty.png'
+      };
+
+      await component.onBinaryFileSelected({target: input} as unknown as Event);
+
+      expect(addItem).not.toHaveBeenCalled();
+      expect(showDialog).toHaveBeenCalledOnceWith(
+        jasmine.anything(),
+        'Unable to add binary file',
+        'The file &quot;&lt;i&gt;empty.png&quot; is empty.'
+      );
+      expect(input.value).toBe('');
+    });
+
+    it('rejects an invalid file name and resets the file input', async () => {
+      const input = {
+        files: [new File([new Uint8Array([1])], '~logo.png', {type: 'image/png'})],
+        value: '~logo.png'
+      };
+
+      await component.onBinaryFileSelected({target: input} as unknown as Event);
+
+      expect(addItem).not.toHaveBeenCalled();
+      expect(showDialog).toHaveBeenCalledOnceWith(
+        jasmine.anything(), 'Unable to add binary file', 'Invalid file name: ~logo.png'
+      );
+      expect(input.value).toBe('');
+    });
+
+    it('labels the row action of a Binary as a view action', () => {
+      component['formProperty'] = {properties: [{value: {resourceType: 'Binary', id: 'logo'}}]} as any;
+
+      expect(component.getEditActionLabel(0)).toBe('View contained binary resource');
+    });
+
+    it('summarizes a Binary by its content type and size', () => {
+      expect(getContainedResourceDisplay({resourceType: 'Binary', contentType: 'image/png', data: 'AQ\nID'}))
+        .toBe('image/png, 3 B');
+      expect(getContainedResourceDisplay({resourceType: 'Binary', contentType: 'audio/mpeg'})).toBe('audio/mpeg');
+      expect(getBinaryByteSize({resourceType: 'Binary', data: 'A'.repeat(4 * 1024)})).toBe(3 * 1024);
+    });
   });
 
   it('blocks deleting a resource referenced only by an item-level templateExtract', () => {
@@ -417,6 +484,83 @@ describe('ContainedComponent', () => {
 
       expect(showDialog).not.toHaveBeenCalled();
       expect(parentConfirm).toHaveBeenCalledOnceWith(0, 'Are you sure you want to delete this row?');
+    });
+
+    describe('from XHTML', () => {
+      const logo = {resourceType: 'Binary', id: 'logo', contentType: 'image/png', data: 'AQID'} as fhir.Binary;
+
+      /**
+       * Create a rendering-xhtml extension.
+       *
+       * @param xhtml - XHTML text.
+       * @returns rendering-xhtml extension.
+       */
+      const xhtmlExtension = (xhtml: string): fhir.Extension => ({url: EXTENSION_URL_RENDERING_XHTML, valueString: xhtml});
+
+      it('blocks deleting a Binary used as an image in an item text', () => {
+        removeFirstResource({contained: [logo]}, [{
+          linkId: 'q1',
+          type: 'display',
+          text: 'Logo',
+          _text: {extension: [xhtmlExtension('<p>Logo: <img alt="logo" src="#logo"/></p>')]}
+        }]);
+
+        expectBlocked(referencedAt(
+          'logo', `Questionnaire.item.where(linkId='q1')._text.extension('${EXTENSION_URL_RENDERING_XHTML}').valueString`
+        ));
+      });
+
+      ["<img src='#logo'>", '<img src=#logo/>', '<img SRC = #logo >', '<a href="#logo">Logo</a>'].forEach((xhtml) => {
+        it(`blocks deleting a Binary referenced by ${xhtml}`, () => {
+          removeFirstResource({contained: [logo], _title: {extension: [xhtmlExtension(xhtml)]}} as any);
+
+          expectBlocked(referencedAt(
+            'logo', `Questionnaire._title.extension('${EXTENSION_URL_RENDERING_XHTML}').valueString`
+          ));
+        });
+      });
+
+      it('blocks deleting a Binary used as an image in help text', () => {
+        removeFirstResource({contained: [logo]}, [{
+          linkId: 'q1',
+          type: 'string',
+          ['__$helpText' as string]: {
+            linkId: 'q1-help',
+            type: 'display',
+            text: 'Help',
+            _text: {extension: [xhtmlExtension('<img src="#logo">')]}
+          }
+        } as fhir.QuestionnaireItem]);
+
+        expectBlocked(referencedAt(
+          'logo', "Questionnaire.item.where(linkId='q1').item.where(linkId='q1-help')._text" +
+          `.extension('${EXTENSION_URL_RENDERING_XHTML}').valueString`
+        ));
+      });
+
+      it('blocks deleting a Binary used as an image in a contained resource narrative', () => {
+        removeFirstResource({contained: [
+          logo,
+          {resourceType: 'Patient', id: 'pt', text: {status: 'generated', div: '<div xmlns="http://www.w3.org/1999/xhtml"><img src="#logo"/></div>'}}
+        ]});
+
+        expectBlocked(referencedAt('logo', "Questionnaire.contained.where(id='pt').text.div"));
+      });
+
+      it('asks for confirmation when XHTML only mentions the id or references another id', () => {
+        removeFirstResource({contained: [logo]}, [{
+          linkId: 'q1',
+          type: 'display',
+          text: '<img src="#logo">',
+          _text: {extension: [
+            xhtmlExtension('<p>See #logo, <img src="#logo2"> and <img data-src="#logo"></p>'),
+            {url: 'http://example.org/note', valueString: '<img src="#logo">'}
+          ]}
+        }]);
+
+        expect(showDialog).not.toHaveBeenCalled();
+        expect(parentConfirm).toHaveBeenCalledOnceWith(0, 'Are you sure you want to delete this row?');
+      });
     });
 
     it('blocks deleting a resource referenced by an extension valueCanonical', () => {

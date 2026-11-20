@@ -281,4 +281,21 @@ describe('AttachmentUtil', () => {
     expect(questionnaire.item[0].initial[1].valueAttachment.size).toBeUndefined();
     expect(questionnaire.item[0].initial[2].valueAttachment.size).toBeUndefined();
   });
+
+  it('encodes bytes as base64 across chunk boundaries', () => {
+    const bytes = new Uint8Array(70000).map((_, index) => index % 256);
+    const expected = btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
+
+    expect(AttachmentUtil.bytesToBase64(new Uint8Array([]))).toBe('');
+    expect(AttachmentUtil.bytesToBase64(new Uint8Array([1, 2, 3]))).toBe('AQID');
+    expect(AttachmentUtil.bytesToBase64(bytes)).toBe(expected);
+  });
+
+  it('formats byte sizes with binary units', () => {
+    expect(AttachmentUtil.formatByteSize(0)).toBe('0 B');
+    expect(AttachmentUtil.formatByteSize(512)).toBe('512 B');
+    expect(AttachmentUtil.formatByteSize(1024)).toBe('1 KB');
+    expect(AttachmentUtil.formatByteSize(12698)).toBe('12.4 KB');
+    expect(AttachmentUtil.formatByteSize(1.5 * 1024 * 1024)).toBe('1.5 MB');
+  });
 });

@@ -102,6 +102,8 @@ export class FormService {
   }
 
   localStorageError: Error = null;
+  // Whether the user was warned that autosave failed; see reportAutoSaveError().
+  private autoSaveErrorReported = false;
   treeModel: TreeModel;
   itemSchema: any = {properties: {}};
   flSchema: any = {properties: {}};
@@ -1626,7 +1628,8 @@ export class FormService {
    * Contained resources are not converted, so each one that is not yet annotated is
    * annotated with its FHIR version, using the version of the input Questionnaire as the
    * fallback. The version must be detected before conversion, because the converted
-   * Questionnaire carries an R5 profile.
+   * Questionnaire carries an R5 profile. The exception is Binary, whose STU3 content field
+   * is moved to Binary.data; see ContainedResourceService.convertContainedBinaries().
    *
    * @param fhirQ - A given questionnaire. Could be STU3, R4, R5 etc.
    * @returns The R5 questionnaire with annotated contained resources.
@@ -1638,15 +1641,18 @@ export class FormService {
       ret = Util.convertQuestionnaire(fhirQ, 'R5');
     }
     ret = AttachmentUtil.normalizeQuestionnaireAttachments(ret, 'R5');
+    ret = this.containedResourceService.convertContainedBinaries(ret, 'R5');
     this.containedResourceService.annotateContainedResources(ret, fhirVersion);
     return ret;
   }
 
   /**
    * Convert from R5, which is default internal format, to other formats such as STU3.
+   * Contained Binary resources use Binary.content in STU3.
    *
    * @param fhirQ - Given questionnaire.
    * @param version -  desired format, such as STU3
+   * @returns The converted questionnaire. The given questionnaire is not changed.
    */
   convertFromR5(fhirQ: fhir.Questionnaire, version: string): fhir.Questionnaire {
     let ret = fhirQ;
@@ -1658,6 +1664,7 @@ export class FormService {
         throw new Error(compatibilityError);
       }
       ret = Util.convertQuestionnaire(fhirQ, version);
+      ret = this.containedResourceService.convertContainedBinaries(ret, version);
       AttachmentUtil.normalizeQuestionnaireAttachments(ret, version);
       if(version === 'R4' || version === 'STU3') {
         ret = Util.removeInvalidChoiceLayoutExtensions(ret, version);
@@ -1768,10 +1775,14 @@ export class FormService {
    * its contained resources. Resources without a matching record, e.g. in forms autosaved
    * before records were stored, are annotated from their own evidence only. The autosaved
    * Questionnaire is always R5, so its version says nothing about the resources' source.
+   * The content of a contained STU3 Binary, autosaved before Binary content was converted,
+   * is moved to Binary.data.
    * @returns The stored questionnaire, or null if none is stored.
    */
   autoLoadForm(): fhir.Questionnaire {
-    const questionnaire = this.autoLoad('fhirQuestionnaire') as fhir.Questionnaire;
+    const questionnaire = this.containedResourceService.convertContainedBinaries(
+      this.autoLoad('fhirQuestionnaire') as fhir.Questionnaire, 'R5'
+    );
     const records = this.autoLoad('containedResourceVersions') as ContainedResourceVersionRecord[];
     this.containedResourceService.applyVersionRecords(questionnaire, records);
     this.containedResourceService.annotateContainedResources(questionnaire);
@@ -1781,28 +1792,68 @@ export class FormService {
 
   /**
    * Store key, value to local storage. Checks the availability of storage before saving.
+   * If the value cannot be stored, e.g. because the form with its contained binary files
+   * exceeds the storage quota, the outdated stored value is removed, so that it is not
+   * restored later, and the user is warned once until a later save succeeds.
    * @param key - Key for storage.
    * @param value - Object or string to store.
    */
   autoSave(key: string, value: any) {
     if(this._storageAvailable('localStorage')) {
-      if(value) {
-        if(key !== 'state' && value) {
-          // Non-state are objects
-          localStorage.setItem(key, JSON.stringify(value));
+      try {
+        if(value) {
+          if(key !== 'state' && value) {
+            // Non-state are objects
+            localStorage.setItem(key, JSON.stringify(value));
+          }
+          else {
+            // State is a string type.
+            localStorage.setItem(key, value);
+          }
         }
         else {
-          // State is a string type.
-          localStorage.setItem(key, value);
+          localStorage.removeItem(key);
+        }
+        if(key === 'fhirQuestionnaire') {
+          this.autoSaveErrorReported = false;
         }
       }
-      else {
-        localStorage.removeItem(key);
+      catch(error) {
+        this.reportAutoSaveError(key, error);
       }
     }
     else {
       console.error('Local storage not available!');
     }
+  }
+
+
+  /**
+   * Remove an item that could not be autosaved and warn the user, once until a later
+   * autosave of the questionnaire succeeds.
+   * @param key - Key of the item that could not be stored.
+   * @param error - Error thrown by the storage.
+   */
+  private reportAutoSaveError(key: string, error: unknown): void {
+    console.error(`Unable to autosave "${key}" in localStorage.`, error);
+    this.removeStorageItem('localStorage', key);
+    if(this.autoSaveErrorReported) {
+      return;
+    }
+    this.autoSaveErrorReported = true;
+    const quotaExceeded = error instanceof DOMException &&
+      (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+        error.code === 22 || error.code === 1014);
+    const reason = quotaExceeded
+      ? 'The form is too large for the browser\'s local storage, for example because of large contained binary files.'
+      : `The browser's local storage reported an error: ${
+        this.containedResourceService.escapeHtml(error instanceof Error ? error.message : String(error))}`;
+    this.showMessage(
+      'Form not saved automatically',
+      `<p>${reason}</p><p>Your changes are kept while this page is open, but they will not be restored ` +
+      'after reloading it. Export the form to save your changes.</p>',
+      MessageType.WARNING
+    );
   }
 
 

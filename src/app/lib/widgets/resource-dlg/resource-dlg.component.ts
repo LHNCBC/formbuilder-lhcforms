@@ -15,6 +15,8 @@ import type {UsageContextEditModel} from '../usage-context/usage-context.types';
 import {hasTemplateExtractReference} from '../template-extract/template-extract.util';
 import {SharedObjectService} from '../../../services/shared-object.service';
 import {Util} from '../../util';
+import {AttachmentUtil} from '../../attachment-util';
+import {ContainedResourceService} from '../../../services/contained-resource.service';
 
 /**
  * Define the data structure for the dialog input.
@@ -24,6 +26,17 @@ export interface ResourceData {
   resourceType?: string | null,
   options?: any;
   indexInContained?: number;
+}
+/**
+ * Read-only presentation of a contained Binary.
+ */
+export interface BinaryView {
+  contentType: string;
+  size: string;
+  previewKind: 'image' | 'audio' | 'video' | null;
+  previewUrl: string | null;
+  downloadUrl: string | null;
+  downloadName: string;
 }
 
 
@@ -35,6 +48,10 @@ export interface ResourceData {
     .close-button {
       float: right;
     }
+    .binary-preview {
+      max-width: 100%;
+      max-height: 50vh;
+    }
   `]
 })
 export class ResourceDlgComponent {
@@ -42,6 +59,13 @@ export class ResourceDlgComponent {
   changedValue: fhir.Resource;
   resourceType = 'ValueSet';
   schema: ISchema;
+  binaryView: BinaryView | null = null;
+  /** Whether the user confirmed the warning and can edit the Binary's id. */
+  binaryIdEditable = false;
+  /** Edited Binary id. */
+  binaryId = '';
+  /** Validation error of the edited Binary id, or ''. */
+  binaryIdError = '';
 
   @ViewChild('vsForm', {read: ValueSetResourceComponent}) vsForm: ValueSetResourceComponent;
   @ViewChild('dlgContent', {static: false, read: ElementRef}) dlgContent: ElementRef;
@@ -51,12 +75,14 @@ export class ResourceDlgComponent {
   formService: FormService = inject(FormService);
   ngbModalService: NgbModal = inject(NgbModal);
   private sharedObjectService = inject(SharedObjectService);
+  private containedResourceService = inject(ContainedResourceService);
   private readonly originalResourceId: string | undefined;
 
   /**
    * Initialize the edited resource and its original id. The resource type comes from the
    * resource itself, then the form property schema, then the dialog data, then 'ValueSet';
-   * it selects the editor schema.
+   * it selects the editor schema. A Binary's read-only view is computed once here, because
+   * its data may be large.
    */
   constructor() {
     this.input = this.data.formProperty?.value;
@@ -67,6 +93,38 @@ export class ResourceDlgComponent {
       this.data.resourceType ||
       this.resourceType;
     this.schema = this.formService.getResourceSchema(this.resourceType);
+    if(this.resourceType === 'Binary') {
+      this.binaryView = ResourceDlgComponent.createBinaryView(this.input as fhir.Binary);
+    }
+  }
+
+  /**
+   * Create the read-only view of a Binary. Data URLs are used instead of blob URLs, so
+   * that opening the content cannot run HTML or SVG in the application's origin. Only
+   * image, audio and video content is previewed, and downloads use a generic content type.
+   *
+   * @param binary - Binary resource.
+   * @returns Content type, formatted size, and preview and download URLs; the URLs are null
+   *   when the data is missing or is not valid base64.
+   */
+  static createBinaryView(binary: fhir.Binary | undefined): BinaryView {
+    const contentType = typeof binary?.contentType === 'string' ? binary.contentType.trim() : '';
+    const data = typeof binary?.data === 'string' ? binary.data.replace(/\s/g, '') : '';
+    const validData = AttachmentUtil.isValidBase64(data);
+    const previewMatch = validData
+      ? /^(image|audio|video)\/[A-Za-z0-9.+-]+$/i.exec(contentType)
+      : null;
+    const previewKind = previewMatch
+      ? previewMatch[1].toLowerCase() as BinaryView['previewKind']
+      : null;
+    return {
+      contentType,
+      size: validData ? AttachmentUtil.formatByteSize(AttachmentUtil.base64ByteLength(data)) : '',
+      previewKind,
+      previewUrl: previewKind ? `data:${contentType};base64,${data}` : null,
+      downloadUrl: validData ? `data:application/octet-stream;base64,${data}` : null,
+      downloadName: binary?.id || 'binary'
+    };
   }
 
   /**
@@ -83,9 +141,13 @@ export class ResourceDlgComponent {
   /**
    * Handle the dialog save and close event. For a ValueSet, block saving when the id is
    * empty, the form has errors, or the id of a resource referenced by Usage Context or
-   * template-based extraction was changed.
+   * template-based extraction was changed. For a Binary, see saveBinary().
    */
   save() {
+    if(this.resourceType === 'Binary') {
+      this.saveBinary();
+      return;
+    }
     if(this.resourceType === 'ValueSet') {
       if(this.vsForm.emptyId) {
         this.alertErrors('Please enter a value for Id before saving the resource.');
@@ -105,6 +167,132 @@ export class ResourceDlgComponent {
       this.changedValue['date'] = new Date().toISOString();
     }
     this.matDialogRef.close(this.changedValue);
+  }
+
+  /**
+   * Warn that changing a Binary's id breaks references to it, and make the id editable
+   * when the user confirms.
+   */
+  editBinaryId(): void {
+    const id = this.containedResourceService.escapeHtml(this.originalResourceId ?? '');
+    const modalRef = this.ngbModalService.open(MessageDlgComponent, {scrollable: true});
+    const options: MessageDlgOptions = {
+      title: 'Edit Id',
+      message: `Other parts of the form may refer to this resource as #${id}, e.g. images in ` +
+        'item text or help text, extensions, or other contained resources. These references ' +
+        'are not updated when the Id changes. The Id cannot be saved while it is referenced; ' +
+        'remove the references first and add them again with the new Id.',
+      type: MessageType.WARNING,
+      buttons: [{
+        label: 'Edit Id',
+        value: 'edit'
+      }, {
+        label: 'Cancel',
+        value: 'cancel'
+      }]
+    };
+    modalRef.componentInstance.options = options;
+    modalRef.closed.subscribe((result) => {
+      if(result === 'edit') {
+        this.binaryId = this.originalResourceId ?? '';
+        this.binaryIdError = '';
+        this.binaryIdEditable = true;
+      }
+    });
+  }
+
+  /**
+   * Update and validate the edited Binary id.
+   *
+   * @param value - Value of the id input.
+   */
+  onBinaryIdInput(value: string): void {
+    this.binaryId = value;
+    this.binaryIdError = this.containedResourceService.getResourceIdError(
+      this.binaryId,
+      this.getContainedResources(),
+      this.data.indexInContained ?? -1
+    );
+  }
+
+  /**
+   * Check whether the Binary's id was edited.
+   *
+   * @returns True when the id is editable and differs from the original id.
+   */
+  isBinaryIdChanged(): boolean {
+    return !!this.binaryIdEditable && this.binaryId !== this.originalResourceId;
+  }
+
+  /**
+   * Save a Binary whose id was edited. Saving is blocked when the id is invalid, or when the
+   * original id is referenced, because the reference would break. The dialog closes with a
+   * copy of the resource that has the new id, or with false when the id was not changed.
+   */
+  private saveBinary(): void {
+    if(!this.isBinaryIdChanged()) {
+      this.matDialogRef.close(false);
+      return;
+    }
+    this.onBinaryIdInput(this.binaryId);
+    if(this.binaryIdError) {
+      this.alertErrors(this.containedResourceService.escapeHtml(this.binaryIdError));
+      return;
+    }
+    const referenceLocation = this.findBinaryReferenceLocation();
+    if(referenceLocation) {
+      this.alertErrors(this.containedResourceService.escapeHtml(
+        `Id cannot be changed because #${this.originalResourceId} is referenced by ${referenceLocation}. ` +
+        'Remove the reference first.'
+      ));
+      return;
+    }
+    this.matDialogRef.close({...this.input, id: this.binaryId});
+  }
+
+  /**
+   * Find a reference to the Binary's original id, using the same checks as deleting it.
+   *
+   * @returns Description of the first referencing location, or '' when there is none.
+   */
+  private findBinaryReferenceLocation(): string {
+    if(!this.data.formProperty) {
+      return '';
+    }
+    if(this.isReferencedByUsageContext()) {
+      return 'Usage Context';
+    }
+    if(this.isReferencedByTemplateExtraction()) {
+      return 'Template-based extraction';
+    }
+    return this.containedResourceService.findLocalReferencePath(
+      this.sharedObjectService.composeQuestionnaire(this.data.formProperty.findRoot()?.value),
+      this.originalResourceId
+    );
+  }
+
+  /**
+   * Get the current contained resources, including the one being edited.
+   *
+   * @returns Contained resources from the contained table, or from the current
+   *   Questionnaire when the dialog has no form property.
+   */
+  private getContainedResources(): fhir.Resource[] {
+    const tableValue = this.data.formProperty?.parent?.value;
+    return Array.isArray(tableValue)
+      ? tableValue
+      : this.sharedObjectService.questionnaire?.contained ?? [];
+  }
+
+  /**
+   * Get the file name for downloading the Binary, following a valid edited id.
+   *
+   * @returns Download file name.
+   */
+  get binaryDownloadName(): string {
+    return this.binaryIdEditable && this.binaryId && !this.binaryIdError
+      ? this.binaryId
+      : this.binaryView?.downloadName ?? 'binary';
   }
 
   /**
@@ -164,11 +352,11 @@ export class ResourceDlgComponent {
   }
 
   /**
-   * Handle the cancel button event.
+   * Handle the cancel button event. Ask for confirmation when a field or the Binary's id
+   * was changed.
    */
   cancel() {
-    // Check if the form is dirty
-    const isDirty = !!this.dlgContent.nativeElement.querySelector('.ng-dirty');
+    const isDirty = this.isBinaryIdChanged() || !!this.dlgContent.nativeElement.querySelector('.ng-dirty');
     if (!isDirty) {
       this.matDialogRef.close(false);
       return;

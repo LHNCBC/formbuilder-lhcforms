@@ -2,6 +2,29 @@
 
 This project follows [Semantic Versioning](http://semver.org/).
 
+## [12.12.0] 2026-11-19
+### Added
+- Contained Binary resources, such as images, audio and video. The Add menu of
+  the form-level Contained resources table has an "Upload a binary" choice,
+  which adds a local file of up to 2 MB as a contained Binary.
+  - The ID is generated from the file name, made unique if needed. The content
+    type is the browser-reported file type, or `application/octet-stream`.
+  - Binary resources can be viewed and deleted. Only the ID can be edited, after
+    a warning that references to the old ID are not updated; a new ID is saved
+    only if it is valid and unique, and the old ID is not referenced. The view
+    shows the ID, content type and size, previews image, audio and video
+    content, and has a download link.
+  - The table summary shows the content type and size.
+  - Deleting a resource is blocked while an XHTML `src` or `href` attribute
+    refers to it, e.g. an image in a rendering-xhtml extension, in help text, or
+    in a Narrative.
+  - `Binary.content` (STU3) is converted to `Binary.data` (R4 and R5) on import,
+    and back on STU3 export. LHC-Forms renders images only from `Binary.data`,
+    so contained images are not rendered from STU3 output.
+  - No version compatibility warnings are shown for Binary resources.
+- A warning is shown when the form cannot be saved automatically in the
+  browser's local storage, for example when storage is full.
+
 ## [12.11.1] 2026-11-03
 ### Added
 - The `disabledDisplay` field ("Hide or show this item when conditional display

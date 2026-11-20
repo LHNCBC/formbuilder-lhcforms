@@ -220,14 +220,8 @@ export class AttachmentUtil {
   static async fileToAttachment(file: File): Promise<fhir.Attachment> {
     const buffer = await file.arrayBuffer();
     const bytes = new Uint8Array(buffer);
-    let binary = '';
-    const chunkSize = 0x8000;
-    for(let offset = 0; offset < bytes.length; offset += chunkSize) {
-      binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
-    }
-
     const attachment: fhir.Attachment = {
-      data: btoa(binary),
+      data: AttachmentUtil.bytesToBase64(bytes),
       title: file.name,
       size: file.size.toString(),
       hash: await AttachmentUtil.sha1Base64Bytes(bytes)
@@ -236,6 +230,39 @@ export class AttachmentUtil {
       attachment.contentType = file.type;
     }
     return attachment;
+  }
+
+  /**
+   * Encode bytes as base64. The bytes are converted in chunks, because spreading a large
+   * array into String.fromCharCode() exceeds the call stack.
+   * @param bytes - The bytes to encode.
+   * @returns The base64-encoded bytes.
+   */
+  static bytesToBase64(bytes: Uint8Array): string {
+    let binary = '';
+    const chunkSize = 0x8000;
+    for(let offset = 0; offset < bytes.length; offset += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+    }
+    return btoa(binary);
+  }
+
+  /**
+   * Format a byte count for display, using binary (1024-based) units.
+   * @param bytes - Non-negative number of bytes.
+   * @returns Display text such as "512 B", "12.4 KB" or "1.5 MB".
+   */
+  static formatByteSize(bytes: number): string {
+    const units = ['B', 'KB', 'MB', 'GB'];
+    let value = bytes;
+    let unitIndex = 0;
+    while(value >= 1024 && unitIndex < units.length - 1) {
+      value /= 1024;
+      unitIndex++;
+    }
+    return unitIndex === 0
+      ? `${value} ${units[unitIndex]}`
+      : `${Number(value.toFixed(1))} ${units[unitIndex]}`;
   }
 
   /**

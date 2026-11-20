@@ -35,39 +35,6 @@ import {firstValueFrom} from 'rxjs';
 import fhir from 'fhir/r4';
 import {getContainedResourceDisplay} from './contained-resource-display.util';
 
-/**
- * Names of the fields whose string value can be a local reference '#id' to a contained
- * resource: Reference.reference and the fields of type canonical in FHIR R4 and R5. Choice fields
- * of type canonical, such as valueCanonical, are matched by isLocalReferenceField() instead.
- * Some of these names are plain strings or uris in other types (e.g. definition, system and
- * url), so a '#id' in those fields is treated as a reference too.
- */
-const LOCAL_REFERENCE_FIELDS = new Set([
-  'reference',
-  'abnormalCodedValueSet', 'actor', 'answerValueSet', 'artifact', 'base', 'baseDefinition',
-  'capabilities', 'codeMap', 'compartment', 'criticalCodedValueSet', 'definition',
-  'derivedFrom', 'graph', 'implementationGuide', 'import', 'imports', 'inputProfile',
-  'instantiates', 'library', 'measure', 'message', 'normalCodedValueSet',
-  'observationRequirement', 'observationResultRequirement', 'otherMap', 'outputProfile', 'parent', 'partOf',
-  'profile', 'questionnaire', 'replaces', 'resource', 'source', 'specimenRequirement',
-  'subscriptionTopic', 'supplements', 'supportedProfile', 'system', 'target', 'targetProfile', 'testScript',
-  'topic', 'transform', 'uri', 'url', 'validCodedValueSet', 'valueAlternatives', 'valueSet',
-  'workflow'
-]);
-
-/**
- * Check whether a field's string value can be a local reference '#id' to a contained
- * resource. Other strings, such as an item's text or prefix, are not references even when
- * they look like '#id'.
- *
- * @param field - Field name.
- * @returns True for the fields in LOCAL_REFERENCE_FIELDS and the fields whose names end
- *   with 'Canonical', such as valueCanonical and instantiatesCanonical.
- */
-function isLocalReferenceField(field: string): boolean {
-  return LOCAL_REFERENCE_FIELDS.has(field) || field.endsWith('Canonical');
-}
-
 
 @Component({
   selector: 'lfb-contained',
@@ -109,17 +76,15 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
 
   /**
    * Ng OnInit lifecycle hook. Configure the Add menu choices (create a ValueSet, upload
-   * a file, or import from a FHIR server) and suppress the default empty row.
+   * a file, import from a FHIR server, or add a binary file) and suppress the default empty row.
    */
   ngOnInit() {
     this.addDefaultItemIfEmpty = false; // Avoid adding default row.
     this.addMenuItems = [
-      {id: 'create-value-set', label: 'Create a ValueSet…'},
-      {id: 'upload-file', label: 'Upload from a local file…'},
-      {
-        id: 'import-server',
-        label: 'Import from a FHIR server…'
-      }
+      {id: 'create-value-set', label: 'Create ValueSet Resource...'},
+      {id: 'add-binary', label: 'Upload a binary (images, audio, video etc.) from a local file...'},
+      {id: 'upload-file', label: 'Upload any FHIR Resource from a local file...'},
+      {id: 'import-server', label: 'Import any FHIR Resource from a FHIR server...'}
     ] satisfies TableAddMenuItem[];
     super.ngOnInit();
   }
@@ -211,9 +176,12 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
    * @returns Row action label.
    */
   override getEditActionLabel(index: number): string {
-    return this.formProperty?.properties[index]?.value?.resourceType === 'ValueSet'
+    const resourceType = this.formProperty?.properties[index]?.value?.resourceType;
+    return resourceType === 'ValueSet'
       ? 'Edit this row'
-      : 'View contained resource JSON';
+      : resourceType === 'Binary'
+        ? 'View contained binary resource'
+        : 'View contained resource JSON';
   }
 
   /**
@@ -230,8 +198,9 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
 
   /**
    * Prevent deletion from leaving a dangling local reference, e.g. from Usage Context,
-   * template-based extraction, an answerValueSet, an extension's valueReference, or another
-   * contained resource. Referenced rows show a warning instead of the confirmation.
+   * template-based extraction, an answerValueSet, an extension's valueReference, an image
+   * in XHTML text, or another contained resource. Referenced rows show a warning instead
+   * of the confirmation.
    *
    * @param index - Index of the contained resource to delete.
    * @param message - Standard confirmation message used for unreferenced rows.
@@ -250,7 +219,10 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
       );
       return;
     }
-    const referencePath = this.findLocalReferencePath(resourceId);
+    const referencePath = this.containedResourceService.findLocalReferencePath(
+      this.getCurrentQuestionnaire(),
+      resourceId
+    );
     if(referencePath) {
       this.showReferencedResourceWarning(
         `The contained resource #${resourceId} is referenced at ` +
@@ -308,6 +280,47 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
     }
     else if(actionId === 'import-server') {
       void this.importResourceFromFHIRServer();
+    }
+    else if(actionId === 'add-binary') {
+      this.openBinaryFilePicker();
+    }
+  }
+
+  /** Open a browser file picker for one local file of any type, to add as a contained Binary. */
+  openBinaryFilePicker(): void {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.addEventListener('change', (event) => void this.onBinaryFileSelected(event));
+    input.click();
+  }
+
+  /**
+   * Add a selected local file, such as an image, audio or video, as a contained Binary.
+   *
+   * @param event - Change event emitted by the temporary file input.
+   */
+  async onBinaryFileSelected(event: Event): Promise<void> {
+    const input = event?.target as HTMLInputElement;
+    const file = input?.files?.[0];
+    if(!file) {
+      return;
+    }
+
+    try {
+      const selectedFile = Util.validateFile(file);
+      if(!selectedFile) {
+        this.showImportError(`Invalid file name: ${file.name || ''}`, 'Unable to add binary file');
+        return;
+      }
+      this.formProperty.addItem(await this.containedResourceService.createBinaryResource(
+        selectedFile, this.formProperty.value || []
+      ));
+    }
+    catch(error) {
+      this.showImportError(error instanceof Error ? error.message : String(error), 'Unable to add binary file');
+    }
+    finally {
+      input.value = '';
     }
   }
 
@@ -501,11 +514,12 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
    * message dialog renders HTML.
    *
    * @param message - Plain-text error message to display.
+   * @param title - Dialog title.
    */
-  private showImportError(message: string): void {
+  private showImportError(message: string, title = 'Unable to import contained resource'): void {
     this.dialogService.showDialog(
       MessageType.DANGER,
-      'Unable to import contained resource',
+      title,
       this.containedResourceService.escapeHtml(message)
     );
   }
@@ -571,93 +585,5 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
    */
   private getCurrentQuestionnaire(): fhir.Questionnaire {
     return this.sharedObjectService.composeQuestionnaire(this.formProperty?.findRoot()?.value);
-  }
-
-  /**
-   * Find a local reference to a contained resource anywhere in the current Questionnaire,
-   * including its items and the other contained resources. A local reference is a string
-   * value '#id' in a reference or canonical field (see isLocalReferenceField()), such as
-   * Reference.reference or answerValueSet.
-   * The resource itself and form builder fields, whose names start with '__$', are skipped.
-   *
-   * @param resourceId - Contained resource id.
-   * @returns FHIRPath-like location of the first reference found, e.g.
-   *   "Questionnaire.item.where(linkId='q1').answerValueSet", or '' when there is none.
-   */
-  private findLocalReferencePath(resourceId: string | undefined): string {
-    if(!resourceId) {
-      return '';
-    }
-    const reference = `#${resourceId}`;
-
-    /**
-     * Quote a string as a FHIRPath string literal.
-     *
-     * @param value - String to quote.
-     * @returns Quoted and escaped string.
-     */
-    const quote = (value: string): string => `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
-
-    /**
-     * Get the path of an array element: an extension by its url, an item by its linkId,
-     * a contained resource by its id, or another element by its index.
-     *
-     * @param arrayPath - Path of the array.
-     * @param element - Array element.
-     * @param index - Index of the element.
-     * @returns Path of the element.
-     */
-    const getElementPath = (arrayPath: string, element: any, index: number): string => {
-      if(/\.(modifierExtension|extension)$/.test(arrayPath) && typeof element?.url === 'string') {
-        return `${arrayPath}(${quote(element.url)})`;
-      }
-      if(typeof element?.linkId === 'string') {
-        return `${arrayPath}.where(linkId=${quote(element.linkId)})`;
-      }
-      if(typeof element?.resourceType === 'string' && typeof element?.id === 'string') {
-        return `${arrayPath}.where(id=${quote(element.id)})`;
-      }
-      return `${arrayPath}[${index}]`;
-    };
-
-    /**
-     * Search a node and its descendants for the reference.
-     *
-     * @param node - JSON value to search.
-     * @param path - Path of the node.
-     * @param field - Name of the field holding the node; array elements use the array's
-     *   field name. Only strings in reference fields (see isLocalReferenceField()) are
-     *   compared with the reference.
-     * @returns Path of the first reference found, or ''.
-     */
-    const search = (node: unknown, path: string, field: string): string => {
-      if(typeof node === 'string') {
-        return node === reference && isLocalReferenceField(field) ? path : '';
-      }
-      if(Array.isArray(node)) {
-        for(let index = 0; index < node.length; index++) {
-          const element = node[index];
-          if(path === 'Questionnaire.contained' && element?.id === resourceId) {
-            continue;
-          }
-          const found = search(element, getElementPath(path, element, index), field);
-          if(found) {
-            return found;
-          }
-        }
-        return '';
-      }
-      if(node && typeof node === 'object') {
-        for(const [key, value] of Object.entries(node)) {
-          const found = key.startsWith('__$') ? '' : search(value, `${path}.${key}`, key);
-          if(found) {
-            return found;
-          }
-        }
-      }
-      return '';
-    };
-
-    return search(this.getCurrentQuestionnaire(), 'Questionnaire', '');
   }
 }

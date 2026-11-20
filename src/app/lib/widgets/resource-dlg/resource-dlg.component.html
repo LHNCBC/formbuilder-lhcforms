@@ -14,6 +14,69 @@
         [indexInContained]="data?.indexInContained"
       ></lfb-value-set-resource>
     }
+    @case ('Binary') {
+      @let binary = binaryView!;
+      <p>Only the Id of a binary resource can be changed in Form Builder. To replace the content, delete the resource and add a new file.</p>
+      <dl class="row mb-3">
+        <dt class="col-sm-3">
+          @if (binaryIdEditable) {
+            <label for="binary-id-input">Id</label>
+          } @else {
+            Id
+          }
+        </dt>
+        <dd class="col-sm-9">
+          @if (binaryIdEditable) {
+            <input id="binary-id-input" type="text" class="form-control binary-id-input"
+                   [class.is-invalid]="binaryIdError" [value]="binaryId"
+                   [attr.aria-invalid]="!!binaryIdError"
+                   [attr.aria-describedby]="binaryIdError ? 'binary-id-error' : null"
+                   (input)="onBinaryIdInput($any($event.target).value)">
+            @if (binaryIdError) {
+              <div id="binary-id-error" class="invalid-feedback binary-id-error">{{binaryIdError}}</div>
+            }
+          } @else {
+            <span class="binary-id">{{input?.id}}</span>
+            <button mat-icon-button type="button" class="binary-id-edit ms-1" aria-label="Edit Id"
+                    matTooltip="Edit Id" (click)="editBinaryId()">
+              <mat-icon>edit</mat-icon>
+            </button>
+          }
+        </dd>
+        <dt class="col-sm-3">Content type</dt>
+        <dd class="col-sm-9 binary-content-type">{{binary.contentType || 'Not specified'}}</dd>
+        <dt class="col-sm-3">Size</dt>
+        <dd class="col-sm-9 binary-size">{{binary.size || 'Unknown'}}</dd>
+      </dl>
+      <!-- Align the preview and download with the values above, not with their labels. -->
+      <div class="row">
+        <div class="col-sm-9 offset-sm-3">
+          @switch (binary.previewKind) {
+            @case ('image') {
+              <img class="binary-preview d-block border" [src]="binary.previewUrl" [alt]="'Preview of ' + (input?.id || 'binary resource')">
+            }
+            @case ('audio') {
+              <audio class="binary-preview d-block" controls [src]="binary.previewUrl"></audio>
+            }
+            @case ('video') {
+              <video class="binary-preview d-block" controls [src]="binary.previewUrl"></video>
+            }
+            @default {
+              <p class="binary-no-preview fst-italic">
+                @if (binary.downloadUrl) {
+                  No preview is available for this content type.
+                } @else {
+                  No preview is available because the resource has no valid base64 data.
+                }
+              </p>
+            }
+          }
+          @if (binary.downloadUrl) {
+            <a class="btn btn-outline-primary mt-3 binary-download" [href]="binary.downloadUrl" [attr.download]="binaryDownloadName">Download</a>
+          }
+        </div>
+      </div>
+    }
     @default {
       <p>This resource type does not have a Form Builder editor. Its JSON is preserved unchanged.</p>
       <pre class="border rounded bg-light p-3 overflow-auto">{{resourceJson}}</pre>
@@ -21,7 +84,7 @@
   }
 </mat-dialog-content>
 <mat-dialog-actions class="border-top pe-3 pt-3" align="end">
-  @if(resourceType === 'ValueSet') {
+  @if(resourceType === 'ValueSet' || binaryIdEditable) {
     <button class="btn btn-primary" (click)="cancel()">Discard changes</button>
     <button class="btn btn-primary ms-2" (click)="save()">Save and close</button>
   } @else {

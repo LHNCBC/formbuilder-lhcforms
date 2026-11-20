@@ -69,6 +69,98 @@ describe('FormService', () => {
     ]);
   });
 
+  describe('autosave failures', () => {
+    let failingKeys: Set<string>;
+    let showMessage: jasmine.Spy;
+
+    beforeEach(() => {
+      failingKeys = new Set(['fhirQuestionnaire']);
+      const setItem = Storage.prototype.setItem;
+      spyOn(Storage.prototype, 'setItem').and.callFake(function(this: Storage, key: string, value: string) {
+        if(failingKeys.has(key)) {
+          throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+        }
+        setItem.call(this, key, value);
+      });
+      spyOn(console, 'error');
+      showMessage = spyOn(service, 'showMessage');
+      localStorage.setItem('__fb_test_keep__', 'x');
+    });
+
+    afterEach(() => {
+      localStorage.removeItem('__fb_test_keep__');
+      localStorage.removeItem('fhirQuestionnaire');
+    });
+
+    it('removes the outdated questionnaire and warns once until a later save succeeds', () => {
+      failingKeys.clear();
+      service.autoSave('fhirQuestionnaire', {resourceType: 'Questionnaire', id: 'old'});
+      failingKeys.add('fhirQuestionnaire');
+
+      service.autoSave('fhirQuestionnaire', {resourceType: 'Questionnaire', id: 'new'});
+      service.autoSave('fhirQuestionnaire', {resourceType: 'Questionnaire', id: 'newer'});
+
+      expect(localStorage.getItem('fhirQuestionnaire')).toBeNull();
+      expect(showMessage).toHaveBeenCalledOnceWith(
+        'Form not saved automatically',
+        jasmine.stringContaining('too large for the browser\'s local storage'),
+        MessageType.WARNING
+      );
+
+      failingKeys.clear();
+      service.autoSave('fhirQuestionnaire', {resourceType: 'Questionnaire', id: 'saved'});
+      failingKeys.add('fhirQuestionnaire');
+      service.autoSave('fhirQuestionnaire', {resourceType: 'Questionnaire', id: 'too-large'});
+
+      expect(showMessage).toHaveBeenCalledTimes(2);
+    });
+
+    it('escapes the message of other storage errors', () => {
+      (Storage.prototype.setItem as jasmine.Spy).and.callFake((key: string) => {
+        if(key === 'fhirQuestionnaire') {
+          throw new Error('<b>denied</b>');
+        }
+      });
+
+      service.autoSave('fhirQuestionnaire', {resourceType: 'Questionnaire'});
+
+      expect(showMessage.calls.mostRecent().args[1]).toContain('reported an error: &lt;b&gt;denied&lt;/b&gt;');
+    });
+  });
+
+  describe('contained Binary resources', () => {
+    /**
+     * Create a Questionnaire with a contained Binary.
+     *
+     * @param content - Binary content, in the field of the Questionnaire's FHIR version.
+     * @returns Questionnaire.
+     */
+    const questionnaireWithBinary = (content: Record<string, string>): fhir.Questionnaire => ({
+      resourceType: 'Questionnaire',
+      status: 'draft',
+      contained: [{resourceType: 'Binary', id: 'logo', contentType: 'image/png', ...content} as fhir.Binary],
+      item: [{linkId: 'q1', type: 'display', text: 'Logo'}]
+    });
+
+    it('converts STU3 Binary.content to data on import and back on STU3 export', () => {
+      const stu3 = {
+        ...questionnaireWithBinary({content: 'AQID'}),
+        meta: {profile: ['http://hl7.org/fhir/3.0/StructureDefinition/Questionnaire']}
+      };
+
+      const imported = service.convertToR5(stu3);
+
+      expect(imported.contained[0]).toEqual(jasmine.objectContaining({data: 'AQID'}));
+      expect((imported.contained[0] as any).content).toBeUndefined();
+      const originalR5 = JSON.stringify(imported);
+      const exported = service.convertFromR5(imported, 'STU3');
+      expect(exported.contained[0]).toEqual(jasmine.objectContaining({content: 'AQID'}));
+      expect((exported.contained[0] as any).data).toBeUndefined();
+      expect(service.convertFromR5(imported, 'R4').contained[0]).toEqual(jasmine.objectContaining({data: 'AQID'}));
+      expect(JSON.stringify(imported)).toBe(originalR5);
+    });
+  });
+
   describe('contained-resource versions on import', () => {
     /**
      * Create an R4 Questionnaire with an unprofiled contained Patient.

@@ -20,7 +20,7 @@ test.describe('Contained resources table in form level page', () => {
     );
 
     await PWUtils.clickButton(page, null, 'Add contained resource');
-    await page.getByRole('button', {name: 'Create a ValueSet…'}).click();
+    await page.getByRole('button', {name: 'Create ValueSet Resource...', exact: true}).click();
     const dialog = page.locator('mat-dialog-container');
     await dialog.waitFor({ state: 'visible', timeout: 10000 });
 
@@ -262,8 +262,8 @@ test.describe('Contained resource local-file import', () => {
     const buttonCenter = openButtonBox.x + openButtonBox.width / 2;
     const menuCenter = addMenuBox.x + addMenuBox.width / 2;
     expect(Math.abs(buttonCenter - menuCenter)).toBeLessThanOrEqual(1);
-    await expect(page.getByRole('button', {name: 'Import from a FHIR server…'})).toBeEnabled();
-    await page.getByRole('button', {name: 'Upload from a local file…'}).click();
+    await expect(page.getByRole('button', {name: 'Import any FHIR Resource from a FHIR server...', exact: true})).toBeEnabled();
+    await page.getByRole('button', {name: 'Upload any FHIR Resource from a local file...', exact: true}).click();
     const chooser = await chooserPromise;
     await chooser.setFiles('tests/fixtures/contained-patient-r4.json');
 
@@ -313,7 +313,7 @@ test.describe('Contained resource local-file import', () => {
     );
     const chooserPromise = page.waitForEvent('filechooser');
     await page.getByRole('button', {name: 'Add contained resource'}).click();
-    await page.getByRole('button', {name: 'Upload from a local file…'}).click();
+    await page.getByRole('button', {name: 'Upload any FHIR Resource from a local file...', exact: true}).click();
     const chooser = await chooserPromise;
     await chooser.setFiles({
       name: 'numeric-id-patient.json',
@@ -336,7 +336,7 @@ test.describe('Contained resource local-file import', () => {
   async function uploadResource(page: Page, resource: object): Promise<void> {
     const chooserPromise = page.waitForEvent('filechooser');
     await page.getByRole('button', {name: 'Add contained resource'}).click();
-    await page.getByRole('button', {name: 'Upload from a local file…'}).click();
+    await page.getByRole('button', {name: 'Upload any FHIR Resource from a local file...', exact: true}).click();
     await (await chooserPromise).setFiles({
       name: 'resource.json',
       mimeType: 'application/json',
@@ -472,7 +472,7 @@ test.describe('Contained ValueSet version compatibility', () => {
   test('does not warn about a ValueSet created in the editor', async ({page}) => {
     await PWUtils.clickButton(page, null, 'Advanced fields');
     await PWUtils.clickButton(page, null, 'Add contained resource');
-    await page.getByRole('button', {name: 'Create a ValueSet…'}).click();
+    await page.getByRole('button', {name: 'Create ValueSet Resource...', exact: true}).click();
     const dialog = page.locator('mat-dialog-container');
     await dialog.getByLabel('Id', {exact: true}).fill('vs1');
     const table = PWUtils.getTableByFieldLabel(dialog, 'Contains');
@@ -591,7 +591,7 @@ test.describe('Contained resource import from a FHIR server', () => {
     });
 
     await page.getByRole('button', {name: 'Add contained resource'}).click();
-    await page.getByRole('button', {name: 'Import from a FHIR server…'}).click();
+    await page.getByRole('button', {name: 'Import any FHIR Resource from a FHIR server...', exact: true}).click();
     await PWUtils.clickDialogButton(page, {title: 'Choose a FHIR server'}, 'Continue');
 
     const searchDialog = page.getByRole('dialog', {name: 'Import a contained resource'});
@@ -654,7 +654,7 @@ test.describe('Contained resource import from a FHIR server', () => {
     /** Open the server dialog of the contained-resource import. */
     async function openServerDialog(): Promise<void> {
       await page.getByRole('button', {name: 'Add contained resource'}).click();
-      await page.getByRole('button', {name: 'Import from a FHIR server…'}).click();
+      await page.getByRole('button', {name: 'Import any FHIR Resource from a FHIR server...', exact: true}).click();
       await expect(serverDialog).toBeVisible();
     }
 

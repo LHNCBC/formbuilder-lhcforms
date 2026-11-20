@@ -248,4 +248,166 @@ describe('ContainedResourceService', () => {
     expect(warning).toContain('&lt;Patient&gt; #unsafe&amp;value');
     expect(warning).not.toContain('<Patient>');
   });
+
+  describe('Binary resources', () => {
+    /**
+     * Create a File with the given bytes.
+     *
+     * @param name - File name.
+     * @param type - MIME type reported for the file.
+     * @param bytes - File content.
+     * @returns File object.
+     */
+    const makeFile = (name: string, type: string, bytes: number[]): File =>
+      new File([new Uint8Array(bytes)], name, {type});
+
+    it('creates a Binary with base64 data, the file type and an id from the file name', async () => {
+      const binary = await service.createBinaryResource(makeFile('my photo.png', 'image/png', [1, 2, 3]));
+
+      expect(binary.resourceType).toBe('Binary');
+      expect(binary.id).toBe('my-photo');
+      expect(binary.contentType).toBe('image/png');
+      expect(binary.data).toBe('AQID');
+      expect(service.getVersionInfo(binary)).toEqual({
+        version: 'R5', confidence: 'authoritative', source: 'editor'
+      });
+    });
+
+    it('makes the generated Binary id unique and falls back for unusable names and types', async () => {
+      const existing = [
+        {resourceType: 'Binary', id: 'logo'},
+        {resourceType: 'Binary', id: 'logo-2'}
+      ] as fhir.Resource[];
+
+      expect((await service.createBinaryResource(makeFile('logo.svg', 'image/svg+xml', [1]), existing)).id)
+        .toBe('logo-3');
+      const unnamed = await service.createBinaryResource(makeFile('.bin', '', [1]), existing);
+      expect(unnamed.id).toBe('Binary');
+      expect(unnamed.contentType).toBe('application/octet-stream');
+      expect((await service.createBinaryResource(makeFile(`${'a'.repeat(80)}.mp3`, 'audio/mpeg', [1]))).id)
+        .toBe('a'.repeat(55));
+    });
+
+    it('rejects empty files and files larger than the size limit', async () => {
+      await expectAsync(service.createBinaryResource(makeFile('empty.png', 'image/png', [])))
+        .toBeRejectedWithError(/"empty\.png" is empty/);
+      const largeFile = makeFile('large.mp4', 'video/mp4', [1]);
+      Object.defineProperty(largeFile, 'size', {value: ContainedResourceService.MAX_BINARY_FILE_SIZE + 1});
+      await expectAsync(service.createBinaryResource(largeFile))
+        .toBeRejectedWithError(/"large\.mp4" is 2 MB\. Files larger than 2 MB/);
+    });
+
+    it('converts Binary data to STU3 content and back without changing the input', () => {
+      const questionnaire = {
+        resourceType: 'Questionnaire',
+        contained: [
+          {resourceType: 'Binary', id: 'b1', contentType: 'image/png', data: 'AQID', _data: {id: 'x'}},
+          {resourceType: 'Patient', id: 'p1'}
+        ]
+      } as any;
+      const original = structuredClone(questionnaire);
+
+      const stu3 = service.convertContainedBinaries(questionnaire, 'STU3');
+
+      expect(questionnaire).toEqual(original);
+      expect(stu3).not.toBe(questionnaire);
+      expect(stu3.contained[0]).toEqual({
+        resourceType: 'Binary', id: 'b1', contentType: 'image/png', content: 'AQID', _content: {id: 'x'}
+      });
+      expect(stu3.contained[1]).toBe(questionnaire.contained[1]);
+      expect(service.convertContainedBinaries(stu3, 'R4').contained[0]).toEqual(original.contained[0]);
+    });
+
+    it('leaves Binaries unchanged when they already use the target field, or for unknown targets', () => {
+      const questionnaire = {
+        contained: [
+          {resourceType: 'Binary', id: 'b1', data: 'AQID'},
+          {resourceType: 'Binary', id: 'b2', data: 'AQID', content: 'AQID'}
+        ]
+      } as any;
+
+      expect(service.convertContainedBinaries(questionnaire, 'R5')).toBe(questionnaire);
+      expect(service.convertContainedBinaries(questionnaire, 'LHC-Forms')).toBe(questionnaire);
+      const stu3 = service.convertContainedBinaries(questionnaire, 'STU3');
+      expect(stu3.contained[0]).toEqual({resourceType: 'Binary', id: 'b1', content: 'AQID'});
+      expect(stu3.contained[1]).toBe(questionnaire.contained[1]);
+    });
+
+    it('moves the content of an imported STU3 Binary to data', () => {
+      const prepared = service.prepareImportedResource({
+        resourceType: 'Binary', id: 'b1', contentType: 'image/png', content: 'AQID'
+      } as any);
+
+      expect(prepared.resource).toEqual(jasmine.objectContaining({data: 'AQID'}));
+      expect((prepared.resource as any).content).toBeUndefined();
+    });
+
+    it('does not report version issues for Binaries', () => {
+      const records = [{
+        resourceType: 'Binary',
+        id: 'b1',
+        info: {version: null, confidence: 'unknown' as const, source: 'unknown' as const}
+      }];
+
+      expect(service.getCompatibilityIssues(records, 'STU3')).toEqual([]);
+      expect(service.getCompatibilityIssues(records, 'R4')).toEqual([]);
+    });
+  });
+
+  describe('resource ids', () => {
+    const existing = [
+      {resourceType: 'Binary', id: 'logo'},
+      {resourceType: 'ValueSet', id: 'vs1'}
+    ] as fhir.Resource[];
+
+    it('accepts a valid unique id, and the resource\'s own id', () => {
+      expect(service.getResourceIdError('new-logo.v2', existing, 0)).toBe('');
+      expect(service.getResourceIdError('logo', existing, 0)).toBe('');
+    });
+
+    it('rejects an empty, invalid or duplicate id', () => {
+      expect(service.getResourceIdError('', existing, 0)).toBe('Id is required.');
+      ['new logo', ' logo', 'logo#1', 'a'.repeat(65)].forEach((id) => {
+        expect(service.getResourceIdError(id, existing, 0)).withContext(id)
+          .toBe('Id must be 1 to 64 characters, using only letters, digits, "-" and ".".');
+      });
+      expect(service.getResourceIdError('vs1', existing, 0)).toBe('Id must be unique.');
+      expect(service.getResourceIdError('logo', existing)).toBe('Id must be unique.');
+    });
+
+    it('finds local references to a resource, skipping the resource itself', () => {
+      const questionnaire = {
+        resourceType: 'Questionnaire',
+        status: 'draft',
+        contained: [
+          {resourceType: 'Binary', id: 'logo', data: 'AQID'},
+          {resourceType: 'ValueSet', id: 'vs1', status: 'draft'}
+        ],
+        item: [{
+          linkId: 'q1',
+          type: 'choice',
+          answerValueSet: '#vs1',
+          __$helpText: {
+            linkId: 'q1-help',
+            type: 'display',
+            text: 'Help',
+            _text: {extension: [{
+              url: 'http://hl7.org/fhir/StructureDefinition/rendering-xhtml',
+              valueString: '<img src=\'#logo\'/>'
+            }]}
+          }
+        }]
+      } as unknown as fhir.Questionnaire;
+
+      expect(service.findLocalReferencePath(questionnaire, 'vs1'))
+        .toBe(`Questionnaire.item.where(linkId='q1').answerValueSet`);
+      expect(service.findLocalReferencePath(questionnaire, 'logo')).toBe(
+        `Questionnaire.item.where(linkId='q1').item.where(linkId='q1-help')._text` +
+        `.extension('http://hl7.org/fhir/StructureDefinition/rendering-xhtml').valueString`
+      );
+      expect(service.findLocalReferencePath(questionnaire, 'unused')).toBe('');
+      expect(service.findLocalReferencePath(questionnaire, undefined)).toBe('');
+      expect(service.findLocalReferencePath(undefined, 'logo')).toBe('');
+    });
+  });
 });
