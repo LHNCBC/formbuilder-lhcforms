@@ -203,9 +203,9 @@ export class ContainedResourceService {
     }
     if(file.size > ContainedResourceService.MAX_BINARY_FILE_SIZE) {
       throw new Error(
-        `The file "${file.name}" is ${AttachmentUtil.formatByteSize(file.size)}. ` +
-        `Files larger than ${AttachmentUtil.formatByteSize(ContainedResourceService.MAX_BINARY_FILE_SIZE)} ` +
-        'cannot be added as contained resources.'
+        `The file "${file.name}" is larger than ` +
+        `${AttachmentUtil.formatByteSize(ContainedResourceService.MAX_BINARY_FILE_SIZE)}, ` +
+        'the largest size that can be added as a contained resource.'
       );
     }
 

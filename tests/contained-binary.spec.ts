@@ -165,7 +165,7 @@ test.describe('Contained Binary resources', () => {
       expect(await editIdButton.evaluate((button) => getComputedStyle(button).borderTopStyle)).toBe('solid');
       const download = resourceDialog.getByRole('link', {name: 'Download', exact: true});
       await expect(download).toHaveAttribute('href', `data:application/octet-stream;base64,${PNG_BASE64}`);
-      await expect(download).toHaveAttribute('download', 'logo');
+      await expect(download).toHaveAttribute('download', 'logo.png');
       await expect(resourceDialog.locator('.binary-replace, .binary-download, .binary-resource-download'))
         .toHaveText(['Replace', 'Download', 'Download as FHIR Binary Resource']);
       await expect(resourceDialog.getByRole('button', {name: 'Replace', exact: true}))
@@ -198,7 +198,7 @@ test.describe('Contained Binary resources', () => {
       await expect(resourceDialog.locator('.binary-preview')).toHaveCount(0);
       await expect(resourceDialog.locator('.binary-no-preview'))
         .toHaveText('No preview is available for this content type.');
-      await expect(resourceDialog.getByRole('link', {name: 'Download', exact: true})).toHaveAttribute('download', 'document');
+      await expect(resourceDialog.getByRole('link', {name: 'Download', exact: true})).toHaveAttribute('download', 'document.pdf');
       await resourceDialog.getByRole('button', {name: 'Close', exact: true}).last().click();
 
       const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
@@ -224,7 +224,7 @@ test.describe('Contained Binary resources', () => {
 
       const errorDialog = page.getByRole('dialog', {name: 'Unable to add binary file'});
       await expect(errorDialog).toContainText(
-        'The file "large.mp4" is 2 MB. Files larger than 2 MB cannot be added as contained resources.'
+        'The file "large.mp4" is larger than 2 MB, the largest size that can be added as a contained resource.'
       );
       await errorDialog.getByRole('button', {name: 'Close'}).last().click();
       await expect(getContainedTable(page).locator('tbody > tr')).toHaveCount(0);
@@ -248,7 +248,7 @@ test.describe('Contained Binary resources', () => {
       await expect(resourceDialog.locator('.binary-id-error')).toHaveText('Id must be unique.');
       await idInput.fill('company-logo');
       await expect(resourceDialog.locator('.binary-id-error')).toHaveCount(0);
-      await expect(resourceDialog.getByRole('link', {name: 'Download', exact: true})).toHaveAttribute('download', 'company-logo');
+      await expect(resourceDialog.getByRole('link', {name: 'Download', exact: true})).toHaveAttribute('download', 'company-logo.png');
       await resourceDialog.getByRole('button', {name: 'Save and close'}).click();
 
       await expect(resourceDialog).toHaveCount(0);

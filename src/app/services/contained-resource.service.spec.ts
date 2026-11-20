@@ -294,7 +294,7 @@ describe('ContainedResourceService', () => {
       const largeFile = makeFile('large.mp4', 'video/mp4', [1]);
       Object.defineProperty(largeFile, 'size', {value: ContainedResourceService.MAX_BINARY_FILE_SIZE + 1});
       await expectAsync(service.createBinaryResource(largeFile))
-        .toBeRejectedWithError(/"large\.mp4" is 2 MB\. Files larger than 2 MB/);
+        .toBeRejectedWithError('The file "large.mp4" is larger than 2 MB, the largest size that can be added as a contained resource.');
     });
 
     it('converts Binary data to STU3 content and back without changing the input', () => {

@@ -303,6 +303,9 @@ describe('ResourceDlgComponent', () => {
       expect(dialog.binaryIdError).toBe('');
       expect(dialog.isBinaryIdChanged()).toBeTrue();
       expect(dialog.binaryDownloadName).toBe('new-logo');
+      expect(dialog.binaryFileDownloadName).toBe('new-logo.png');
+      dialog.onBinaryIdInput('new-logo.PNG');
+      expect(dialog.binaryFileDownloadName).toBe('new-logo.PNG');
     });
 
     it('should save a copy of the Binary with the new id', () => {
@@ -432,6 +435,7 @@ describe('ResourceDlgComponent', () => {
       expect(dialog.binaryView.contentType).toBe('audio/mpeg');
       expect(dialog.binaryView.size).toBe('4 B');
       expect(dialog.binaryView.previewKind).toBe('audio');
+      expect(dialog.binaryFileDownloadName).toBe('logo.mp3');
       expect(input.value).toBe('');
       expect(binary.data).toBe('AQID');
 

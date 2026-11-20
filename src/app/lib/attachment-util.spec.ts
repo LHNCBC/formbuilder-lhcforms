@@ -298,4 +298,20 @@ describe('AttachmentUtil', () => {
     expect(AttachmentUtil.formatByteSize(12698)).toBe('12.4 KB');
     expect(AttachmentUtil.formatByteSize(1.5 * 1024 * 1024)).toBe('1.5 MB');
   });
+
+  it('gets the file extension of a content type', () => {
+    expect(AttachmentUtil.getFileExtension('image/png')).toBe('png');
+    expect(AttachmentUtil.getFileExtension('Application/PDF; name=x')).toBe('pdf');
+    expect(AttachmentUtil.getFileExtension('image/jpeg')).toBe('jpg');
+    expect(AttachmentUtil.getFileExtension('image/svg+xml')).toBe('svg');
+    expect(AttachmentUtil.getFileExtension('audio/mpeg')).toBe('mp3');
+    expect(AttachmentUtil.getFileExtension(
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    )).toBe('pptx');
+    expect(AttachmentUtil.getFileExtension('application/octet-stream')).toBe('');
+    expect(AttachmentUtil.getFileExtension('application/x-custom-type')).toBe('');
+    expect(AttachmentUtil.getFileExtension('image/')).toBe('');
+    expect(AttachmentUtil.getFileExtension('')).toBe('');
+    expect(AttachmentUtil.getFileExtension(undefined)).toBe('');
+  });
 });

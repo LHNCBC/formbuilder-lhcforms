@@ -402,14 +402,27 @@ export class ResourceDlgComponent implements OnDestroy {
   }
 
   /**
-   * Get the file name for downloading the Binary, following a valid edited id.
+   * Get the base file name for downloading the Binary, following a valid edited id. It is
+   * also the id of the downloaded FHIR Binary Resource.
    *
-   * @returns Download file name.
+   * @returns Download file name without an extension.
    */
   get binaryDownloadName(): string {
     return this.binaryIdEditable && this.binaryId && !this.binaryIdError
       ? this.binaryId
       : this.binaryView?.downloadName ?? 'binary';
+  }
+
+  /**
+   * Get the file name for downloading the Binary's file: the base name with the extension
+   * of its content type, unless the name already ends with it or the extension is unknown.
+   *
+   * @returns Download file name, e.g. "logo.png".
+   */
+  get binaryFileDownloadName(): string {
+    const name = this.binaryDownloadName;
+    const extension = AttachmentUtil.getFileExtension(this.binaryView?.contentType);
+    return extension && !name.toLowerCase().endsWith(`.${extension}`) ? `${name}.${extension}` : name;
   }
 
   /**

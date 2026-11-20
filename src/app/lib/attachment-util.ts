@@ -13,6 +13,28 @@ export interface LanguageOption {
 
 /** Utilities shared by Attachment authoring widgets. */
 export class AttachmentUtil {
+  /** File extensions of common content types whose subtype is not the usual extension. */
+  private static readonly FILE_EXTENSIONS: Readonly<Record<string, string>> = {
+    'image/jpeg': 'jpg',
+    'image/svg+xml': 'svg',
+    'image/x-icon': 'ico',
+    'image/vnd.microsoft.icon': 'ico',
+    'audio/mpeg': 'mp3',
+    'audio/mp4': 'm4a',
+    'audio/x-wav': 'wav',
+    'audio/wave': 'wav',
+    'video/quicktime': 'mov',
+    'video/x-msvideo': 'avi',
+    'video/x-matroska': 'mkv',
+    'text/plain': 'txt',
+    'application/msword': 'doc',
+    'application/vnd.ms-excel': 'xls',
+    'application/vnd.ms-powerpoint': 'ppt',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx'
+  };
+
   /** Common BCP-47 language tags offered as suggestions for the R5 All Languages binding. */
   static readonly COMMON_LANGUAGES: readonly LanguageOption[] = [
     {code: 'en-US', display: 'English (United States)'},
@@ -263,6 +285,23 @@ export class AttachmentUtil {
     return unitIndex === 0
       ? `${value} ${units[unitIndex]}`
       : `${Number(value.toFixed(1))} ${units[unitIndex]}`;
+  }
+
+  /**
+   * Get the usual file extension of a content type, for naming downloaded files.
+   * Common types whose subtype is not the extension are mapped explicitly; otherwise a
+   * short alphanumeric subtype, such as "png" or "pdf", is used.
+   * @param contentType - MIME type, optionally with parameters such as "; charset=utf-8".
+   * @returns Extension without the leading dot, or '' when it is unknown, e.g. for
+   *   application/octet-stream.
+   */
+  static getFileExtension(contentType: string | null | undefined): string {
+    const type = (contentType || '').split(';')[0].trim().toLowerCase();
+    if(Object.prototype.hasOwnProperty.call(AttachmentUtil.FILE_EXTENSIONS, type)) {
+      return AttachmentUtil.FILE_EXTENSIONS[type];
+    }
+    const subtype = /^[a-z]+\/([a-z0-9]{1,8})$/.exec(type)?.[1];
+    return subtype || '';
   }
 
   /**
