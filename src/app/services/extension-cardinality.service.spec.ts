@@ -23,10 +23,11 @@ describe('ExtensionCardinalityService', () => {
     selectedClient = {name: 'selected client'};
     fhirService = jasmine.createSpyObj<FhirService>(
       'FhirService',
-      ['getFhirServer', 'getSmartClient', 'getBundleByUrl']
+      ['getFhirServer', 'getSmartClient', 'getBundleByUrl', 'escapeSearchValue']
     );
     fhirService.getFhirServer.and.callFake(() => selectedServer);
     fhirService.getSmartClient.and.callFake(() => selectedClient);
+    fhirService.escapeSearchValue.and.callFake(FhirService.prototype.escapeSearchValue);
 
     TestBed.configureTestingModule({
       providers: [
@@ -100,6 +101,93 @@ describe('ExtensionCardinalityService', () => {
     service.resolveMaxCardinality(extensionUrl).subscribe((cardinality) => results.push(cardinality));
     expect(results).toEqual(['1', '1', '1']);
     expect(fhirService.getBundleByUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('should search the selected FHIR server for a complete URN and resolve its maximum', () => {
+    const extensionUrl = 'urn:oid:2.16.840.1.113883.3.9999.1';
+    let result;
+    fhirService.getBundleByUrl.and.returnValue(of(bundle([{
+      resourceType: 'StructureDefinition',
+      url: extensionUrl,
+      snapshot: {
+        element: [{id: 'Extension', path: 'Extension', max: '1'}]
+      }
+    }])));
+
+    service.resolveMaxCardinality(extensionUrl).subscribe((cardinality) => result = cardinality);
+
+    expect(result).toBe('1');
+    expect(fhirService.getBundleByUrl)
+      .toHaveBeenCalledOnceWith(expectedQuery(extensionUrl), selectedClient);
+    expect(fhirService.getBundleByUrl).not.toHaveBeenCalledWith(extensionUrl, selectedClient);
+  });
+
+  for (const [extensionUrl, searchValue] of [
+    ['urn:example:extension,one', 'urn:example:extension\\,one'],
+    ['urn:example:extension$one', 'urn:example:extension\\$one'],
+    ['http://example.org/extension,one', 'http://example.org/extension\\,one'],
+    ['https://example.org/extension$one', 'https://example.org/extension\\$one']
+  ]) {
+    it(`should search literally and cache cardinality for ${extensionUrl}`, () => {
+      const results = [];
+      fhirService.getBundleByUrl.and.returnValue(of(bundle([{
+        resourceType: 'StructureDefinition',
+        url: extensionUrl,
+        snapshot: {element: [{path: 'Extension', max: '1'}]}
+      }])));
+
+      service.resolveMaxCardinality(extensionUrl).subscribe((cardinality) => results.push(cardinality));
+      service.resolveMaxCardinality(extensionUrl).subscribe((cardinality) => results.push(cardinality));
+
+      const [query, client] = fhirService.getBundleByUrl.calls.mostRecent().args;
+      expect(new URL(query, selectedServerEndpoint).searchParams.get('url')).toBe(searchValue);
+      expect(client).toBe(selectedClient);
+      expect(fhirService.getBundleByUrl).toHaveBeenCalledTimes(1);
+      expect(results).toEqual(['1', '1']);
+    });
+  }
+
+  it('should allow a repeatable URN extension returned by the selected FHIR server', () => {
+    const extensionUrl = 'urn:uuid:4b01e6f0-02f6-4b8b-9fb7-0e63b97e2407';
+    let result;
+    fhirService.getBundleByUrl.and.returnValue(of(bundle([{
+      resourceType: 'StructureDefinition',
+      url: extensionUrl,
+      differential: {
+        element: [{id: 'Extension', path: 'Extension', max: '*'}]
+      }
+    }])));
+
+    service.resolveMaxCardinality(extensionUrl).subscribe((cardinality) => result = cardinality);
+
+    expect(result).toBe('*');
+    expect(fhirService.getBundleByUrl)
+      .toHaveBeenCalledOnceWith(expectedQuery(extensionUrl), selectedClient);
+  });
+
+  it('should preserve conflicting URN definitions for the existing selection workflow', () => {
+    const extensionUrl = 'urn:oid:2.16.840.1.113883.3.9999.2';
+    let result: ExtensionCardinalityResolution;
+    fhirService.getBundleByUrl.and.returnValue(of(bundle([{
+      resourceType: 'StructureDefinition',
+      id: 'urn-extension-v1',
+      url: extensionUrl,
+      version: '1.0.0',
+      snapshot: {element: [{path: 'Extension', max: '1'}]}
+    }, {
+      resourceType: 'StructureDefinition',
+      id: 'urn-extension-v2',
+      url: extensionUrl,
+      version: '2.0.0',
+      snapshot: {element: [{path: 'Extension', max: '*'}]}
+    }])));
+
+    service.resolveCardinality(extensionUrl).subscribe((resolution) => result = resolution);
+
+    expect(result.status).toBe('ambiguous');
+    if (result.status === 'ambiguous') {
+      expect(result.candidates.map((candidate) => candidate.maxCardinality)).toEqual(['1', '*']);
+    }
   });
 
   it('should preserve a finite maximum greater than one', () => {
@@ -470,11 +558,26 @@ describe('ExtensionCardinalityService', () => {
     expect(result).toBe('unknown');
   });
 
-  it('should not query the FHIR server for a relative child extension URL', () => {
+  it('should remain permissive when a URN definition lookup fails', () => {
+    const extensionUrl = 'urn:oid:2.16.840.1.113883.3.9999.3';
     let result;
-    service.resolveMaxCardinality('child-slice').subscribe((cardinality) => result = cardinality);
+    fhirService.getBundleByUrl.and.returnValue(
+      throwError(() => new Error('Server unavailable'))
+    );
+
+    service.resolveMaxCardinality(extensionUrl).subscribe((cardinality) => result = cardinality);
 
     expect(result).toBe('unknown');
+    expect(fhirService.getBundleByUrl)
+      .toHaveBeenCalledOnceWith(expectedQuery(extensionUrl), selectedClient);
+  });
+
+  it('should not query the FHIR server for relative child extension URLs', () => {
+    const results = [];
+    service.resolveMaxCardinality('option').subscribe((cardinality) => results.push(cardinality));
+    service.resolveMaxCardinality('expression').subscribe((cardinality) => results.push(cardinality));
+
+    expect(results).toEqual(['unknown', 'unknown']);
     expect(fhirService.getBundleByUrl).not.toHaveBeenCalled();
   });
 });
