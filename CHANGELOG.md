@@ -2,19 +2,21 @@
 
 This project follows [Semantic Versioning](http://semver.org/).
 
-## [12.12.0] 2026-11-19
+## [12.13.0] 2026-11-19
 ### Added
 - Contained Binary resources, such as images, audio and video. The Add menu of
   the form-level Contained resources table has an "Upload a binary" choice,
   which adds a local file of up to 2 MB as a contained Binary.
-  - The ID is generated from the file name, made unique if needed. The content
-    type is the browser-reported file type, or `application/octet-stream`.
-  - Binary resources can be viewed and deleted. Only the ID can be edited, after
-    a warning that references to the old ID are not updated; a new ID is saved
-    only if it is valid and unique, and the old ID is not referenced. The view
-    shows the ID, content type and size, previews image, audio and video
-    content, and has a download link.
-  - The table summary shows the content type and size.
+  - The ID is generated from the file name, made unique if needed, and can be
+    changed in a review dialog before the file is added. The content type is
+    the browser-reported file type, or `application/octet-stream`.
+  - Binary resources can be viewed, replaced and deleted. The ID can be edited
+    after a warning that references to the old ID are not updated; a new ID is
+    saved only if it is valid and unique, and the old ID is not referenced. The
+    file can be replaced in place, keeping the same ID. The view shows the ID,
+    content type and size, previews image, audio and video content, and can
+    download the file or the FHIR Binary Resource as JSON.
+  - The table summary shows the size and content type.
   - Deleting a resource is blocked while an XHTML `src` or `href` attribute
     refers to it, e.g. an image in a rendering-xhtml extension, in help text, or
     in a Narrative.
@@ -24,6 +26,30 @@ This project follows [Semantic Versioning](http://semver.org/).
   - No version compatibility warnings are shown for Binary resources.
 - A warning is shown when the form cannot be saved automatically in the
   browser's local storage, for example when storage is full.
+
+### Changed
+- The form-level Contained resources table no longer has a Status column, and
+  long values no longer widen it past the right margin of the page.
+
+## [12.12.0] 2026-11-12
+### Added
+- Cardinality validation for extensions with absolute URIs other than HTTP or
+  HTTPS URLs, such as URNs. When a duplicate is entered, the selected FHIR
+  server is searched for its StructureDefinition by the `url` search parameter,
+  as for HTTP and HTTPS URLs. The URN itself is not requested. Relative URLs of
+  child extensions, such as `option` and `expression`, are still not looked up.
+- Support for Boolean checkboxes. Under "Question item control", choose
+  "Check-box", "Radio Button", or "Unspecified" to leave the control to the
+  renderer.
+  - A checkbox has two states (true and false) when the answer is required and
+    an explicit initial Boolean value is set. Otherwise, it has three states:
+    true, false, and unanswered. A computed initial value alone does not select
+    two-state mode.
+  - Both checkbox modes use the standard `questionnaire-itemControl` extension
+    with code `check-box`. Previewing both modes requires LHC-Forms 44.2.0 or
+    later; 44.1.0 supports three-state Boolean checkboxes only.
+  - The item editor shows the resulting checkbox mode as the required and
+    initial-value settings change, and notes when the preview renderer is too old.
 
 ## [12.11.1] 2026-11-03
 ### Added

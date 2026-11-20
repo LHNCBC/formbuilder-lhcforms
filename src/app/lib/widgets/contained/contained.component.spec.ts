@@ -227,8 +227,12 @@ describe('ContainedComponent', () => {
   });
 
   describe('adding a binary file', () => {
-    it('adds a selected file as a contained Binary', async () => {
-      component['formProperty'] = {value: [{resourceType: 'Binary', id: 'logo'}], addItem} as any;
+    it('opens a selected file for review and adds it as a contained Binary', async () => {
+      const existing = [{resourceType: 'Binary', id: 'logo'}];
+      component['formProperty'] = {value: existing, addItem} as any;
+      const openDialog = spyOn(component, 'openDialog').and.callFake((data) => ({
+        afterClosed: () => of({...data.newResource, id: 'company-logo'})
+      }) as any);
       const input = {
         files: [new File([new Uint8Array([1, 2, 3])], 'logo.png', {type: 'image/png'})],
         value: 'logo.png'
@@ -236,11 +240,32 @@ describe('ContainedComponent', () => {
 
       await component.onBinaryFileSelected({target: input} as unknown as Event);
 
+      expect(openDialog).toHaveBeenCalledOnceWith({
+        resourceType: 'Binary',
+        newResource: jasmine.objectContaining({
+          resourceType: 'Binary', id: 'logo-2', contentType: 'image/png', data: 'AQID'
+        }),
+        containedResources: existing,
+        indexInContained: -1
+      } as any);
       expect(addItem).toHaveBeenCalledOnceWith(jasmine.objectContaining({
-        resourceType: 'Binary', id: 'logo-2', contentType: 'image/png', data: 'AQID'
+        resourceType: 'Binary', id: 'company-logo', contentType: 'image/png', data: 'AQID'
       }));
       expect(showDialog).not.toHaveBeenCalled();
       expect(input.value).toBe('');
+    });
+
+    it('does not add a reviewed file when the dialog is canceled', async () => {
+      spyOn(component, 'openDialog').and.returnValue({afterClosed: () => of(false)} as any);
+      const input = {
+        files: [new File([new Uint8Array([1])], 'logo.png', {type: 'image/png'})],
+        value: 'logo.png'
+      };
+
+      await component.onBinaryFileSelected({target: input} as unknown as Event);
+
+      expect(component.openDialog).toHaveBeenCalledTimes(1);
+      expect(addItem).not.toHaveBeenCalled();
     });
 
     it('reports a rejected file with its escaped name and does not add it', async () => {
@@ -281,9 +306,9 @@ describe('ContainedComponent', () => {
       expect(component.getEditActionLabel(0)).toBe('View contained binary resource');
     });
 
-    it('summarizes a Binary by its content type and size', () => {
+    it('summarizes a Binary by its size and content type', () => {
       expect(getContainedResourceDisplay({resourceType: 'Binary', contentType: 'image/png', data: 'AQ\nID'}))
-        .toBe('image/png, 3 B');
+        .toBe('3 B, image/png');
       expect(getContainedResourceDisplay({resourceType: 'Binary', contentType: 'audio/mpeg'})).toBe('audio/mpeg');
       expect(getBinaryByteSize({resourceType: 'Binary', data: 'A'.repeat(4 * 1024)})).toBe(3 * 1024);
     });

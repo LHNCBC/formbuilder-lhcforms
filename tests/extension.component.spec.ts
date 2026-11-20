@@ -145,6 +145,177 @@ test.describe('extension.component', async () => {
     ]);
   });
 
+  test('Form level page - should preserve relative child extension URLs without definition requests', async ({page}) => {
+    const definitionRequests: string[] = [];
+    await page.route('https://lforms-fhir.nlm.nih.gov/baseR5/StructureDefinition**', async (route) => {
+      definitionRequests.push(route.request().url());
+      await route.fulfill({
+        contentType: 'application/fhir+json',
+        json: {resourceType: 'Bundle', type: 'searchset', total: 0}
+      });
+    });
+    await page.getByRole('button', {name: 'Advanced fields'}).first().click();
+    await page.getByRole('button', {name: 'Add new extension'}).first().click();
+
+    const parentDialog = page.locator('lfb-extension-dlg').first();
+    const parentForm = parentDialog.locator('lfb-extension-obj sf-form');
+    await parentForm.getByLabel('Url', {exact: true})
+      .fill('http://example.org/StructureDefinition/complex-extension');
+    await PWUtils.clickRadioButton(page, 'Value or extension?', 'Use an extension', parentForm);
+
+    const childRows = parentForm.locator('lfb-extension table tbody tr');
+    let expectedChildCount = 0;
+    for (const [url, value] of [
+      ['option', 'First option'],
+      ['option', 'Second option'],
+      ['expression', 'item.answer.exists()']
+    ]) {
+      await parentForm.getByRole('button', {name: 'Add new extension'}).click();
+      const childDialog = page.locator('lfb-extension-dlg').last();
+      const childForm = childDialog.locator('lfb-extension-obj sf-form');
+      await childForm.getByLabel('Url', {exact: true}).fill(url);
+      await childForm.locator('input[id^="valueString"]').fill(value);
+      await expect(childDialog.getByRole('button', {name: 'Save and close'})).toBeEnabled();
+      await childDialog.getByRole('button', {name: 'Save and close'}).click();
+      await expect(page.locator('lfb-extension-dlg')).toHaveCount(1);
+      await expect(childRows).toHaveCount(++expectedChildCount);
+    }
+
+    await expect(parentDialog.getByRole('button', {name: 'Save and close'})).toBeEnabled();
+    await parentDialog.getByRole('button', {name: 'Save and close'}).click();
+    await expect(page.locator('lfb-extension-dlg')).toHaveCount(0);
+    await expect(page.locator('lfb-extension table tbody tr')).toHaveCount(1);
+
+    const q = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+    expect(q.extension).toEqual([{
+      url: 'http://example.org/StructureDefinition/complex-extension',
+      extension: [
+        {url: 'option', valueString: 'First option'},
+        {url: 'option', valueString: 'Second option'},
+        {url: 'expression', valueString: 'item.answer.exists()'}
+      ]
+    }]);
+    expect(definitionRequests).toEqual([]);
+  });
+
+  test('Form level page - should search a URN definition and reject a duplicate with maximum one', async ({page}) => {
+    const extensionUrl = 'urn:oid:2.16.840.1.113883.3.9999.10';
+    const definitionSearches: string[] = [];
+    const directUrnRequests: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().startsWith('urn:')) {
+        directUrnRequests.push(request.url());
+      }
+    });
+    await page.route('https://lforms-fhir.nlm.nih.gov/baseR5/StructureDefinition**', async (route) => {
+      definitionSearches.push(route.request().url());
+      await route.fulfill({
+        contentType: 'application/fhir+json',
+        json: {
+          resourceType: 'Bundle',
+          type: 'searchset',
+          total: 1,
+          entry: [{
+            resource: {
+              resourceType: 'StructureDefinition',
+              url: extensionUrl,
+              snapshot: {element: [{path: 'Extension', max: '1'}]}
+            }
+          }]
+        }
+      });
+    });
+    await page.getByRole('button', {name: 'Advanced fields'}).first().click();
+    await addPrimitiveExtension(page, extensionUrl, 'valueString', 'First value');
+
+    await page.getByRole('button', {name: 'Add new extension'}).first().click();
+    const dialog = page.locator('lfb-extension-dlg').last();
+    const formLoc = dialog.locator('lfb-extension-obj sf-form');
+    const urlInput = formLoc.getByLabel('Url', {exact: true});
+    await urlInput.fill(extensionUrl);
+    await formLoc.locator('input[id^="valueString"]').fill('Second value');
+
+    await expect(urlInput).toHaveAttribute('aria-invalid', 'true');
+    await expect(dialog.getByRole('button', {name: 'Save and close'})).toBeDisabled();
+    expect(definitionSearches).toHaveLength(1);
+    expect(new URL(definitionSearches[0]).searchParams.get('url')).toBe(extensionUrl);
+    expect(directUrnRequests).toEqual([]);
+
+    const q = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+    expect(q.extension).toEqual([{url: extensionUrl, valueString: 'First value'}]);
+  });
+
+  test('Form level page - should escape a comma in a URN lookup and reject a duplicate', async ({page}) => {
+    const extensionUrl = 'urn:example:extension,one';
+    const searchValues: string[] = [];
+    await page.route('https://lforms-fhir.nlm.nih.gov/baseR5/StructureDefinition**', async (route) => {
+      const searchValue = new URL(route.request().url()).searchParams.get('url');
+      searchValues.push(searchValue);
+      // An unescaped comma searches for two alternatives and misses this definition.
+      const matches = searchValue === 'urn:example:extension\\,one';
+      await route.fulfill({
+        contentType: 'application/fhir+json',
+        json: {
+          resourceType: 'Bundle',
+          type: 'searchset',
+          total: matches ? 1 : 0,
+          entry: matches ? [{
+            resource: {
+              resourceType: 'StructureDefinition',
+              url: extensionUrl,
+              snapshot: {element: [{path: 'Extension', max: '1'}]}
+            }
+          }] : []
+        }
+      });
+    });
+    await page.getByRole('button', {name: 'Advanced fields'}).first().click();
+    await addPrimitiveExtension(page, extensionUrl, 'valueString', 'First value');
+
+    await page.getByRole('button', {name: 'Add new extension'}).first().click();
+    const dialog = page.locator('lfb-extension-dlg').last();
+    const formLoc = dialog.locator('lfb-extension-obj sf-form');
+    const urlInput = formLoc.getByLabel('Url', {exact: true});
+    await urlInput.fill(extensionUrl);
+    await formLoc.locator('input[id^="valueString"]').fill('Second value');
+
+    await expect(urlInput).toHaveAttribute('aria-invalid', 'true');
+    await expect(dialog.getByRole('button', {name: 'Save and close'})).toBeDisabled();
+    expect(searchValues).toEqual(['urn:example:extension\\,one']);
+    const q = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+    expect(q.extension).toEqual([{url: extensionUrl, valueString: 'First value'}]);
+  });
+
+  test('Form level page - should allow duplicate URN extensions with an unbounded maximum', async ({page}) => {
+    const extensionUrl = 'urn:uuid:312fc5d6-3e29-4c3f-9f82-52d6f905ff68';
+    await page.route('https://lforms-fhir.nlm.nih.gov/baseR5/StructureDefinition**', async (route) => {
+      await route.fulfill({
+        contentType: 'application/fhir+json',
+        json: {
+          resourceType: 'Bundle',
+          type: 'searchset',
+          total: 1,
+          entry: [{
+            resource: {
+              resourceType: 'StructureDefinition',
+              url: extensionUrl,
+              differential: {element: [{path: 'Extension', max: '*'}]}
+            }
+          }]
+        }
+      });
+    });
+    await page.getByRole('button', {name: 'Advanced fields'}).first().click();
+    await addPrimitiveExtension(page, extensionUrl, 'valueString', 'First value');
+    await addPrimitiveExtension(page, extensionUrl, 'valueString', 'Second value');
+
+    const q = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+    expect(q.extension).toEqual([
+      {url: extensionUrl, valueString: 'First value'},
+      {url: extensionUrl, valueString: 'Second value'}
+    ]);
+  });
+
   test('Form level page - should silently allow an unresolved duplicate extension', async ({page}) => {
     const extensionUrl = 'http://example.org/StructureDefinition/unresolved-extension';
     await page.route('https://lforms-fhir.nlm.nih.gov/baseR5/StructureDefinition**', async (route) => {

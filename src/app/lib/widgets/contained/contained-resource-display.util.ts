@@ -27,7 +27,7 @@ export function getBinaryByteSize(resource: any): number | null {
 
 /**
  * Derive a short display string from common fields without assuming a resource-specific schema.
- * A Binary is shown with its content type and size, e.g. "image/png, 12.4 KB".
+ * A Binary is shown with its size and content type, e.g. "12.4 KB, image/png".
  *
  * @param resource - FHIR resource or search-result summary.
  * @returns Human-readable display text.
@@ -36,8 +36,8 @@ export function getContainedResourceDisplay(resource: any): string {
   if(resource?.resourceType === 'Binary') {
     const size = getBinaryByteSize(resource);
     return [
-      typeof resource.contentType === 'string' ? resource.contentType : '',
-      size === null ? '' : AttachmentUtil.formatByteSize(size)
+      size === null ? '' : AttachmentUtil.formatByteSize(size),
+      typeof resource.contentType === 'string' ? resource.contentType : ''
     ].filter(Boolean).join(', ');
   }
   if(typeof resource?.title === 'string' && resource.title.trim()) {

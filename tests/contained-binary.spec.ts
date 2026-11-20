@@ -18,18 +18,49 @@ function getContainedTable(page: Page): Locator {
 }
 
 /**
- * Add an in-memory file as a contained Binary with the Add menu.
+ * Choose an in-memory file with the "Upload a binary" choice of the Add menu.
  *
  * @param page - Browser page displaying the form-level editor with advanced fields expanded.
  * @param name - File name.
  * @param mimeType - MIME type reported for the file.
  * @param buffer - File content.
  */
-async function addBinaryFile(page: Page, name: string, mimeType: string, buffer: Buffer): Promise<void> {
+async function chooseBinaryFile(page: Page, name: string, mimeType: string, buffer: Buffer): Promise<void> {
   const chooserPromise = page.waitForEvent('filechooser');
   await page.getByRole('button', {name: 'Add contained resource'}).click();
   await page.getByRole('button', {name: 'Upload a binary (images, audio, video etc.) from a local file...', exact: true}).click();
   await (await chooserPromise).setFiles({name, mimeType, buffer});
+}
+
+/**
+ * Add an in-memory file as a contained Binary with the Add menu, accepting it in the review
+ * dialog with its default id or the given id.
+ *
+ * @param page - Browser page displaying the form-level editor with advanced fields expanded.
+ * @param name - File name.
+ * @param mimeType - MIME type reported for the file.
+ * @param buffer - File content.
+ * @param id - Id to enter in the review dialog; the default id is kept when omitted.
+ */
+async function addBinaryFile(page: Page, name: string, mimeType: string, buffer: Buffer, id?: string): Promise<void> {
+  await chooseBinaryFile(page, name, mimeType, buffer);
+  const reviewDialog = page.getByRole('dialog', {name: 'Contained Resource'});
+  if(id !== undefined) {
+    await reviewDialog.getByRole('textbox', {name: 'Id'}).fill(id);
+  }
+  await reviewDialog.getByRole('button', {name: 'Add', exact: true}).click();
+  await expect(reviewDialog).toHaveCount(0);
+}
+
+/**
+ * Get the vertical center of an element.
+ *
+ * @param locator - Element locator.
+ * @returns Center y coordinate in pixels.
+ */
+async function centerY(locator: Locator): Promise<number> {
+  const box = (await locator.boundingBox())!;
+  return box.y + box.height / 2;
 }
 
 /**
@@ -81,11 +112,11 @@ test.describe('Contained Binary resources', () => {
       const table = getContainedTable(page);
       await expect(table.locator('tbody > tr')).toHaveCount(5);
       const expectedRows = [
-        ['logo', `image/png, ${PNG_BYTES.length} B`],
-        ['logo-2', `image/png, ${PNG_BYTES.length} B`],
-        ['intro-sound', 'audio/mpeg, 2 KB'],
-        ['clip', 'video/mp4, 1.5 KB'],
-        ['data', 'application/octet-stream, 3 B']
+        ['logo', `${PNG_BYTES.length} B, image/png`],
+        ['logo-2', `${PNG_BYTES.length} B, image/png`],
+        ['intro-sound', '2 KB, audio/mpeg'],
+        ['clip', '1.5 KB, video/mp4'],
+        ['data', '3 B, application/octet-stream']
       ];
       for(const [index, [id, display]] of expectedRows.entries()) {
         await expect(PWUtils.getTableCell(table, index + 1, 1)).toHaveText('Binary');
@@ -124,10 +155,31 @@ test.describe('Contained Binary resources', () => {
       // The inline id starts where the value text starts, inside its column's padding.
       const valueLeft = (await resourceDialog.locator('.binary-id').boundingBox())!.x;
       expect((await resourceDialog.locator('img.binary-preview').boundingBox())!.x).toBeCloseTo(valueLeft, 0);
-      expect((await resourceDialog.locator('.binary-download').boundingBox())!.x).toBeCloseTo(valueLeft, 0);
-      const download = resourceDialog.getByRole('link', {name: 'Download'});
+      expect((await resourceDialog.locator('.binary-replace').boundingBox())!.x).toBeCloseTo(valueLeft, 0);
+      // The Id label, value and Edit Id button are centered on one line.
+      const editIdButton = resourceDialog.getByRole('button', {name: 'Edit Id'});
+      const idCenter = await centerY(resourceDialog.locator('.binary-id'));
+      expect(Math.abs(await centerY(editIdButton) - idCenter)).toBeLessThanOrEqual(1);
+      expect(Math.abs(await centerY(resourceDialog.locator('dt').first()) - idCenter)).toBeLessThanOrEqual(1);
+      // The button has a visible border without hovering.
+      expect(await editIdButton.evaluate((button) => getComputedStyle(button).borderTopStyle)).toBe('solid');
+      const download = resourceDialog.getByRole('link', {name: 'Download', exact: true});
       await expect(download).toHaveAttribute('href', `data:application/octet-stream;base64,${PNG_BASE64}`);
       await expect(download).toHaveAttribute('download', 'logo');
+      await expect(resourceDialog.locator('.binary-replace, .binary-download, .binary-resource-download'))
+        .toHaveText(['Replace', 'Download', 'Download as FHIR Binary Resource']);
+      await expect(resourceDialog.getByRole('button', {name: 'Replace', exact: true}))
+        .toHaveAccessibleDescription('Replace the file with another file, keeping the same Id.');
+      await expect(download).toHaveAccessibleDescription('Download the file in its original format.');
+      await expect(resourceDialog.getByRole('button', {name: 'Download as FHIR Binary Resource', exact: true}))
+        .toHaveAccessibleDescription('Download this Binary Resource as a FHIR JSON file.');
+      await download.hover();
+      await expect(page.locator('.mat-mdc-tooltip')).toHaveText('Download the file in its original format.');
+      await expect(resourceDialog.locator('.binary-intro')).toHaveCount(0);
+      // The first row has a gap below the title bar.
+      const titleBottom = await resourceDialog.locator('[mat-dialog-title]').evaluate((el) => el.getBoundingClientRect().bottom);
+      const firstRowTop = await resourceDialog.locator('dt').first().evaluate((el) => el.getBoundingClientRect().top);
+      expect(firstRowTop - titleBottom).toBeGreaterThanOrEqual(16);
       await expect(resourceDialog).not.toContainText(PNG_BASE64);
       await expect(resourceDialog.locator('input, textarea')).toHaveCount(0);
       await expect(resourceDialog.getByRole('button', {name: 'Save and close'})).toHaveCount(0);
@@ -146,7 +198,7 @@ test.describe('Contained Binary resources', () => {
       await expect(resourceDialog.locator('.binary-preview')).toHaveCount(0);
       await expect(resourceDialog.locator('.binary-no-preview'))
         .toHaveText('No preview is available for this content type.');
-      await expect(resourceDialog.getByRole('link', {name: 'Download'})).toHaveAttribute('download', 'document');
+      await expect(resourceDialog.getByRole('link', {name: 'Download', exact: true})).toHaveAttribute('download', 'document');
       await resourceDialog.getByRole('button', {name: 'Close', exact: true}).last().click();
 
       const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
@@ -168,7 +220,7 @@ test.describe('Contained Binary resources', () => {
     });
 
     test('rejects a file larger than 2 MB', async ({page}) => {
-      await addBinaryFile(page, 'large.mp4', 'video/mp4', Buffer.alloc(2 * 1024 * 1024 + 1));
+      await chooseBinaryFile(page, 'large.mp4', 'video/mp4', Buffer.alloc(2 * 1024 * 1024 + 1));
 
       const errorDialog = page.getByRole('dialog', {name: 'Unable to add binary file'});
       await expect(errorDialog).toContainText(
@@ -196,7 +248,7 @@ test.describe('Contained Binary resources', () => {
       await expect(resourceDialog.locator('.binary-id-error')).toHaveText('Id must be unique.');
       await idInput.fill('company-logo');
       await expect(resourceDialog.locator('.binary-id-error')).toHaveCount(0);
-      await expect(resourceDialog.getByRole('link', {name: 'Download'})).toHaveAttribute('download', 'company-logo');
+      await expect(resourceDialog.getByRole('link', {name: 'Download', exact: true})).toHaveAttribute('download', 'company-logo');
       await resourceDialog.getByRole('button', {name: 'Save and close'}).click();
 
       await expect(resourceDialog).toHaveCount(0);
@@ -205,6 +257,97 @@ test.describe('Contained Binary resources', () => {
       expect(questionnaire.contained[0]).toEqual({
         resourceType: 'Binary', id: 'company-logo', contentType: 'image/png', data: PNG_BASE64
       });
+    });
+
+    test('assigns the id when a file is added, and adds nothing when canceled', async ({page}) => {
+      await addBinaryFile(page, 'logo.png', 'image/png', PNG_BYTES);
+      await chooseBinaryFile(page, 'logo.png', 'image/png', PNG_BYTES);
+      const reviewDialog = page.getByRole('dialog', {name: 'Contained Resource'});
+      await expect(reviewDialog.locator('.binary-intro')).toHaveCount(0);
+      const idInput = reviewDialog.getByRole('textbox', {name: 'Id'});
+      await expect(idInput).toHaveValue('logo-2');
+      await expect(reviewDialog.locator('img.binary-preview')).toBeVisible();
+      await expect(reviewDialog.locator('.binary-replace, .binary-download, .binary-resource-download'))
+        .toHaveText(['Download as FHIR Binary Resource']);
+      await idInput.fill('logo');
+      await expect(reviewDialog.locator('.binary-id-error')).toHaveText('Id must be unique.');
+      await reviewDialog.getByRole('button', {name: 'Add', exact: true}).click();
+      await page.getByRole('dialog', {name: 'Fix errors'}).getByRole('button', {name: 'OK'}).click();
+      await idInput.fill('company-logo');
+      await reviewDialog.getByRole('button', {name: 'Add', exact: true}).click();
+      await expect(reviewDialog).toHaveCount(0);
+
+      await chooseBinaryFile(page, 'other.png', 'image/png', PNG_BYTES);
+      await reviewDialog.getByRole('button', {name: 'Cancel', exact: true}).click();
+      await expect(reviewDialog).toHaveCount(0);
+
+      const table = getContainedTable(page);
+      await expect(table.locator('tbody > tr')).toHaveCount(2);
+      await expect(PWUtils.getTableCell(table, 2, 2)).toHaveText('company-logo');
+      const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+      expect(questionnaire.contained.map((resource) => resource.id)).toEqual(['logo', 'company-logo']);
+    });
+
+    test('replaces the file in place, keeping the id', async ({page}) => {
+      await addBinaryFile(page, 'logo.png', 'image/png', PNG_BYTES);
+      const table = getContainedTable(page);
+      const resourceDialog = page.getByRole('dialog', {name: 'Contained Resource'});
+      await table.getByRole('button', {name: 'View contained binary resource'}).click();
+
+      const chooserPromise = page.waitForEvent('filechooser');
+      await resourceDialog.getByRole('button', {name: 'Replace', exact: true}).click();
+      await (await chooserPromise).setFiles({name: 'intro.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from([1, 2, 3])});
+      await expect(resourceDialog.locator('audio.binary-preview')).toHaveAttribute('src', 'data:audio/mpeg;base64,AQID');
+      await expect(resourceDialog.locator('.binary-id')).toHaveText('logo');
+      await expect(resourceDialog.locator('.binary-content-type')).toHaveText('audio/mpeg');
+      await resourceDialog.getByRole('button', {name: 'Save and close'}).click();
+
+      await expect(resourceDialog).toHaveCount(0);
+      await expect(PWUtils.getTableCell(table, 1, 2)).toHaveText('logo');
+      await expect(PWUtils.getTableCell(table, 1, 3)).toHaveText('3 B, audio/mpeg');
+      const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+      expect(questionnaire.contained).toEqual([
+        {resourceType: 'Binary', id: 'logo', contentType: 'audio/mpeg', data: 'AQID'}
+      ]);
+    });
+
+    test('downloads the Binary as a FHIR Binary Resource', async ({page}) => {
+      await addBinaryFile(page, 'logo.png', 'image/png', PNG_BYTES);
+      const resourceDialog = page.getByRole('dialog', {name: 'Contained Resource'});
+      await getContainedTable(page).getByRole('button', {name: 'View contained binary resource'}).click();
+
+      const downloadPromise = page.waitForEvent('download');
+      await resourceDialog.getByRole('button', {name: 'Download as FHIR Binary Resource', exact: true}).click();
+      const download = await downloadPromise;
+
+      expect(download.suggestedFilename()).toBe('logo.json');
+      const stream = await download.createReadStream();
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream) {
+        chunks.push(chunk as Buffer);
+      }
+      expect(JSON.parse(Buffer.concat(chunks).toString('utf8'))).toEqual({
+        resourceType: 'Binary', id: 'logo', contentType: 'image/png', data: PNG_BASE64
+      });
+    });
+
+    test('keeps the table within the page margin and shows no Status column', async ({page}) => {
+      const longName = 'PowerPoint-2026AnnualSymposium-Session-Recording-Final-Version';
+      const longType = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+      await addBinaryFile(page, `${longName}.pptx`, longType, Buffer.from([1, 2, 3]));
+      await addBinaryFile(page, `${longName}.pptx`, longType, Buffer.from([1, 2, 3]));
+      await addBinaryFile(page, `${longName}.pptx`, longType, Buffer.from([1, 2, 3]));
+
+      const table = getContainedTable(page);
+      await expect(table.locator('thead th').filter({hasText: 'Status'})).toHaveCount(0);
+      await expect(PWUtils.getTableCell(table, 1, 3)).toHaveText(`3 B, ${longType}`);
+      const tableBox = (await table.boundingBox())!;
+      const usageContextBox = (await PWUtils.getTableByFieldLabel(page.locator('lfb-form-fields'), 'Usage Context').boundingBox())!;
+      expect(tableBox.x + tableBox.width).toBeLessThanOrEqual(usageContextBox.x + usageContextBox.width + 1);
+      for(const row of await table.locator('tbody > tr').all()) {
+        const rowBox = (await row.boundingBox())!;
+        expect(rowBox.x + rowBox.width).toBeLessThanOrEqual(tableBox.x + tableBox.width + 1);
+      }
     });
 
     test('exports Binary.content in STU3 and Binary.data in R4', async ({page}) => {
@@ -232,7 +375,7 @@ test.describe('Contained Binary resources', () => {
 
     const table = getContainedTable(page);
     await expect(table.locator('tbody > tr')).toHaveCount(1);
-    await expect(PWUtils.getTableCell(table, 1, 3)).toHaveText(`image/png, ${PNG_BYTES.length} B`);
+    await expect(PWUtils.getTableCell(table, 1, 3)).toHaveText(`${PNG_BYTES.length} B, image/png`);
     const r5 = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
     expect(r5.contained).toEqual([
       {resourceType: 'Binary', id: 'logo', contentType: 'image/png', data: PNG_BASE64}

@@ -1,4 +1,4 @@
-import { ViewChild, Component, inject, ElementRef } from '@angular/core';
+import { ViewChild, Component, inject, ElementRef, OnDestroy } from '@angular/core';
 import { MatDialogRef, MAT_DIALOG_DATA, MatDialogTitle, MatDialogClose, MatDialogContent, MatDialogActions } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTabsModule } from '@angular/material/tabs';
@@ -26,6 +26,10 @@ export interface ResourceData {
   resourceType?: string | null,
   options?: any;
   indexInContained?: number;
+  /** New resource to review before it is added. Used when there is no form property. */
+  newResource?: fhir.Resource;
+  /** Current contained resources, used to validate the id of a new resource. */
+  containedResources?: fhir.Resource[];
 }
 /**
  * Read-only presentation of a contained Binary.
@@ -52,9 +56,14 @@ export interface BinaryView {
       max-width: 100%;
       max-height: 50vh;
     }
+    .binary-id-edit mat-icon {
+      font-size: 18px;
+      width: 18px;
+      height: 18px;
+    }
   `]
 })
-export class ResourceDlgComponent {
+export class ResourceDlgComponent implements OnDestroy {
   input: fhir.Resource;
   changedValue: fhir.Resource;
   resourceType = 'ValueSet';
@@ -66,6 +75,10 @@ export class ResourceDlgComponent {
   binaryId = '';
   /** Validation error of the edited Binary id, or ''. */
   binaryIdError = '';
+  /** Whether the Binary's file was replaced in this dialog. */
+  binaryReplaced = false;
+  /** Object URL of the last downloaded FHIR Binary Resource, released on the next download. */
+  private downloadObjectUrl: string | null = null;
 
   @ViewChild('vsForm', {read: ValueSetResourceComponent}) vsForm: ValueSetResourceComponent;
   @ViewChild('dlgContent', {static: false, read: ElementRef}) dlgContent: ElementRef;
@@ -79,13 +92,14 @@ export class ResourceDlgComponent {
   private readonly originalResourceId: string | undefined;
 
   /**
-   * Initialize the edited resource and its original id. The resource type comes from the
-   * resource itself, then the form property schema, then the dialog data, then 'ValueSet';
-   * it selects the editor schema. A Binary's read-only view is computed once here, because
-   * its data may be large.
+   * Initialize the edited resource and its original id. The resource is the form property's
+   * value, or the new resource to be added. The resource type comes from the resource itself,
+   * then the form property schema, then the dialog data, then 'ValueSet'; it selects the
+   * editor schema. A Binary's read-only view is computed once here, because its data may be
+   * large. The id of a new Binary is editable right away, since nothing references it yet.
    */
   constructor() {
-    this.input = this.data.formProperty?.value;
+    this.input = this.data.formProperty?.value ?? this.data.newResource;
     this.changedValue = this.input;
     this.originalResourceId = this.input?.id;
     this.resourceType = this.data.formProperty?.value?.resourceType ||
@@ -95,7 +109,25 @@ export class ResourceDlgComponent {
     this.schema = this.formService.getResourceSchema(this.resourceType);
     if(this.resourceType === 'Binary') {
       this.binaryView = ResourceDlgComponent.createBinaryView(this.input as fhir.Binary);
+      if(this.isNewResource) {
+        this.binaryId = this.originalResourceId ?? '';
+        this.binaryIdEditable = true;
+      }
     }
+  }
+
+  /**
+   * Check whether the dialog reviews a new resource before it is added.
+   *
+   * @returns True when the dialog was opened with a new resource and no form property.
+   */
+  get isNewResource(): boolean {
+    return !this.data?.formProperty && !!this.data?.newResource;
+  }
+
+  /** Release the object URL of the last FHIR Binary Resource download. */
+  ngOnDestroy(): void {
+    this.revokeDownloadObjectUrl();
   }
 
   /**
@@ -225,21 +257,27 @@ export class ResourceDlgComponent {
   }
 
   /**
-   * Save a Binary whose id was edited. Saving is blocked when the id is invalid, or when the
-   * original id is referenced, because the reference would break. The dialog closes with a
-   * copy of the resource that has the new id, or with false when the id was not changed.
+   * Save a Binary whose id was edited or whose file was replaced, or add a new Binary.
+   * Saving is blocked when the id is invalid, or when the original id of an existing Binary
+   * is referenced and was changed, because the reference would break. The dialog closes with
+   * a copy of the resource that has the current id and file, or with false when an existing
+   * Binary was not changed.
    */
   private saveBinary(): void {
-    if(!this.isBinaryIdChanged()) {
+    if(!this.isNewResource && !this.isBinaryIdChanged() && !this.binaryReplaced) {
       this.matDialogRef.close(false);
       return;
     }
-    this.onBinaryIdInput(this.binaryId);
-    if(this.binaryIdError) {
-      this.alertErrors(this.containedResourceService.escapeHtml(this.binaryIdError));
-      return;
+    if(this.binaryIdEditable) {
+      this.onBinaryIdInput(this.binaryId);
+      if(this.binaryIdError) {
+        this.alertErrors(this.containedResourceService.escapeHtml(this.binaryIdError));
+        return;
+      }
     }
-    const referenceLocation = this.findBinaryReferenceLocation();
+    const referenceLocation = !this.isNewResource && this.isBinaryIdChanged()
+      ? this.findBinaryReferenceLocation()
+      : '';
     if(referenceLocation) {
       this.alertErrors(this.containedResourceService.escapeHtml(
         `Id cannot be changed because #${this.originalResourceId} is referenced by ${referenceLocation}. ` +
@@ -247,7 +285,83 @@ export class ResourceDlgComponent {
       ));
       return;
     }
-    this.matDialogRef.close({...this.input, id: this.binaryId});
+    this.matDialogRef.close({...this.input, id: this.binaryIdEditable ? this.binaryId : this.input?.id});
+  }
+
+  /** Open a browser file picker for one local file of any type, to replace the Binary's file. */
+  openReplacementFilePicker(): void {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.addEventListener('change', (event) => void this.onReplacementFileSelected(event));
+    input.click();
+  }
+
+  /**
+   * Replace the Binary's content type and data with a selected local file, keeping its id and
+   * other fields, and refresh the preview. The change is kept only when the dialog is saved.
+   * Invalid, empty or too large files are reported and leave the Binary unchanged.
+   *
+   * @param event - Change event emitted by the temporary file input.
+   */
+  async onReplacementFileSelected(event: Event): Promise<void> {
+    const input = event?.target as HTMLInputElement;
+    const file = input?.files?.[0];
+    if(!file) {
+      return;
+    }
+
+    try {
+      const selectedFile = Util.validateFile(file);
+      if(!selectedFile) {
+        throw new Error(`Invalid file name: ${file.name || ''}`);
+      }
+      const replacement = await this.containedResourceService.createBinaryResource(selectedFile);
+      this.input = {...this.input, contentType: replacement.contentType, data: replacement.data} as fhir.Binary;
+      this.binaryView = ResourceDlgComponent.createBinaryView(this.input as fhir.Binary);
+      this.binaryReplaced = true;
+    }
+    catch(error) {
+      this.alertErrors(
+        this.containedResourceService.escapeHtml(error instanceof Error ? error.message : String(error)),
+        'Unable to replace file'
+      );
+    }
+    finally {
+      input.value = '';
+    }
+  }
+
+  /**
+   * Download the Binary as a FHIR Binary Resource in JSON, with the current id and file and
+   * without Form Builder's internal __$ fields. The file is named after the id. Failures are
+   * shown in an error dialog.
+   */
+  downloadBinaryResource(): void {
+    try {
+      const resource = Util.convertContainedResourceToJSON({...this.input, id: this.binaryDownloadName});
+      this.revokeDownloadObjectUrl();
+      this.downloadObjectUrl = URL.createObjectURL(
+        new Blob([JSON.stringify(resource, null, 2)], {type: 'application/json;charset=utf-8'})
+      );
+      const anchor = document.createElement('a');
+      anchor.href = this.downloadObjectUrl;
+      anchor.download = `${this.binaryDownloadName}.json`;
+      anchor.dispatchEvent(new MouseEvent('click'));
+    }
+    catch(error) {
+      this.alertErrors(
+        this.containedResourceService.escapeHtml(error instanceof Error ? error.message : String(error)),
+        'Download failed'
+      );
+    }
+  }
+
+  /** Release the object URL of the last FHIR Binary Resource download, if any. */
+  private revokeDownloadObjectUrl(): void {
+    if(this.downloadObjectUrl) {
+      URL.revokeObjectURL(this.downloadObjectUrl);
+      this.downloadObjectUrl = null;
+    }
   }
 
   /**
@@ -274,10 +388,13 @@ export class ResourceDlgComponent {
   /**
    * Get the current contained resources, including the one being edited.
    *
-   * @returns Contained resources from the contained table, or from the current
-   *   Questionnaire when the dialog has no form property.
+   * @returns Contained resources passed for a new resource, otherwise from the contained
+   *   table, or from the current Questionnaire when the dialog has no form property.
    */
   private getContainedResources(): fhir.Resource[] {
+    if(Array.isArray(this.data.containedResources)) {
+      return this.data.containedResources;
+    }
     const tableValue = this.data.formProperty?.parent?.value;
     return Array.isArray(tableValue)
       ? tableValue
@@ -353,10 +470,11 @@ export class ResourceDlgComponent {
 
   /**
    * Handle the cancel button event. Ask for confirmation when a field or the Binary's id
-   * was changed.
+   * or file was changed.
    */
   cancel() {
-    const isDirty = this.isBinaryIdChanged() || !!this.dlgContent.nativeElement.querySelector('.ng-dirty');
+    const isDirty = this.isBinaryIdChanged() || this.binaryReplaced ||
+      !!this.dlgContent.nativeElement.querySelector('.ng-dirty');
     if (!isDirty) {
       this.matDialogRef.close(false);
       return;
@@ -385,12 +503,14 @@ export class ResourceDlgComponent {
 
   /**
    * Alert the user with a message dialog for errors.
-   * @param message - The error message to display.
+   * @param message - The error message to display, as HTML.
+   * @param title - Title of the message dialog.
+   * @returns Reference to the opened message dialog.
    */
-  alertErrors(message: string) {
+  alertErrors(message: string, title = 'Fix errors') {
     const modalRef = this.ngbModalService.open(MessageDlgComponent, {scrollable: true});
     const options: MessageDlgOptions = {
-      title: 'Fix errors',
+      title,
       message,
       type: MessageType.DANGER,
       buttons: [{

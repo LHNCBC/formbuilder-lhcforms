@@ -848,7 +848,7 @@ describe('Home page', () => {
 
       it('should display different question item controls based on data types', () => {
         // Select 'boolean' data type
-        cy.checkQuestionItemControlUI('boolean', null,  null, null, null);
+        cy.checkQuestionItemControlUI('boolean', ['Check-box', 'Radio Button', 'Unspecified'], null, null, null);
 
         // Select 'decimal' data type
         cy.checkQuestionItemControlUI('decimal',  ['Slider (1)', 'Spinner (1)', 'Unspecified'], null, null, null);

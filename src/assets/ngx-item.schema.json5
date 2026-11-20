@@ -1422,10 +1422,24 @@
     },
     "__$itemControlQuestion": {
       // Proxy for item control extension.
-      "description": "Choose the type of control for the answer list. The default is a drop-down list, which works well for lists that aren't too large. You may also choose checkboxes or radio-buttons for smaller lists. For large lists, you can make it an autocomplete list, in which matching items will show up when the user starts typing, though some FHIR servers (e.g., the SNOMED server) might not return results until the user types a few characters.",
+      "description": "Choose the control used to enter the answer. The available controls depend on the question's data type. Controls marked (1) are not yet supported by the LHC-Forms preview.",
       "title": "Question item control",
       "type": "string",
       "oneOf": [
+        {
+          'enum': ["check-box"],
+          'display': 'Check-box',
+          'description': 'A Boolean checkbox. Uses two states (true and false) when the answer is required and an explicit Boolean initial value is set; otherwise, uses three states (true, false, and unanswered).',
+          'support': true,
+          'dataType': ['boolean']
+        },
+        {
+          'enum': ["radio-button"],
+          'display': 'Radio Button',
+          'description': 'Radio buttons for true, false, and unanswered.',
+          'support': true,
+          'dataType': ['boolean']
+        },
         {
           'enum': ["slider"],
           'display': 'Slider',
@@ -1457,7 +1471,7 @@
               },
               {
                 "type": [
-                  "$EXP$ target.value != 'boolean' && target.value != 'url'  && target.value != 'coding' && target.value != 'quantity'"
+                  "$EXP$ target.value != 'boolean' && target.value != 'url' && target.value != 'coding' && target.value != 'quantity'"
                 ]
               }
             ],
@@ -1467,7 +1481,7 @@
             "allOf": [
               {
                 "type": [
-                  "$EXP$ target.value == 'decimal' || target.value == 'dateTime'"
+                  "$EXP$ target.value == 'boolean' || target.value == 'decimal' || target.value == 'dateTime'"
                 ]
               }
             ]
@@ -1480,7 +1494,8 @@
         "labelPosition": "left",
         "labelClasses": "col-2 ps-0 pe-1",
         "controlClasses": "col-10 btn-group btn-group-sm p-0",
-        "note": "(1) - not yet supported by LHC-Forms preview."
+        "note": "(1) - not yet supported by LHC-Forms preview.",
+        "booleanDescription": "Choose a checkbox or radio buttons for a Boolean answer. A checkbox has two states when Answer required is Yes and an explicit Initial value of Yes or No is set; otherwise, it has three states, including unanswered. A computed initial value alone does not select two-state mode. Previewing both checkbox modes requires LHC-Forms 44.2.0 or later."
       }
     },
     "__$itemControlGroup": {

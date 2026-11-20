@@ -67,7 +67,7 @@ test.describe('Contained resources table in form level page', () => {
     await expect(PWUtils.getTableCell(containedTable, 1, 2)).toHaveText('vs1');
     await expect(PWUtils.getTableCell(containedTable, 1, 3)).toHaveText('A title');
     await expect(PWUtils.getTableCell(containedTable, 1, 4)).toHaveText('R5');
-    await expect(PWUtils.getTableCell(containedTable, 1, 5)).toHaveText('active');
+    await expect(containedTable.locator('thead th').filter({hasText: 'Status'})).toHaveCount(0);
 
     const json = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
 
@@ -119,7 +119,7 @@ test.describe(() => {
 
   test('should import questionnaire with contained value set', async({page}) => {
     expect(await flContainedTable.locator('tbody > tr').count()).toBe(3);
-    const editCell = PWUtils.getTableCell(flContainedTable, 2, 6).locator(editLoc);
+    const editCell = PWUtils.getTableCell(flContainedTable, 2, 5).locator(editLoc);
     await expect(editCell).toBeDefined();
     await expect(editCell).toBeVisible();
     await expect(editCell).toBeEnabled();
@@ -192,7 +192,7 @@ test.describe(() => {
   });
 
   test('should validate resource.id', async({page}) => {
-    const editCell = PWUtils.getTableCell(flContainedTable, 2, 6).locator(editLoc);
+    const editCell = PWUtils.getTableCell(flContainedTable, 2, 5).locator(editLoc);
     await expect(editCell).toBeVisible();
     await expect(editCell).toBeEnabled();
     await editCell.scrollIntoViewIfNeeded()

@@ -1087,9 +1087,294 @@ test.describe('Item control', () => {
 
   test.describe('Question item control', () => {
     test.beforeEach(async ({ page }) => {
+      // Preview behavior in this suite needs both Boolean checkbox modes, regardless of deployment config.
+      await page.route('**/assets/lforms-config.json5', route => route.fulfill({
+        contentType: 'application/json', body: JSON.stringify({source: '', version: '44.2.0'})
+      }));
       await page.goto('/');
       mainPO = new MainPO(page);
       await mainPO.loadILPage();
+      expect(await page.evaluate(() => window['LForms'].lformsVersion)).toBe('44.2.0');
+    });
+
+    test('should show question item-control help for the selected data type', async ({page}) => {
+      const help = page.locator('[aria-label^="Tooltip for Question item control:"]');
+      await PWUtils.selectDataType(page, 'decimal');
+      await expect(help).toHaveAttribute('aria-label', /available controls depend on the question's data type/);
+      expect(await help.getAttribute('aria-label')).not.toContain('Boolean');
+      await PWUtils.selectDataType(page, 'boolean');
+      await expect(help).toHaveAttribute('aria-label', /Boolean answer/);
+      await expect(help).toHaveAttribute('aria-label', /44\.2\.0 or later/);
+    });
+
+    test('should author Boolean checkboxes without an answer list and preserve explicit false', async ({ page }) => {
+      await PWUtils.selectDataType(page, 'boolean');
+      await PWUtils.clickRadioButton(page, 'Question item control', 'Check-box');
+      await expect(PWUtils.getRadioButton(page, 'Question item control', 'Check-box')).toBeChecked();
+      const hint = page.locator('p[id="hint___$itemControlQuestion"]');
+      await expect(hint).toHaveText('Current checkbox mode: three-state (true, false, and unanswered).');
+      await expect(page.getByText('Answer list layout', {exact: true})).toHaveCount(0);
+
+      await PWUtils.clickRadioButton(page, 'Answer required', 'Yes');
+      await PWUtils.clickRadioButton(page, 'Value method', 'Pick initial value');
+      const initial = page.locator('lfb-table').filter({has: page.locator('lfb-label label').filter({hasText: 'Initial value'})});
+      await initial.locator('label[for^="booleanRadio_false"]').click();
+
+      for (const value of [false, true]) {
+        if(value) {
+          await initial.locator('label[for^="booleanRadio_true"]').click();
+        }
+        await expect(hint).toHaveText('Current checkbox mode: two-state (true and false).');
+        for (const version of ['R4', 'R4B', 'R5']) {
+          const json = await PWUtils.getQuestionnaireJSONWithoutUI(page, version);
+          expect(json.item[0]).toMatchObject({type: 'boolean', required: true, initial: [{valueBoolean: value}]});
+          expect(json.item[0].extension).toEqual([itemControlExtensions['check-box']]);
+          expect(json.item[0].answerOption).toBeUndefined();
+        }
+      }
+
+      for (const control of ['Check-box', 'Radio Button']) {
+        await PWUtils.clickRadioButton(page, 'Question item control', control);
+        for (const repeat of ['Yes', 'No', 'Unspecified']) {
+          await PWUtils.clickRadioButton(page, 'Allow repeating question?', repeat);
+          await expect(PWUtils.getRadioButton(page, 'Question item control', control)).toBeChecked();
+          const json = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+          expect(json.item[0].extension).toEqual([itemControlExtensions[control === 'Check-box' ? 'check-box' : 'radio-button']]);
+        }
+      }
+      await PWUtils.clickRadioButton(page, 'Question item control', 'Unspecified');
+      await expect(PWUtils.getRadioButton(page, 'Question item control', 'Unspecified')).toBeChecked();
+      const json = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+      expect(json.item[0].extension).toBeUndefined();
+      expect(json.item[0].initial).toEqual([{valueBoolean: true}]);
+    });
+
+    test('should preserve imported Boolean controls and initial values when switching questions', async ({ page }) => {
+      const fixture = await PWUtils.uploadFile(page, 'boolean-item-control-sample.json', true);
+      await PWUtils.clickButton(page, 'Toolbar with button groups', 'Edit questions');
+      for (const item of fixture.item) {
+        await PWUtils.clickTreeNode(page, item.text);
+        // The editor follows LHC-Forms' first-coding lookup, including a local coding before the standard one.
+        const code = item.extension?.find(ext => ext.url === itemControlExtensions['check-box'].url)?.valueCodeableConcept?.coding?.[0]?.code;
+        const label = code === 'check-box' ? 'Check-box' : code === 'radio-button' ? 'Radio Button' : 'Unspecified';
+        await expect(PWUtils.getRadioButton(page, 'Question item control', label)).toBeChecked();
+      }
+      for (const version of ['R4', 'R4B', 'R5']) {
+        const json = await PWUtils.getQuestionnaireJSONWithoutUI(page, version);
+        expect(json.item).toEqual(fixture.item);
+      }
+    });
+
+    test('should preserve imported Boolean control metadata when repeats changes', async ({ page }) => {
+      const fixture = await PWUtils.uploadFile(page, 'boolean-item-control-sample.json', true);
+      await PWUtils.clickButton(page, 'Toolbar with button groups', 'Edit questions');
+
+      for (const linkId of ['required-false', 'radio', 'local-first-checkbox', 'local-first-radio']) {
+        const item = fixture.item.find(item => item.linkId === linkId);
+        await PWUtils.clickTreeNode(page, item.text);
+        const code = item.extension[0].valueCodeableConcept.coding[0].code;
+        const label = code === 'check-box' ? 'Check-box' : code === 'radio-button' ? 'Radio Button' : 'Unspecified';
+        for (const repeat of ['Yes', 'No', 'Unspecified']) {
+          await PWUtils.clickRadioButton(page, 'Allow repeating question?', repeat);
+          await expect(PWUtils.getRadioButton(page, 'Question item control', label)).toBeChecked();
+          for (const version of ['R4', 'R4B', 'R5']) {
+            const json = await PWUtils.getQuestionnaireJSONWithoutUI(page, version);
+            const exported = json.item.find(item => item.linkId === linkId);
+            expect(exported.extension).toEqual(item.extension);
+            expect(exported.initial).toEqual(item.initial);
+            expect(exported.repeats).toBe(repeat === 'Unspecified' ? undefined : repeat === 'Yes');
+          }
+        }
+      }
+    });
+
+    for (const [linkId, code, label] of [
+      ['local-first-checkbox', 'check-box', 'Check-box'],
+      ['local-first-radio', 'radio-button', 'Radio Button']
+    ]) {
+      test(`should preserve local-first metadata when selecting ${label} and align Preview`, async ({page}) => {
+        const fixture = await PWUtils.uploadFile(page, 'boolean-item-control-sample.json', true);
+        await PWUtils.clickButton(page, 'Toolbar with button groups', 'Edit questions');
+        const index = fixture.item.findIndex(item => item.linkId === linkId);
+        const item = fixture.item[index];
+        await PWUtils.clickTreeNode(page, item.text);
+        await expect(PWUtils.getRadioButton(page, 'Question item control', 'Unspecified')).toBeChecked();
+        await expect(page.locator('p[id="hint___$itemControlQuestion"]')).not.toContainText('Current checkbox mode:');
+
+        // The unrecognized first coding leaves LHC-Forms to use its default radio buttons.
+        await PWUtils.clickMenuBarButton(page, 'Preview');
+        const preview = page.locator('lfb-preview-dlg');
+        const renderedItem = preview.locator('lhc-item').nth(index);
+        await expect(renderedItem.getByRole('radio')).toHaveCount(3);
+        await expect(renderedItem.getByRole('checkbox')).toHaveCount(0);
+        await preview.getByRole('button', {name: 'Close', exact: true}).click();
+        let json = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+        expect(json.item[index].extension).toEqual(item.extension);
+
+        await PWUtils.clickRadioButton(page, 'Question item control', label);
+        await expect(PWUtils.getRadioButton(page, 'Question item control', label)).toBeChecked();
+        const original = item.extension[0];
+        const reordered = {
+          ...original,
+          valueCodeableConcept: {...original.valueCodeableConcept, coding: original.valueCodeableConcept.coding.slice().reverse()}
+        };
+        for (const version of ['R4', 'R4B', 'R5']) {
+          json = await PWUtils.getQuestionnaireJSONWithoutUI(page, version);
+          expect(json.item[index].extension).toEqual([reordered]);
+        }
+        await PWUtils.clickMenuBarButton(page, 'Preview');
+        if(code === 'check-box') {
+          await expect(renderedItem.getByRole('checkbox')).not.toBeChecked();
+          await expect(renderedItem.getByRole('radio')).toHaveCount(0);
+        }
+        else {
+          await expect(renderedItem.getByRole('radio')).toHaveCount(3);
+        }
+        await preview.getByRole('button', {name: 'Close', exact: true}).click();
+
+        // Choosing a different concept keeps IDs while replacing the old description and translations.
+        const changedCode = code === 'check-box' ? 'radio-button' : 'check-box';
+        await PWUtils.clickRadioButton(page, 'Question item control', code === 'check-box' ? 'Radio Button' : 'Check-box');
+        json = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+        const changed = json.item[index].extension[0];
+        expect(changed.id).toBe(original.id);
+        expect(changed.valueCodeableConcept.id).toBe(original.valueCodeableConcept.id);
+        expect(changed.valueCodeableConcept.text).toBeUndefined();
+        expect(changed.valueCodeableConcept.coding).toEqual(itemControlExtensions[changedCode].valueCodeableConcept.coding);
+
+        await PWUtils.clickRadioButton(page, 'Question item control', 'Unspecified');
+        json = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+        expect(json.item[index].extension).toBeUndefined();
+      });
+    }
+
+    test('should clear Boolean controls when changing to an incompatible question type', async ({ page }) => {
+      await PWUtils.selectDataType(page, 'boolean');
+      await PWUtils.clickRadioButton(page, 'Question item control', 'Check-box');
+      await PWUtils.selectDataType(page, 'decimal');
+      await expect(PWUtils.getRadioButton(page, 'Question item control', 'Check-box')).toHaveCount(0);
+      let json = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+      expect(json.item[0].extension).toBeUndefined();
+
+      await PWUtils.selectDataType(page, 'boolean');
+      await expect(PWUtils.getRadioButton(page, 'Question item control', 'Unspecified')).toBeChecked();
+      await PWUtils.clickRadioButton(page, 'Question item control', 'Radio Button');
+      await PWUtils.selectDataType(page, 'coding');
+      await PWUtils.clickRadioButton(page, 'Create answer list', 'Yes');
+      await expect(PWUtils.getRadioButton(page, 'Answer list layout', 'Unspecified')).toBeChecked();
+      json = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+      expect(json.item[0].extension).toBeUndefined();
+    });
+
+    test('should change Boolean checkbox mode when required or initial value changes', async ({ page }) => {
+      await PWUtils.selectDataType(page, 'boolean');
+      await PWUtils.clickRadioButton(page, 'Question item control', 'Check-box');
+      await PWUtils.clickRadioButton(page, 'Answer required', 'Yes');
+      await PWUtils.clickRadioButton(page, 'Value method', 'Pick initial value');
+      const initial = page.locator('lfb-table').filter({has: page.locator('lfb-label label').filter({hasText: 'Initial value'})});
+      await initial.locator('label[for^="booleanRadio_false"]').click();
+
+      const expectPreviewMode = async (twoState: boolean, value: boolean | null) => {
+        await expect(page.locator('p[id="hint___$itemControlQuestion"]')).toContainText(
+          `Current checkbox mode: ${twoState ? 'two-state' : 'three-state'}`
+        );
+        await PWUtils.clickMenuBarButton(page, 'Preview');
+        const preview = page.locator('lfb-preview-dlg');
+        const checkbox = preview.getByRole('checkbox');
+        await expect(checkbox).toHaveAttribute('type', twoState ? 'checkbox' : 'button');
+        if(twoState) {
+          await expect(checkbox).toBeChecked({checked: value === true});
+        }
+        else {
+          await expect(checkbox).toHaveAttribute('aria-checked', value === null ? 'mixed' : String(value));
+        }
+        await preview.getByRole('button', {name: 'Close', exact: true}).click();
+      };
+
+      await expectPreviewMode(true, false);
+      await PWUtils.clickRadioButton(page, 'Answer required', 'No');
+      await expectPreviewMode(false, false);
+      await PWUtils.clickRadioButton(page, 'Answer required', 'Yes');
+      await expectPreviewMode(true, false);
+      await initial.locator('label[for^="booleanRadio_null"]').click();
+      await expectPreviewMode(false, null);
+      await initial.locator('label[for^="booleanRadio_true"]').click();
+      await expectPreviewMode(true, true);
+    });
+
+    for (const initialValue of [false, true]) {
+      test(`should start new two-state Boolean repetitions with initial value ${initialValue}`, async ({page}) => {
+        await PWUtils.selectDataType(page, 'boolean');
+        await PWUtils.clickRadioButton(page, 'Question item control', 'Check-box');
+        await PWUtils.clickRadioButton(page, 'Answer required', 'Yes');
+        await PWUtils.clickRadioButton(page, 'Value method', 'Pick initial value');
+        const initial = page.locator('lfb-table').filter({has: page.locator('lfb-label label').filter({hasText: 'Initial value'})});
+        await initial.locator(`label[for^="booleanRadio_${initialValue}"]`).click();
+        await PWUtils.clickRadioButton(page, 'Allow repeating question?', 'Yes');
+        const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+        const linkId = questionnaire.item[0].linkId;
+        await PWUtils.clickMenuBarButton(page, 'Preview');
+        const preview = page.locator('lfb-preview-dlg');
+        const checkboxes = preview.getByRole('checkbox');
+        await expect(checkboxes).toHaveCount(1);
+        await expect(checkboxes.first()).toBeChecked({checked: initialValue});
+        await preview.locator('lhc-item-question-text label').first().click();
+        await expect(checkboxes.first()).toBeChecked({checked: !initialValue});
+
+        await preview.locator(`[id="add-${linkId}/1"]`).click();
+        await expect(checkboxes).toHaveCount(2);
+        await expect(checkboxes.first()).toBeChecked({checked: !initialValue});
+        await expect(checkboxes.nth(1)).toBeChecked({checked: initialValue});
+        const response = await page.evaluate(() => window['LForms'].Util.getFormFHIRData(
+          'QuestionnaireResponse', 'R5', document.querySelector('lfb-preview-dlg')
+        ));
+        expect(response.item.find(item => item.linkId === linkId).answer).toEqual([
+          {valueBoolean: !initialValue}, {valueBoolean: initialValue}
+        ]);
+      });
+    }
+
+    test('should preview two-state and three-state Boolean checkboxes and export their answers', async ({ page }) => {
+      await PWUtils.uploadFile(page, 'boolean-item-control-sample.json', true);
+      await PWUtils.clickMenuBarButton(page, 'Preview');
+      const items = page.locator('lfb-preview-dlg lhc-item');
+      const responseAnswer = (linkId: string) => page.evaluate((linkId) => {
+        const response = window['LForms'].Util.getFormFHIRData(
+          'QuestionnaireResponse', 'R5', document.querySelector('lfb-preview-dlg')
+        );
+        return response.item?.find(item => item.linkId === linkId)?.answer;
+      }, linkId);
+
+      for (const [index, checked] of [[0, false], [1, true]] as const) {
+        const linkId = index === 0 ? 'required-false' : 'required-true';
+        const checkbox = items.nth(index).getByRole('checkbox');
+        await expect(checkbox).toBeChecked({checked});
+        await expect.poll(() => responseAnswer(linkId)).toEqual([{valueBoolean: checked}]);
+        await items.nth(index).locator('lhc-item-question-text label').click();
+        await expect(checkbox).toBeChecked({checked: !checked});
+        await expect.poll(() => responseAnswer(linkId)).toEqual([{valueBoolean: !checked}]);
+        await items.nth(index).locator('lhc-item-question-text label').click();
+        await expect(checkbox).toBeChecked({checked});
+        await expect.poll(() => responseAnswer(linkId)).toEqual([{valueBoolean: checked}]);
+      }
+      const threeStateLinkIds = ['optional', 'optional-false', 'required-unanswered', 'computed'];
+      for (const [index, state] of [[2, 'mixed'], [3, 'false'], [4, 'mixed'], [5, 'mixed']] as const) {
+        const checkbox = items.nth(index).getByRole('checkbox');
+        await expect(checkbox).toHaveAttribute('aria-checked', state);
+        const states = [];
+        for (let click = 0; click < 3; click++) {
+          await checkbox.click();
+          const currentState = await checkbox.getAttribute('aria-checked');
+          states.push(currentState);
+          const expectedAnswer = currentState === 'mixed' ? undefined : [{valueBoolean: currentState === 'true'}];
+          await expect.poll(() => responseAnswer(threeStateLinkIds[index - 2])).toEqual(expectedAnswer);
+        }
+        expect(states.sort()).toEqual(['false', 'mixed', 'true']);
+      }
+      for (const index of [6, 7]) {
+        await expect(items.nth(index).getByRole('checkbox')).toHaveCount(0);
+        await expect(items.nth(index).getByRole('radio')).toHaveCount(3);
+      }
     });
 
     test('should display Question item-control extension', async ({ page }) => {
@@ -1154,7 +1439,7 @@ test.describe('Item control', () => {
     });
 
     test('should display different question item controls based on data types', async ({ page }) => {
-      await PWUtils.checkQuestionItemControlUI(page, 'boolean', null, null, null, null);
+      await PWUtils.checkQuestionItemControlUI(page, 'boolean', ['Check-box', 'Radio Button', 'Unspecified'], null, null, null);
 
       await PWUtils.checkQuestionItemControlUI(
         page,
@@ -1231,6 +1516,28 @@ test.describe('Item control', () => {
       );
 
       await PWUtils.checkQuestionItemControlUI(page, 'quantity', null, null, null, null);
+    });
+  });
+
+  test.describe('Boolean checkbox preview with an older renderer', () => {
+    test('should explain the 44.1.0 three-state-only preview limitation', async ({page}) => {
+      await page.route('**/assets/lforms-config.json5', route => route.fulfill({
+        contentType: 'application/json', body: JSON.stringify({source: '', version: '44.1.0'})
+      }));
+      await page.goto('/');
+      await new MainPO(page).loadILPage();
+      await PWUtils.uploadFile(page, 'boolean-item-control-sample.json', true);
+      await PWUtils.clickButton(page, 'Toolbar with button groups', 'Edit questions');
+      await PWUtils.clickTreeNode(page, 'Required checkbox initially false');
+      const hint = page.locator('p[id="hint___$itemControlQuestion"]');
+      await expect(hint).toContainText('Current checkbox mode: two-state');
+      await expect(hint).toContainText('requires LHC-Forms 44.2.0 or later; loaded version: 44.1.0');
+      await expect(hint).toContainText('This version previews all Boolean checkboxes with three states.');
+      await PWUtils.clickMenuBarButton(page, 'Preview');
+      const checkbox = page.locator('lfb-preview-dlg lhc-item').first().getByRole('checkbox');
+      await expect(checkbox).toHaveAttribute('aria-checked', 'false');
+      await checkbox.click();
+      await expect(checkbox).toHaveAttribute('aria-checked', 'mixed');
     });
   });
 });

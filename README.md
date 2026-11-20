@@ -100,7 +100,7 @@ To load a specific version from the NLM server, set only `version`:
 ```json5
 {
   source: "",
-  version: "44.1.0"
+  version: "44.2.0"
 }
 ```
 
@@ -110,9 +110,9 @@ of your application), set both values:
 ```json5
 {
   // Base URL of the LHC-Forms files.
-  source: "/path/to/lforms-44.1.0",
+  source: "/path/to/lforms-44.2.0",
   // X.Y.Z version of the LHC-Forms files at source.
-  version: "44.1.0"
+  version: "44.2.0"
 }
 ```
 
@@ -136,6 +136,32 @@ file is not valid JSON5, has `source` without `version`, or has an invalid `vers
 an error instead of loading LHC-Forms. It also reports an error, without falling back to another version, if
 the configured version cannot be loaded. Browsers may cache the file, so configure your server to revalidate
 it if you change it after deployment.
+
+#### Boolean checkbox preview
+
+Previewing both Boolean checkbox modes requires **LHC-Forms 44.2.0 or later**. Version 44.1.0 supports
+three-state Boolean checkboxes only; it renders a checkbox with three states even when the question is
+required and has an initial value. See the [LHC-Forms release notes](https://github.com/LHNCBC/lforms/blob/master/CHANGELOG.md).
+Set `version: "44.2.0"` or a later version in `lforms-config.json5` using the configuration above.
+The Question item control browser tests pin 44.2.0 independently of the deployment configuration.
+
+For a Boolean question, **Question item control** offers **Check-box**, **Radio Button**, and
+**Unspecified**. A checkbox has two states (true and false) when **Answer required** is **Yes** and
+**Value method** is **Pick initial value** with an **Initial value** of **Yes** or **No**. Otherwise, it has
+three states, including unanswered. A computed initial value alone does not select two-state mode.
+The editor shows the resulting mode and updates it when these settings change. Repeating a question
+does not change its selected control. **Unspecified** leaves the choice to the renderer; LHC-Forms
+defaults to radio buttons for Boolean questions.
+
+Both checkbox modes export the standard `questionnaire-itemControl` extension with code `check-box`;
+the required flag and initial Boolean value determine the mode.
+
+The editor follows LHC-Forms' lookup of the first item-control coding. If that code is unrecognized,
+**Unspecified** is selected and Preview uses its default control. The imported extension is kept during
+unrelated edits. Selecting an explicit control puts its standard coding first for LHC-Forms. When that
+coding already describes the chosen control, the extension's IDs, text, and additional codings are kept.
+Choosing a different control keeps the IDs and other metadata, but replaces the old text and codings.
+Explicitly choosing **Unspecified** removes the item-control extension.
 
 ## **Contributing**
   - If you plan to contribute new functionality, it is important to coordinate with the maintainers to ensure proper integration and to avoid duplicating efforts. Reach out to the maintainers for guidance on contributing.

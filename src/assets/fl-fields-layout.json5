@@ -223,9 +223,8 @@
         // The fields here are canonical paths of FormProperty.
         {"field": "resourceType", "title": "Type", "col": 2, "nolabel": true},
         {"field": "id", "title": "Id", "col": 3, "nolabel": true},
-        {"field": "__$resourceDisplay", "title": "Display", "col": 4, "nolabel": true},
-        {"field": "__$fhirVersionInfo.version", "title": "FHIR version", "col": 1, "nolabel": true},
-        {"field": "status", "title": "Status", "col": 1, "nolabel": true}
+        {"field": "__$resourceDisplay", "title": "Display", "col": 5, "nolabel": true},
+        {"field": "__$fhirVersionInfo.version", "title": "FHIR version", "col": 1, "nolabel": true}
       ]
     },
     "__$extensionContainer": {

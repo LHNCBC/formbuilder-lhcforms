@@ -61,6 +61,10 @@ import {getContainedResourceDisplay} from './contained-resource-display.util';
       flex: 0 0  8.16667% !important;
       max-width: 8.16667% !important;
     }
+    /* Keep long ids and display values from widening the table past the right margin. */
+    :host table.lfb-table {
+      table-layout: fixed;
+    }
   `]
 })
 export class ContainedComponent extends TableComponent implements OnInit, AfterViewInit, DoCheck {
@@ -162,8 +166,6 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
         const info = this.containedResourceService.getVersionInfo(resource);
         return info?.version || (info?.confidence === 'ambiguous' ? 'Ambiguous' : 'Unknown');
       }
-      case 'status':
-        return resource.status || '';
       default:
         return '';
     }
@@ -295,7 +297,9 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   }
 
   /**
-   * Add a selected local file, such as an image, audio or video, as a contained Binary.
+   * Read a selected local file, such as an image, audio or video, into a new contained
+   * Binary with a unique default id, and open it for review. The user can change the id
+   * there; the Binary is added only when the dialog is closed with Add.
    *
    * @param event - Change event emitted by the temporary file input.
    */
@@ -312,9 +316,18 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
         this.showImportError(`Invalid file name: ${file.name || ''}`, 'Unable to add binary file');
         return;
       }
-      this.formProperty.addItem(await this.containedResourceService.createBinaryResource(
-        selectedFile, this.formProperty.value || []
-      ));
+      const containedResources = this.formProperty.value || [];
+      const binary = await this.containedResourceService.createBinaryResource(selectedFile, containedResources);
+      this.openDialog({
+        resourceType: 'Binary',
+        newResource: binary,
+        containedResources,
+        indexInContained: -1
+      }).afterClosed().subscribe((resourceValue) => {
+        if(resourceValue) {
+          this.formProperty.addItem(resourceValue);
+        }
+      });
     }
     catch(error) {
       this.showImportError(error instanceof Error ? error.message : String(error), 'Unable to add binary file');

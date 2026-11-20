@@ -1,0 +1,236 @@
+{
+  "resourceType": "Questionnaire",
+  "title": "Boolean item control sample",
+  "status": "draft",
+  "meta": {
+    "profile": [
+      "http://hl7.org/fhir/5.0/StructureDefinition/Questionnaire"
+    ]
+  },
+  "item": [
+    {
+      "linkId": "required-false",
+      "text": "Required checkbox initially false",
+      "type": "boolean",
+      "required": true,
+      "initial": [
+        {
+          "valueBoolean": false
+        }
+      ],
+      "extension": [
+        {
+          "id": "original-checkbox-control",
+          "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-itemControl",
+          "valueCodeableConcept": {
+            "text": "Original checkbox control description",
+            "coding": [
+              {
+                "system": "http://hl7.org/fhir/questionnaire-item-control",
+                "code": "check-box",
+                "display": "Check-box"
+              },
+              {
+                "system": "http://example.org/local-controls",
+                "code": "boolean-checkbox"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "linkId": "required-true",
+      "text": "Required checkbox initially true",
+      "type": "boolean",
+      "required": true,
+      "initial": [
+        {
+          "valueBoolean": true
+        }
+      ],
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-itemControl",
+          "valueCodeableConcept": {
+            "coding": [
+              {
+                "system": "http://hl7.org/fhir/questionnaire-item-control",
+                "code": "check-box",
+                "display": "Check-box"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "linkId": "optional",
+      "text": "Optional checkbox",
+      "type": "boolean",
+      "required": false,
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-itemControl",
+          "valueCodeableConcept": {
+            "coding": [
+              {
+                "system": "http://hl7.org/fhir/questionnaire-item-control",
+                "code": "check-box",
+                "display": "Check-box"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "linkId": "optional-false",
+      "text": "Optional checkbox initially false",
+      "type": "boolean",
+      "initial": [
+        {
+          "valueBoolean": false
+        }
+      ],
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-itemControl",
+          "valueCodeableConcept": {
+            "coding": [
+              {
+                "system": "http://hl7.org/fhir/questionnaire-item-control",
+                "code": "check-box",
+                "display": "Check-box"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "linkId": "required-unanswered",
+      "text": "Required checkbox without initial value",
+      "type": "boolean",
+      "required": true,
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-itemControl",
+          "valueCodeableConcept": {
+            "coding": [
+              {
+                "system": "http://hl7.org/fhir/questionnaire-item-control",
+                "code": "check-box",
+                "display": "Check-box"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "linkId": "computed",
+      "text": "Required checkbox with computed initial value",
+      "type": "boolean",
+      "required": true,
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-itemControl",
+          "valueCodeableConcept": {
+            "coding": [
+              {
+                "system": "http://hl7.org/fhir/questionnaire-item-control",
+                "code": "check-box",
+                "display": "Check-box"
+              }
+            ]
+          }
+        },
+        {
+          "url": "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-initialExpression",
+          "valueExpression": {
+            "language": "text/fhirpath",
+            "expression": "{}"
+          }
+        }
+      ]
+    },
+    {
+      "linkId": "radio",
+      "text": "Explicit radio buttons",
+      "type": "boolean",
+      "repeats": true,
+      "extension": [
+        {
+          "id": "original-radio-control",
+          "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-itemControl",
+          "valueCodeableConcept": {
+            "text": "Original radio control description",
+            "coding": [
+              {
+                "system": "http://hl7.org/fhir/questionnaire-item-control",
+                "code": "radio-button",
+                "display": "Radio Button"
+              },
+              {
+                "system": "http://example.org/local-controls",
+                "code": "boolean-radio"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "linkId": "default",
+      "text": "Default Boolean control",
+      "type": "boolean"
+    },
+    {
+      "linkId": "local-first-checkbox",
+      "text": "Checkbox with local coding first",
+      "type": "boolean",
+      "required": true,
+      "initial": [{"valueBoolean": false}],
+      "extension": [{
+        "id": "local-first-checkbox-control",
+        "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-itemControl",
+        "valueCodeableConcept": {
+          "id": "checkbox-concept",
+          "text": "Original checkbox description",
+          "coding": [
+            {"system": "http://example.org/local-controls", "code": "boolean-checkbox"},
+            {
+              "id": "checkbox-standard-coding",
+              "system": "http://hl7.org/fhir/questionnaire-item-control",
+              "code": "check-box",
+              "display": "Check-box"
+            }
+          ]
+        }
+      }]
+    },
+    {
+      "linkId": "local-first-radio",
+      "text": "Radio buttons with local coding first",
+      "type": "boolean",
+      "extension": [{
+        "id": "local-first-radio-control",
+        "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-itemControl",
+        "valueCodeableConcept": {
+          "id": "radio-concept",
+          "text": "Original radio description",
+          "coding": [
+            {"system": "http://example.org/local-controls", "code": "boolean-radio"},
+            {
+              "id": "radio-standard-coding",
+              "system": "http://hl7.org/fhir/questionnaire-item-control",
+              "code": "radio-button",
+              "display": "Radio Button"
+            }
+          ]
+        }
+      }]
+    }
+  ]
+}

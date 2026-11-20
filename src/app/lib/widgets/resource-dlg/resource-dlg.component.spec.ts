@@ -370,5 +370,123 @@ describe('ResourceDlgComponent', () => {
       expect(opened[0].title).toBe('Confirm');
       expect(dialog.matDialogRef.close).not.toHaveBeenCalled();
     });
+
+    /**
+     * Turn the dialog into the review of a new Binary, as opened after a file is selected.
+     *
+     * @param dialog - Dialog created by createBinaryDialog().
+     * @param binary - New Binary to review.
+     * @returns The dialog.
+     */
+    function asNewBinaryDialog(dialog: ResourceDlgComponent, binary: fhir.Binary): ResourceDlgComponent {
+      Object.assign(dialog as unknown as Record<string, unknown>, {
+        input: binary,
+        originalResourceId: binary.id,
+        binaryIdEditable: true,
+        binaryId: binary.id,
+        data: {
+          newResource: binary,
+          containedResources: [{resourceType: 'ValueSet', id: 'vs1'}],
+          indexInContained: -1
+        }
+      });
+      return dialog;
+    }
+
+    it('should add a new Binary with its default or edited id', () => {
+      const binary = {resourceType: 'Binary', id: 'photo', contentType: 'image/png', data: 'AQID'} as fhir.Binary;
+      const dialog = asNewBinaryDialog(createBinaryDialog().dialog, binary);
+      expect(dialog.isNewResource).toBeTrue();
+
+      dialog.save();
+      expect(dialog.matDialogRef.close).toHaveBeenCalledOnceWith({...binary});
+
+      dialog.onBinaryIdInput('team-photo');
+      dialog.save();
+      expect(dialog.matDialogRef.close).toHaveBeenCalledWith({...binary, id: 'team-photo'});
+      expect(binary.id).toBe('photo');
+    });
+
+    it('should not add a new Binary with a duplicate id', async () => {
+      const {dialog: created, opened} = createBinaryDialog();
+      const dialog = asNewBinaryDialog(created, {resourceType: 'Binary', id: 'photo', data: 'AQID'} as fhir.Binary);
+
+      dialog.onBinaryIdInput('vs1');
+      dialog.save();
+      await new Promise(resolve => setTimeout(resolve));
+
+      expect(opened[0].message).toBe('Id must be unique.');
+      expect(dialog.matDialogRef.close).not.toHaveBeenCalled();
+    });
+
+    it('should replace the file in place, keeping the id', async () => {
+      const {dialog, binary} = createBinaryDialog();
+      const input = {
+        files: [new File([new Uint8Array([4, 5, 6, 7])], 'other.mp3', {type: 'audio/mpeg'})],
+        value: 'other.mp3'
+      };
+
+      await dialog.onReplacementFileSelected({target: input} as unknown as Event);
+
+      expect(dialog.binaryReplaced).toBeTrue();
+      expect(dialog.binaryView.contentType).toBe('audio/mpeg');
+      expect(dialog.binaryView.size).toBe('4 B');
+      expect(dialog.binaryView.previewKind).toBe('audio');
+      expect(input.value).toBe('');
+      expect(binary.data).toBe('AQID');
+
+      dialog.save();
+      expect(dialog.matDialogRef.close).toHaveBeenCalledOnceWith({
+        ...binary, id: 'logo', contentType: 'audio/mpeg', data: 'BAUGBw=='
+      });
+    });
+
+    it('should report a rejected replacement file and keep the Binary', async () => {
+      const {dialog, opened, binary} = createBinaryDialog();
+      const input = {files: [new File([], '<b>empty.png', {type: 'image/png'})], value: '<b>empty.png'};
+
+      await dialog.onReplacementFileSelected({target: input} as unknown as Event);
+      await new Promise(resolve => setTimeout(resolve));
+
+      expect(opened[0].title).toBe('Unable to replace file');
+      expect(opened[0].message).toBe('The file &quot;&lt;b&gt;empty.png&quot; is empty.');
+      expect(dialog.binaryReplaced).toBeFalsy();
+      expect(dialog.input).toBe(binary);
+      expect(input.value).toBe('');
+    });
+
+    it('should confirm discarding a replaced file', async () => {
+      const {dialog, opened} = createBinaryDialog([], 'no');
+      dialog.binaryReplaced = true;
+
+      dialog.cancel();
+      await new Promise(resolve => setTimeout(resolve));
+
+      expect(opened[0].title).toBe('Confirm');
+      expect(dialog.matDialogRef.close).not.toHaveBeenCalled();
+    });
+
+    it('should download a FHIR Binary Resource without internal fields', async () => {
+      const {dialog} = createBinaryDialog();
+      const createUrl = spyOn(URL, 'createObjectURL').and.returnValue('blob:binary');
+      const revokeUrl = spyOn(URL, 'revokeObjectURL');
+      const dispatch = spyOn(HTMLAnchorElement.prototype, 'dispatchEvent').and.returnValue(true);
+      dialog.binaryIdEditable = true;
+      dialog.onBinaryIdInput('new-logo');
+
+      dialog.downloadBinaryResource();
+
+      const blob = createUrl.calls.mostRecent().args[0] as Blob;
+      expect(JSON.parse(await blob.text())).toEqual({
+        resourceType: 'Binary', id: 'new-logo', contentType: 'image/png', data: 'AQID'
+      });
+      const anchor = dispatch.calls.mostRecent().object as HTMLAnchorElement;
+      expect(anchor.download).toBe('new-logo.json');
+      expect(anchor.href).toBe('blob:binary');
+      dialog.downloadBinaryResource();
+      expect(revokeUrl).toHaveBeenCalledOnceWith('blob:binary');
+      dialog.ngOnDestroy();
+      expect(revokeUrl).toHaveBeenCalledTimes(2);
+    });
   });
 });
