@@ -25,6 +25,10 @@ test.describe('Contained resources table in form level page', () => {
     await dialog.waitFor({ state: 'visible', timeout: 10000 });
 
     await expect(dialog).toBeVisible();
+    // The heading and description align with the field labels.
+    const labelLeft = (await dialog.locator('label').filter({hasText: /^\s*Id\s*$/}).boundingBox())!.x;
+    expect((await dialog.getByRole('heading', {name: 'ValueSet', exact: true}).boundingBox())!.x).toBeCloseTo(labelLeft, 0);
+    expect((await dialog.getByText('Enter ValueSet resource fields.').boundingBox())!.x).toBeCloseTo(labelLeft, 0);
 
     await dialog.getByLabel('Id', {exact: true}).fill('vs1');
     await dialog.getByLabel('Title', {exact: true}).fill('A title');

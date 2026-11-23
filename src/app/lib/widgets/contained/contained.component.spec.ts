@@ -300,10 +300,15 @@ describe('ContainedComponent', () => {
       expect(input.value).toBe('');
     });
 
-    it('labels the row action of a Binary as a view action', () => {
-      component['formProperty'] = {properties: [{value: {resourceType: 'Binary', id: 'logo'}}]} as any;
+    it('labels the row action of a Binary as an edit action with the edit icon', () => {
+      component['formProperty'] = {properties: [
+        {value: {resourceType: 'Binary', id: 'logo'}},
+        {value: {resourceType: 'Observation', id: 'obs'}}
+      ]} as any;
 
-      expect(component.getEditActionLabel(0)).toBe('View contained binary resource');
+      expect(component.getEditActionLabel(0)).toBe('Edit contained binary resource');
+      expect(component.getEditActionIcon(0)).toBe(component.faEdit);
+      expect(component.getEditActionIcon(1)).toBe(component.faView);
     });
 
     it('summarizes a Binary by its size and content type', () => {
@@ -535,7 +540,7 @@ describe('ContainedComponent', () => {
         ));
       });
 
-      ["<img src='#logo'>", '<img src=#logo/>', '<img SRC = #logo >', '<a href="#logo">Logo</a>'].forEach((xhtml) => {
+      ["<img src='#logo'>", '<img src=#logo />', '<img SRC = #logo >', '<a href="#logo">Logo</a>'].forEach((xhtml) => {
         it(`blocks deleting a Binary referenced by ${xhtml}`, () => {
           removeFirstResource({contained: [logo], _title: {extension: [xhtmlExtension(xhtml)]}} as any);
 

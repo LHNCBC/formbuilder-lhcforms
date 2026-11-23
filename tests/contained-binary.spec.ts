@@ -140,11 +140,13 @@ test.describe('Contained Binary resources', () => {
       await addBinaryFile(page, 'clip.mp4', 'video/mp4', Buffer.from([1, 2, 3]));
       await addBinaryFile(page, 'document.pdf', 'application/pdf', Buffer.from([1, 2, 3]));
       const table = getContainedTable(page);
-      const viewButtons = table.getByRole('button', {name: 'View contained binary resource'});
-      await expect(viewButtons).toHaveCount(4);
+      const editButtons = table.getByRole('button', {name: 'Edit contained binary resource'});
+      await expect(editButtons).toHaveCount(4);
+      await expect(table.getByRole('columnheader', {name: 'Title/Information'})).toBeVisible();
       const resourceDialog = page.getByRole('dialog', {name: 'Contained Resource'});
 
-      await viewButtons.nth(0).click();
+      await editButtons.nth(0).click();
+      await expect(resourceDialog.getByRole('heading', {name: 'Binary Resource', exact: true})).toBeVisible();
       await expect(resourceDialog.locator('.binary-id')).toHaveText('logo');
       await expect(resourceDialog.locator('.binary-content-type')).toHaveText('image/png');
       await expect(resourceDialog.locator('.binary-size')).toHaveText(`${PNG_BYTES.length} B`);
@@ -186,15 +188,15 @@ test.describe('Contained Binary resources', () => {
       await resourceDialog.getByRole('button', {name: 'Close', exact: true}).last().click();
       await expect(resourceDialog).toHaveCount(0);
 
-      await viewButtons.nth(1).click();
+      await editButtons.nth(1).click();
       await expect(resourceDialog.locator('audio.binary-preview')).toHaveAttribute('src', 'data:audio/mpeg;base64,AQID');
       await resourceDialog.getByRole('button', {name: 'Close', exact: true}).last().click();
 
-      await viewButtons.nth(2).click();
+      await editButtons.nth(2).click();
       await expect(resourceDialog.locator('video.binary-preview')).toHaveAttribute('src', 'data:video/mp4;base64,AQID');
       await resourceDialog.getByRole('button', {name: 'Close', exact: true}).last().click();
 
-      await viewButtons.nth(3).click();
+      await editButtons.nth(3).click();
       await expect(resourceDialog.locator('.binary-preview')).toHaveCount(0);
       await expect(resourceDialog.locator('.binary-no-preview'))
         .toHaveText('No preview is available for this content type.');
@@ -235,7 +237,7 @@ test.describe('Contained Binary resources', () => {
       await addBinaryFile(page, 'icon.png', 'image/png', PNG_BYTES);
       const table = getContainedTable(page);
       const resourceDialog = page.getByRole('dialog', {name: 'Contained Resource'});
-      await table.getByRole('button', {name: 'View contained binary resource'}).first().click();
+      await table.getByRole('button', {name: 'Edit contained binary resource'}).first().click();
 
       await resourceDialog.getByRole('button', {name: 'Edit Id'}).click();
       const warning = page.getByRole('dialog', {name: 'Edit Id'});
@@ -292,7 +294,7 @@ test.describe('Contained Binary resources', () => {
       await addBinaryFile(page, 'logo.png', 'image/png', PNG_BYTES);
       const table = getContainedTable(page);
       const resourceDialog = page.getByRole('dialog', {name: 'Contained Resource'});
-      await table.getByRole('button', {name: 'View contained binary resource'}).click();
+      await table.getByRole('button', {name: 'Edit contained binary resource'}).click();
 
       const chooserPromise = page.waitForEvent('filechooser');
       await resourceDialog.getByRole('button', {name: 'Replace', exact: true}).click();
@@ -314,7 +316,7 @@ test.describe('Contained Binary resources', () => {
     test('downloads the Binary as a FHIR Binary Resource', async ({page}) => {
       await addBinaryFile(page, 'logo.png', 'image/png', PNG_BYTES);
       const resourceDialog = page.getByRole('dialog', {name: 'Contained Resource'});
-      await getContainedTable(page).getByRole('button', {name: 'View contained binary resource'}).click();
+      await getContainedTable(page).getByRole('button', {name: 'Edit contained binary resource'}).click();
 
       const downloadPromise = page.waitForEvent('download');
       await resourceDialog.getByRole('button', {name: 'Download as FHIR Binary Resource', exact: true}).click();
@@ -332,7 +334,7 @@ test.describe('Contained Binary resources', () => {
     });
 
     test('keeps the table within the page margin and shows no Status column', async ({page}) => {
-      const longName = 'PowerPoint-2026AnnualSymposium-Session-Recording-Final-Version';
+      const longName = 'Sample-Presentation-With-A-Very-Long-File-Name-For-Layout-Test';
       const longType = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
       await addBinaryFile(page, `${longName}.pptx`, longType, Buffer.from([1, 2, 3]));
       await addBinaryFile(page, `${longName}.pptx`, longType, Buffer.from([1, 2, 3]));
@@ -422,7 +424,7 @@ test.describe('Contained Binary resources', () => {
     });
     const table = getContainedTable(page);
     const resourceDialog = page.getByRole('dialog', {name: 'Contained Resource'});
-    await table.getByRole('button', {name: 'View contained binary resource'}).click();
+    await table.getByRole('button', {name: 'Edit contained binary resource'}).click();
     await resourceDialog.getByRole('button', {name: 'Edit Id'}).click();
     await page.getByRole('dialog', {name: 'Edit Id'}).getByRole('button', {name: 'Edit Id'}).click();
     await resourceDialog.getByRole('textbox', {name: 'Id'}).fill('company-logo');

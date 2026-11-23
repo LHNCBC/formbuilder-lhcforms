@@ -588,7 +588,7 @@ export class ContainedResourceService {
    * Find a local reference to a contained resource anywhere in a Questionnaire, including
    * its items and the other contained resources. A local reference is a string value '#id'
    * in a reference or canonical field (see isLocalReferenceField()), such as
-   * Reference.reference or answerValueSet, or a src or href attribute '#id' in XHTML, i.e.
+   * Reference.reference or answerValueSet, or a decoded src or href attribute value '#id' in XHTML, i.e.
    * in a rendering-xhtml extension or a Narrative div, such as an image of a contained Binary.
    * The resource itself and form builder fields, whose names start with '__$', are skipped,
    * except for help text (__$helpText), which is exported as a child display item.
@@ -603,12 +603,6 @@ export class ContainedResourceService {
       return '';
     }
     const reference = `#${resourceId}`;
-    const escapedReference = reference.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    // An attribute value may be double-quoted, single-quoted, or unquoted, e.g. <img src=#id/>.
-    const xhtmlReferencePattern = new RegExp(
-      `(?:^|\\s)(?:src|href)\\s*=\\s*(?:"${escapedReference}"|'${escapedReference}'|${escapedReference}(?=[\\s/>]|$))`,
-      'i'
-    );
 
     /**
      * Quote a string as a FHIRPath string literal.
@@ -655,7 +649,7 @@ export class ContainedResourceService {
     const search = (node: unknown, path: string, field: string, xhtml = false): string => {
       if(typeof node === 'string') {
         if(xhtml) {
-          return xhtmlReferencePattern.test(node) ? path : '';
+          return this.hasXhtmlReference(node, reference) ? path : '';
         }
         return node === reference && isLocalReferenceField(field) ? path : '';
       }
@@ -692,6 +686,24 @@ export class ContainedResourceService {
     };
 
     return search(questionnaire, 'Questionnaire', '');
+  }
+
+  /**
+   * Check whether XHTML has a src or href attribute whose decoded value is the reference.
+   * The markup is parsed into a detached document, which neither runs scripts nor loads
+   * resources, so character references such as '&#35;' are decoded and text content that
+   * merely looks like an attribute is ignored.
+   *
+   * @param xhtml - XHTML markup, e.g. a rendering-xhtml extension value or a Narrative div.
+   * @param reference - Local reference to look for, e.g. '#logo'.
+   * @returns True when an element's src or href attribute, ignoring surrounding whitespace,
+   *   equals the reference.
+   */
+  private hasXhtmlReference(xhtml: string, reference: string): boolean {
+    const doc = new DOMParser().parseFromString(xhtml, 'text/html');
+    return Array.from(doc.querySelectorAll('[src], [href]')).some((element) =>
+      ['src', 'href'].some((name) => element.getAttribute(name)?.trim() === reference)
+    );
   }
 
   /**

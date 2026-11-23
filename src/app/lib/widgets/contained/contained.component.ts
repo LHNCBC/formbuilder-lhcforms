@@ -172,7 +172,8 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   }
 
   /**
-   * Get an accurate action label for editable ValueSets and read-only opaque resources.
+   * Get an accurate action label for editable ValueSets and Binaries, and for read-only
+   * opaque resources.
    *
    * @param index - Contained-resource row index.
    * @returns Row action label.
@@ -182,18 +183,20 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
     return resourceType === 'ValueSet'
       ? 'Edit this row'
       : resourceType === 'Binary'
-        ? 'View contained binary resource'
+        ? 'Edit contained binary resource'
         : 'View contained resource JSON';
   }
 
   /**
-   * Use an eye icon for opaque resources and retain the edit icon for editable ValueSets.
+   * Use the edit icon for editable ValueSets and Binaries, and an eye icon for read-only
+   * opaque resources.
    *
    * @param index - Contained-resource row index.
    * @returns View or edit action icon.
    */
   override getEditActionIcon(index: number) {
-    return this.formProperty?.properties[index]?.value?.resourceType === 'ValueSet'
+    const resourceType = this.formProperty?.properties[index]?.value?.resourceType;
+    return resourceType === 'ValueSet' || resourceType === 'Binary'
       ? this.faEdit
       : this.faView;
   }

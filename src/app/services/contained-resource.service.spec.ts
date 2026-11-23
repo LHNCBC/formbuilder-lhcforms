@@ -409,5 +409,57 @@ describe('ContainedResourceService', () => {
       expect(service.findLocalReferencePath(questionnaire, undefined)).toBe('');
       expect(service.findLocalReferencePath(undefined, 'logo')).toBe('');
     });
+
+    it('compares decoded src and href attribute values in XHTML', () => {
+      /**
+       * Build a Questionnaire whose item text has a rendering-xhtml extension.
+       *
+       * @param xhtml - XHTML for the extension value.
+       * @returns Questionnaire with a contained Binary 'logo'.
+       */
+      const withXhtml = (xhtml: string) => ({
+        resourceType: 'Questionnaire',
+        status: 'draft',
+        contained: [{resourceType: 'Binary', id: 'logo', data: 'AQID'}],
+        item: [{
+          linkId: 'q1',
+          type: 'display',
+          _text: {extension: [{
+            url: 'http://hl7.org/fhir/StructureDefinition/rendering-xhtml',
+            valueString: xhtml
+          }]}
+        }]
+      } as unknown as fhir.Questionnaire);
+      const extensionPath = `Questionnaire.item.where(linkId='q1')._text` +
+        `.extension('http://hl7.org/fhir/StructureDefinition/rendering-xhtml').valueString`;
+
+      [
+        '<img src="&#35;logo"/>',
+        '<img src="&#x23;logo"/>',
+        '<img src="#logo"/>',
+        '<img src=#logo>',
+        '<p>See <a href=" #logo ">logo</a></p>',
+        '<IMG SRC="#logo"/>'
+      ].forEach((xhtml) => {
+        expect(service.findLocalReferencePath(withXhtml(xhtml), 'logo')).withContext(xhtml).toBe(extensionPath);
+      });
+
+      [
+        '<p>Example: src="#logo"</p>',
+        '<p>href=#logo</p>',
+        '<img alt="#logo" src="#logo-2"/>',
+        '<!-- <img src="#logo"/> -->'
+      ].forEach((xhtml) => {
+        expect(service.findLocalReferencePath(withXhtml(xhtml), 'logo')).withContext(xhtml).toBe('');
+      });
+
+      const withNarrative = {
+        resourceType: 'Questionnaire',
+        status: 'draft',
+        text: {status: 'generated', div: '<div xmlns="http://www.w3.org/1999/xhtml"><img src="&#35;logo"/></div>'},
+        contained: [{resourceType: 'Binary', id: 'logo', data: 'AQID'}]
+      } as unknown as fhir.Questionnaire;
+      expect(service.findLocalReferencePath(withNarrative, 'logo')).toBe('Questionnaire.text.div');
+    });
   });
 });
