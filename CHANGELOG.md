@@ -31,6 +31,10 @@ This project follows [Semantic Versioning](http://semver.org/).
 - The form-level Contained resources table no longer has a Status column, and
   long values no longer widen it past the right margin of the page.
 
+### Removed
+- The unused Cypress test suite and its configuration. End-to-end tests use
+  Playwright.
+
 ## [12.12.0] 2026-11-12
 ### Added
 - Cardinality validation for extensions with absolute URIs other than HTTP or

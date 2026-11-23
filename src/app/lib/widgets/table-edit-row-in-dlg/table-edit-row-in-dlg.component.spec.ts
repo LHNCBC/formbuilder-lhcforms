@@ -6,7 +6,7 @@ import {CommonTestingModule} from "../../../testing/common-testing.module";
 import {MAT_DIALOG_DATA, MatDialogRef} from "@angular/material/dialog";
 import {FormService} from "../../../services/form.service";
 import {ArrayProperty, PropertyGroup} from "@lhncbc/ngx-schema-form";
-import sampleQ from '../../../../../cypress/fixtures/sample.R4.json';
+import sampleQ from '../../../../../tests/fixtures/sample.R4.json';
 import {of} from 'rxjs';
 import fhir from 'fhir/r4';
 

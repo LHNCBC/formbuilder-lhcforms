@@ -36,8 +36,7 @@ export interface ExtensionDef {
 }
 
 /**
- * Legacy extension definitions retained for compatibility with historical
- * Cypress sources and external consumers.
+ * Legacy extension definitions retained for compatibility with external consumers.
  * @deprecated Use PREFERRED_TERMINOLOGY_SERVER_URI instead.
  */
 export class ExtensionDefs {

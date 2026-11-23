@@ -153,11 +153,6 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit() {
-    // @ts-ignore
-    if(window.Cypress) {
-      // @ts-ignore
-      window.basePageComponent = this;
-    }
     if(!this.acceptedTermsOfUse) {
       this.modalService.open(
         LoincNoticeComponent,{size: 'lg', container: 'body > lfb-root', keyboard: false, backdrop: 'static'}

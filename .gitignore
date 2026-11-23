@@ -53,13 +53,10 @@ yalc.lock
 .DS_Store
 Thumbs.db
 scratch/
-/cypress/videos/*
-/cypress/screenshots/*
 
 # Project specific
 /src/lib/lforms
 /src/assets/version.json
-/cypress/downloads
 /test-results/
 /playwright-report/
 /blob-report/

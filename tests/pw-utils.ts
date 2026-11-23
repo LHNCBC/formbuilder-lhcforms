@@ -142,8 +142,7 @@ export class PWUtils {
   }
 
   /**
-   * Import a local file by setting the file input directly.
-   * Mirrors Cypress uploadFile behavior with optional warning handling.
+   * Import a local file by setting the file input directly, optionally handling a warning.
    * This is mainly using by the form-level.spec.ts
    *
    * @param page - Browser page.
@@ -244,7 +243,7 @@ export class PWUtils {
   }
 
   /**
-   * Delete a downloads folder (Playwright-friendly replacement for CypressUtil.deleteDownloadsFolder).
+   * Delete a downloads folder.
    * @param downloadsDir - Absolute path to the downloads directory.
    * @param ignoreIfNotExist - If true, ignore missing folder errors.
    */

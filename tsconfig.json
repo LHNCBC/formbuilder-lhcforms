@@ -22,9 +22,7 @@
     "resolveJsonModule": true
   },
   "exclude": [
-    "./cypress.config.ts",
-    "dist/**/*",
-    "cypress/**/*ts"
+    "dist/**/*"
   ],
   "angularCompilerOptions": {
     "fullTemplateTypeCheck": true,

@@ -291,8 +291,7 @@ test.describe('Home page', () => {
       const vitalsNodes = page.locator('tree-root tree-viewport tree-node-collection tree-node span')
         .filter({ hasText: /Resp rate|Heart rate/i });
 
-      // Simulate rapid clicks on both nodes, bypassing actionability checks
-      // (Playwright equivalent of Cypress force click)
+      // Simulate rapid clicks on both nodes, bypassing actionability checks.
       await vitalsNodes.evaluateAll((els) => {
         els.forEach((el) => {
           el.dispatchEvent(new MouseEvent('click', { bubbles: true }));

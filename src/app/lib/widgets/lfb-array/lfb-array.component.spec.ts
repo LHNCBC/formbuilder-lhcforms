@@ -5,7 +5,7 @@ import {TableService} from "../../../services/table.service";
 import {ArrayProperty, PropertyGroup, SchemaFormModule} from "@lhncbc/ngx-schema-form";
 import {FormService} from "../../../services/form.service";
 import {CommonTestingModule} from "../../../testing/common-testing.module";
-import sampleQ from "../../../../../cypress/fixtures/sample.R4.json";
+import sampleQ from "../../../../../tests/fixtures/sample.R4.json";
 import {HttpClientTestingModule, provideHttpClientTesting} from "@angular/common/http/testing";
 
 xdescribe('LfbArrayComponent', () => {

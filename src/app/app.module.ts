@@ -257,8 +257,7 @@ export class AppModule implements DoBootstrap {
   ngDoBootstrap(appRef: ApplicationRef) {
     // bootstrap AppComponent ourselves
     appRef.bootstrap(AppComponent);
-    // @ts-ignore
-    if (window.Cypress || window.navigator.webdriver) {
+    if (window.navigator.webdriver) {
       // and save the application reference!
       // @ts-ignore
       window.appRef = appRef;
