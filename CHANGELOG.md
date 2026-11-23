@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](http://semver.org/).
 
-## [12.12.0] 2026-11-12
+## [12.13.0] 2026-11-23
 ### Added
 - Minimum/Maximum value and Minimum/Maximum length restrictions for decimal questions.
 - Restriction validation in the question editor and tree, including numeric formats
@@ -27,6 +27,26 @@ This project follows [Semantic Versioning](http://semver.org/).
 - Null `item` properties at the questionnaire root or inside a question are
   treated as empty collections during import and cleanup, preserving the
   containing question and its restriction values.
+
+## [12.12.0] 2026-11-12
+### Added
+- Cardinality validation for extensions with absolute URIs other than HTTP or
+  HTTPS URLs, such as URNs. When a duplicate is entered, the selected FHIR
+  server is searched for its StructureDefinition by the `url` search parameter,
+  as for HTTP and HTTPS URLs. The URN itself is not requested. Relative URLs of
+  child extensions, such as `option` and `expression`, are still not looked up.
+- Support for Boolean checkboxes. Under "Question item control", choose
+  "Check-box", "Radio Button", or "Unspecified" to leave the control to the
+  renderer.
+  - A checkbox has two states (true and false) when the answer is required and
+    an explicit initial Boolean value is set. Otherwise, it has three states:
+    true, false, and unanswered. A computed initial value alone does not select
+    two-state mode.
+  - Both checkbox modes use the standard `questionnaire-itemControl` extension
+    with code `check-box`. Previewing both modes requires LHC-Forms 44.2.0 or
+    later; 44.1.0 supports three-state Boolean checkboxes only.
+  - The item editor shows the resulting checkbox mode as the required and
+    initial-value settings change, and notes when the preview renderer is too old.
 
 ## [12.11.1] 2026-11-03
 ### Added

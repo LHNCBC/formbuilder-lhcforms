@@ -32,6 +32,7 @@ export class ItemControlComponent extends LfbControlWidgetComponent implements O
   private modelService = inject(SharedObjectService);
 
   static itemControlUrl = EXTENSION_URL_ITEM_CONTROL;
+  static itemControlSystem = 'http://hl7.org/fhir/questionnaire-item-control';
 
   optionsObj = {
     'drop-down': 'Drop down',
@@ -89,15 +90,19 @@ export class ItemControlComponent extends LfbControlWidgetComponent implements O
   }
 
   /**
-   * Get the default item control based on the selected data type, or the item control defined in the
-   * extension.
+   * Read the first coding, as LHC-Forms does. For Boolean questions, show an unrecognized
+   * control as Unspecified without changing the imported extension. Other data types retain
+   * imported controls even when they are not among the currently available buttons.
    * @param dataTypeChanged - indicates if there is a change to the data type. True if the
    *                          data type changed; otherwise, False.
    * @returns - item control
    */
   getItemControl(dataTypeChanged: boolean = false): string {
-    const ext = this.getItemControlExtension();
-    return ext ? ext.valueCodeableConcept?.coding[0]?.code : '';
+    const code = this.getItemControlExtension()?.valueCodeableConcept?.coding?.[0]?.code;
+    if(this.dataType === 'boolean' && !this.getItemControlOptions().some(option => option.enum[0] === code)) {
+      return '';
+    }
+    return code || '';
   }
 
   /**
@@ -115,11 +120,11 @@ export class ItemControlComponent extends LfbControlWidgetComponent implements O
    */
   init() {
     this.dataType = this.formProperty.searchProperty('/type').value;
-    this.option = this.getItemControl(false);
-    this.syncItemControlProxyValue(this.option);
     this.isRepeat = !!this.formProperty.searchProperty('/repeats').value;
     this.answerMethod = this.formProperty.searchProperty('/__$answerOptionMethods').value;
     this.answerList = !!this.formProperty.searchProperty('/__$isAnswerList')?.value;
+    this.option = this.getItemControl(false);
+    this.syncItemControlProxyValue(this.option);
 
     this.hasCodeSystemItemControl = (this.formProperty?.schema?.oneOf && this.formProperty.schema.oneOf.length > 0);
     if (this.hasCodeSystemItemControl) {
@@ -143,7 +148,7 @@ export class ItemControlComponent extends LfbControlWidgetComponent implements O
 
       this.isRepeat = !!isRepeat;
       // If repeats is changed, change to appropriate extension.
-      this.updateItemControlExt(this.option);
+      this.updateItemControlExt(this.option || this.getItemControl(), false);
       this.cdr.markForCheck();
     })
     this.subscriptions.push(sub);
@@ -153,12 +158,24 @@ export class ItemControlComponent extends LfbControlWidgetComponent implements O
         return;
       }
 
+      const previousType = this.dataType;
       this.dataType = type;
-      if (type === 'group' || type === 'display') {
+      if(previousType !== type && (previousType === 'boolean' || type === 'boolean')) {
+        // A Boolean control describes a true/false answer, while answer-list
+        // controls describe selection among options. Reset when crossing that boundary.
+        this.clearExtensionItemControlSelection(false);
+      }
+      else if (type === 'group' || type === 'display') {
         // Group and display have their own valid item controls, so keep their
         // existing initialization behavior while clearing answer-list layout below.
         this.option = this.getItemControl(true);
-        this.updateItemControlExt(this.option);
+        this.updateItemControlExt(this.option, false);
+      }
+      else if (type === 'boolean') {
+        // Boolean controls do not depend on repeats or an answer list.
+        if(this.option && !this.getItemControlOptions().some((option) => option.enum[0] === this.option)) {
+          this.clearExtensionItemControlSelection(false);
+        }
       }
       else if (!this.supportsAnswerList(type)) {
         this.clearExtensionItemControlSelection(false);
@@ -182,7 +199,7 @@ export class ItemControlComponent extends LfbControlWidgetComponent implements O
 
       this.answerMethod = method;
       // No autocomplete for answerOption.
-      this.updateItemControlExt(this.option);
+      this.updateItemControlExt(this.option || this.getItemControl(), false);
       this.cdr.markForCheck();
     })
     this.subscriptions.push(sub);
@@ -212,6 +229,42 @@ export class ItemControlComponent extends LfbControlWidgetComponent implements O
     });
     this.subscriptions.push(sub);
 
+    // These sibling fields determine the Boolean checkbox mode shown by this OnPush widget.
+    for (const path of ['/required', '/initial', '/__$valueMethod']) {
+      this.subscriptions.push(this.formProperty.searchProperty(path).valueChanges.subscribe(() => {
+        this.cdr.markForCheck();
+      }));
+    }
+
+  }
+
+  /** Explain the selected control and the Boolean checkbox mode implied by the current settings. */
+  getControlNote(): string {
+    if(this.dataType !== 'boolean') {
+      return this.schema.widget?.note || '';
+    }
+
+    if(this.option !== 'check-box') {
+      return '';
+    }
+
+    const required = this.formProperty.searchProperty('/required').value === true;
+    const initial = this.formProperty.searchProperty('/initial').value;
+    const pickInitial = this.formProperty.searchProperty('/__$valueMethod').value === 'pick-initial';
+    const hasInitial = pickInitial && Array.isArray(initial) &&
+      initial.some(answer => typeof answer?.valueBoolean === 'boolean');
+    const mode = required && hasInitial ? 'two-state (true and false)' : 'three-state (true, false, and unanswered)';
+    let note = `Current checkbox mode: ${mode}.`;
+
+    const version = this.formService.lformsVersion;
+    const match = /^(\d+)\.(\d+)\./.exec(version || '');
+    if(match && (+match[1] < 44 || (+match[1] === 44 && +match[2] < 2))) {
+      note += ` Previewing both Boolean checkbox modes requires LHC-Forms 44.2.0 or later; loaded version: ${version}.`;
+      if(+match[1] === 44 && +match[2] === 1) {
+        note += ' This version previews all Boolean checkboxes with three states.';
+      }
+    }
+    return note;
   }
 
   /**
@@ -226,15 +279,21 @@ export class ItemControlComponent extends LfbControlWidgetComponent implements O
   /**
    * Handler radio button selection.
    * @param option - Selected option (angular event).
+   * @param userInitiated - Whether the author explicitly selected a control.
    */
-  updateItemControlExt(option: string) {
+  updateItemControlExt(option: string, userInitiated = true) {
+    // For Boolean questions, Unspecified can represent an unrecognized imported coding.
+    // Unrelated edits must keep that extension.
+    if(this.dataType === 'boolean' && !userInitiated && !option) {
+      return;
+    }
     if(this.answerMethod === 'answer-option' && option === 'autocomplete') {
       this.option = 'drop-down';
     }
-    else if(this.isRepeat && option === 'radio-button') {
+    else if(this.dataType !== 'boolean' && this.isRepeat && option === 'radio-button') {
       this.option = 'check-box';
     }
-    else if(!this.isRepeat && option === 'check-box') {
+    else if(this.dataType !== 'boolean' && !this.isRepeat && option === 'check-box') {
       this.option = 'radio-button';
     }
     else {
@@ -244,6 +303,12 @@ export class ItemControlComponent extends LfbControlWidgetComponent implements O
 
     if (this.option) {
       this.isItemControlDeprecated = this.checkDeprecatedItemControl(this.option);
+
+      const firstCoding = this.getItemControlExtension()?.valueCodeableConcept?.coding?.[0];
+      if(this.getItemControl() === this.option &&
+          (!userInitiated || firstCoding?.system === ItemControlComponent.itemControlSystem)) {
+        return;
+      }
 
       this.extensionsService.resetExtension(
         ItemControlComponent.itemControlUrl,
@@ -267,7 +332,7 @@ export class ItemControlComponent extends LfbControlWidgetComponent implements O
   getOptions(): string [] {
     return Object.keys(this.optionsObj).filter((o) => {
       let ret = true;
-      if(this.isRepeat && o === 'radio-button' || !this.isRepeat && o === 'check-box') {
+      if(this.dataType !== 'boolean' && (this.isRepeat && o === 'radio-button' || !this.isRepeat && o === 'check-box')) {
         ret = false;
       }
       if(this.answerMethod === 'answer-option' && o === 'autocomplete') {
@@ -287,10 +352,10 @@ export class ItemControlComponent extends LfbControlWidgetComponent implements O
    * @returns {any[]} - The filtered list of item control option objects.
    */
   getItemControlOptions(): any[] {
-    return this.formProperty.schema.oneOf.filter((o) => {
+    return (this.formProperty.schema.oneOf || []).filter((o) => {
       // Exclude item controls that are not supported for the current data type, repeat status, or answer method.
-      if ((this.isRepeat && o.enum[0] === 'radio-button') ||
-          (!this.isRepeat && o.enum[0] === 'check-box') ||
+      if ((this.dataType !== 'boolean' && this.isRepeat && o.enum[0] === 'radio-button') ||
+          (this.dataType !== 'boolean' && !this.isRepeat && o.enum[0] === 'check-box') ||
           (this.answerMethod === 'answer-option' && o.enum[0] === 'autocomplete')) {
         return false;
       }
@@ -309,20 +374,35 @@ export class ItemControlComponent extends LfbControlWidgetComponent implements O
   }
 
   /**
-   * Create extension object based on option.
+   * Update the imported extension for an explicit selection. Keep the complete concept when its
+   * standard coding already describes the selected control, placing that coding first for LHC-Forms.
+   * For a different concept, keep extension and concept metadata but replace its text and codings.
    * @param option - The code of the options.
    */
   createExtension(option: string) {
-    return {
-      url: ItemControlComponent.itemControlUrl,
-      valueCodeableConcept: {
-        coding: [{
-          system: 'http://hl7.org/fhir/questionnaire-item-control',
-          code: option,
-          display: this.optionsObj[option]
-        }]
-      }
+    const imported = this.getItemControlExtension();
+    const extension: fhir.Extension = imported ? JSON.parse(JSON.stringify(imported)) : {url: ItemControlComponent.itemControlUrl};
+    const concept = extension.valueCodeableConcept || {};
+    const codings = Array.isArray(concept.coding) ? concept.coding : [];
+    const selectedIndex = codings.findIndex(coding =>
+      coding?.system === ItemControlComponent.itemControlSystem && coding.code === option
+    );
+    if(selectedIndex >= 0) {
+      const [selected] = codings.splice(selectedIndex, 1);
+      concept.coding = [selected, ...codings];
     }
+    else {
+      // Descriptions and translations of the previous control may contradict the new one.
+      delete concept.text;
+      delete concept._text;
+      concept.coding = [{
+        system: ItemControlComponent.itemControlSystem,
+        code: option,
+        display: this.optionsObj[option]
+      }];
+    }
+    extension.valueCodeableConcept = concept;
+    return extension;
   }
 
   /**
