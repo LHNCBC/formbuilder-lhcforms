@@ -98,7 +98,7 @@
     <div class="card-body">
       <p class="lead" id="starting_header">How do you want to create your form?</p>
       <ul class="list-unstyled ms-5" role="radiogroup" aria-labelledby="starting_header">
-        @if (isAutoSaved() && !isDefaultForm()) {
+        @if (hasRestorableForm()) {
           <li>
             <label class="btn">
               <input type="radio" name="startOption" value="from_autosave"

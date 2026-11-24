@@ -1,8 +1,9 @@
 import { BrowserModule } from '@angular/platform-browser';
-import {ApplicationRef, CUSTOM_ELEMENTS_SCHEMA, DoBootstrap, NgModule} from '@angular/core';
+import {ApplicationRef, CUSTOM_ELEMENTS_SCHEMA, DoBootstrap, NgModule, inject, provideAppInitializer} from '@angular/core';
 import { SchemaFormModule, WidgetRegistry } from '@lhncbc/ngx-schema-form';
 import { ExpressionEditorModule, ENVIRONMENT_TOKEN } from '@lhncbc/expression-editor/ngx-expression-editor';
 import { Util } from "./lib/util";
+import { AutosaveStorageService } from './services/autosave-storage.service';
 
 import { AppComponent } from './app.component';
 import {FormsModule, ReactiveFormsModule} from '@angular/forms';
@@ -250,7 +251,9 @@ registerPlaceholderArrayProperty();
     { provide: WidgetRegistry, useClass: LformsWidgetRegistry },
     { provide: ENVIRONMENT_TOKEN, useValue: environment },
     AppJsonPipe,
-    provideHttpClient()
+    provideHttpClient(),
+    // Load the autosaved form before any component reads it.
+    provideAppInitializer(() => inject(AutosaveStorageService).init())
   ],
 })
 export class AppModule implements DoBootstrap {

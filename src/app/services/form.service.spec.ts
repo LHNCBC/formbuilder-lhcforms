@@ -1,4 +1,4 @@
-import { TestBed } from '@angular/core/testing';
+import { TestBed, fakeAsync, flushMicrotasks } from '@angular/core/testing';
 
 import { FormService } from './form.service';
 import sampleJson from '../../../tests/fixtures/help-text-sample1.json';
@@ -11,12 +11,22 @@ import fhir from "fhir/r4";
 import {MessageType} from '../lib/widgets/message-dlg/message-dlg.component';
 import {ISchema, PropertyGroup, SchemaPreprocessor} from '@lhncbc/ngx-schema-form';
 import {ContainedResourceService} from './contained-resource.service';
+import {AUTOSAVE_DB_NAME, AutosaveStorageService} from './autosave-storage.service';
 import {Util} from '../lib/util';
 
 describe('FormService', () => {
   let service: FormService;
 
   CommonTestingModule.setUpTestBedConfig({providers: [NgbModal, provideHttpClient()]});
+
+  /**
+   * Delete the IndexedDB database of the test's autosaved form, which src/test.ts names.
+   */
+  const deleteAutosaveDb = (): Promise<void> => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(TestBed.inject(AUTOSAVE_DB_NAME));
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+  });
 
   beforeEach(async () => {
     service = TestBed.inject(FormService);
@@ -52,80 +62,93 @@ describe('FormService', () => {
       status: 'draft',
       contained: [patient]
     } as fhir.Questionnaire;
-    const autoSaveSpy = spyOn(service, 'autoSave');
+    const autoSaveItemsSpy = spyOn(service, 'autoSaveItems');
     spyOn(service, 'notifyWindowOpener').and.returnValue(false);
 
     service.autoSaveForm(questionnaire);
 
-    const cleanQuestionnaire = autoSaveSpy.calls.argsFor(0)[1];
-    expect((cleanQuestionnaire.contained[0] as any).__$fhirVersionInfo).toBeUndefined();
-    expect(autoSaveSpy.calls.argsFor(1)).toEqual([
-      'containedResourceVersions',
-      [{
-        resourceType: 'Patient',
-        id: 'patient-1',
-        info: {version: 'R4', confidence: 'inferred', source: 'questionnaire'}
-      }]
-    ]);
+    expect(autoSaveItemsSpy).toHaveBeenCalledTimes(1);
+    const items = autoSaveItemsSpy.calls.argsFor(0)[0];
+    expect(Object.keys(items)).toEqual(['fhirQuestionnaire', 'containedResourceVersions']);
+    expect((items.fhirQuestionnaire.contained[0] as any).__$fhirVersionInfo).toBeUndefined();
+    expect(items.containedResourceVersions).toEqual([{
+      resourceType: 'Patient',
+      id: 'patient-1',
+      info: {version: 'R4', confidence: 'inferred', source: 'questionnaire'}
+    }]);
+  });
+
+  it('autosaves and loads items through the autosave storage', () => {
+    const storage = TestBed.inject(AutosaveStorageService);
+    const revision = service.autoSaveRevision;
+
+    service.autoSave('state', 'fl-editor');
+    service.autoSave('fhirQuestionnaire', {resourceType: 'Questionnaire', id: 'saved'});
+
+    expect(storage.get('state')).toBe('fl-editor');
+    expect(service.autoLoad('fhirQuestionnaire')).toEqual({resourceType: 'Questionnaire', id: 'saved'});
+    expect(service.isAutoSaved()).toBeTrue();
+    expect(service.autoSaveRevision).toBeGreaterThan(revision);
+
+    service.autoSave('fhirQuestionnaire', null);
+
+    expect(service.autoLoad('fhirQuestionnaire')).toBeNull();
+    expect(service.isAutoSaved()).toBeFalse();
+    service.autoSave('state', '');
+    expect(storage.has('state')).toBeFalse();
   });
 
   describe('autosave failures', () => {
     let failingKeys: Set<string>;
+    let failure: unknown;
     let showMessage: jasmine.Spy;
 
     beforeEach(() => {
       failingKeys = new Set(['fhirQuestionnaire']);
-      const setItem = Storage.prototype.setItem;
-      spyOn(Storage.prototype, 'setItem').and.callFake(function(this: Storage, key: string, value: string) {
-        if(failingKeys.has(key)) {
-          throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
-        }
-        setItem.call(this, key, value);
-      });
+      failure = new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      spyOn(TestBed.inject(AutosaveStorageService), 'setItems').and.callFake((changes: {[key: string]: any}) =>
+        Object.keys(changes).some((key) => failingKeys.has(key)) ? Promise.reject(failure) : Promise.resolve());
       spyOn(console, 'error');
       showMessage = spyOn(service, 'showMessage');
-      localStorage.setItem('__fb_test_keep__', 'x');
     });
 
-    afterEach(() => {
-      localStorage.removeItem('__fb_test_keep__');
-      localStorage.removeItem('fhirQuestionnaire');
-    });
-
-    it('removes the outdated questionnaire and warns once until a later save succeeds', () => {
-      failingKeys.clear();
-      service.autoSave('fhirQuestionnaire', {resourceType: 'Questionnaire', id: 'old'});
-      failingKeys.add('fhirQuestionnaire');
-
+    it('warns once until a later save of the questionnaire succeeds', fakeAsync(() => {
       service.autoSave('fhirQuestionnaire', {resourceType: 'Questionnaire', id: 'new'});
-      service.autoSave('fhirQuestionnaire', {resourceType: 'Questionnaire', id: 'newer'});
+      service.autoSaveItems({fhirQuestionnaire: {resourceType: 'Questionnaire', id: 'newer'}, state: 'fl-editor'});
+      flushMicrotasks();
 
-      expect(localStorage.getItem('fhirQuestionnaire')).toBeNull();
       expect(showMessage).toHaveBeenCalledOnceWith(
         'Form not saved automatically',
-        jasmine.stringContaining('too large for the browser\'s local storage'),
+        jasmine.stringContaining('too large for the browser\'s storage'),
         MessageType.WARNING
       );
+      expect(console.error).toHaveBeenCalledWith(
+        'Unable to autosave "fhirQuestionnaire", "state" in browser storage.', failure);
+
+      // A successful save of another item does not reset the warning.
+      service.autoSave('state', 'item-editor');
+      service.autoSave('fhirQuestionnaire', {resourceType: 'Questionnaire', id: 'still-too-large'});
+      flushMicrotasks();
+      expect(showMessage).toHaveBeenCalledTimes(1);
 
       failingKeys.clear();
       service.autoSave('fhirQuestionnaire', {resourceType: 'Questionnaire', id: 'saved'});
+      flushMicrotasks();
       failingKeys.add('fhirQuestionnaire');
       service.autoSave('fhirQuestionnaire', {resourceType: 'Questionnaire', id: 'too-large'});
+      flushMicrotasks();
 
       expect(showMessage).toHaveBeenCalledTimes(2);
-    });
+    }));
 
-    it('escapes the message of other storage errors', () => {
-      (Storage.prototype.setItem as jasmine.Spy).and.callFake((key: string) => {
-        if(key === 'fhirQuestionnaire') {
-          throw new Error('<b>denied</b>');
-        }
-      });
+    it('escapes the message of other storage errors', fakeAsync(() => {
+      failure = new Error('<b>denied</b>');
 
       service.autoSave('fhirQuestionnaire', {resourceType: 'Questionnaire'});
+      flushMicrotasks();
 
       expect(showMessage.calls.mostRecent().args[1]).toContain('reported an error: &lt;b&gt;denied&lt;/b&gt;');
-    });
+    }));
   });
 
   describe('contained Binary resources', () => {
@@ -993,12 +1016,63 @@ describe('FormService', () => {
     });
   });
 
-  describe('when the browser storage is not accessible', () => {
-    beforeEach(() => {
+  describe('when localStorage is not accessible, but IndexedDB is', () => {
+    let autosaveStorage: AutosaveStorageService;
+
+    beforeEach(async () => {
       const securityError = new DOMException('Access is denied', 'SecurityError');
       spyOnProperty(window, 'localStorage', 'get').and.throwError(securityError);
       spyOnProperty(window, 'sessionStorage', 'get').and.throwError(securityError);
       spyOn(console, 'error');
+      autosaveStorage = TestBed.inject(AutosaveStorageService);
+      // src/test.ts stubs init() for the other tests; it uses the database of the test.
+      (AutosaveStorageService.prototype.init as jasmine.Spy).and.callThrough();
+      await autosaveStorage.init();
+    });
+
+    afterEach(async () => {
+      await autosaveStorage.whenIdle();
+      autosaveStorage.ngOnDestroy();
+      await deleteAutosaveDb();
+    });
+
+    it('should autosave the form in IndexedDB', async () => {
+      const questionnaire = {resourceType: 'Questionnaire', status: 'draft', title: 'Saved'} as fhir.Questionnaire;
+      spyOn(service, 'notifyWindowOpener').and.returnValue(false);
+
+      service.autoSaveForm(questionnaire);
+      await autosaveStorage.whenIdle();
+
+      expect(autosaveStorage.backend).toBe('indexedDB');
+      expect(service.isAutoSaved()).toBeTrue();
+      const otherTab = TestBed.runInInjectionContext(() => new AutosaveStorageService());
+      try {
+        await otherTab.init();
+        expect(otherTab.get('fhirQuestionnaire')).toEqual(jasmine.objectContaining({title: 'Saved'}));
+      }
+      finally {
+        otherTab.ngOnDestroy();
+      }
+    });
+  });
+
+  describe('when the browser storage is not accessible', () => {
+    beforeEach(async () => {
+      const securityError = new DOMException('Access is denied', 'SecurityError');
+      spyOn(indexedDB, 'open').and.throwError(securityError);
+      spyOnProperty(window, 'localStorage', 'get').and.throwError(securityError);
+      spyOnProperty(window, 'sessionStorage', 'get').and.throwError(securityError);
+      spyOn(console, 'warn');
+      spyOn(console, 'error');
+      // src/test.ts stubs init() for the other tests.
+      (AutosaveStorageService.prototype.init as jasmine.Spy).and.callThrough();
+      await TestBed.inject(AutosaveStorageService).init();
+      (console.error as jasmine.Spy).calls.reset();
+    });
+
+    afterEach(async () => {
+      TestBed.inject(AutosaveStorageService).ngOnDestroy();
+      await deleteAutosaveDb();
     });
 
     it('should read, store, and remove items without throwing', () => {
@@ -1009,7 +1083,12 @@ describe('FormService', () => {
       expect(console.error).toHaveBeenCalledWith('Unable to read "key" from localStorage.', jasmine.any(DOMException));
     });
 
-    it('should report that no questionnaire is auto saved', () => {
+    it('should neither autosave nor restore the form', () => {
+      spyOn(service, 'notifyWindowOpener').and.returnValue(false);
+
+      service.autoSaveForm({resourceType: 'Questionnaire', status: 'draft', title: 'Unsaved'} as fhir.Questionnaire);
+
+      expect(TestBed.inject(AutosaveStorageService).backend).toBe('none');
       expect(service.isAutoSaved()).toBeFalse();
     });
 

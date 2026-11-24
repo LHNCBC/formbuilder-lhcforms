@@ -1,5 +1,6 @@
 import {Locator, Page, expect} from "@playwright/test";
 import {mockLoincLookupData, mockUcumLookupData, mockSnomedLookupData, mockUnitLookupData} from "./mock-lookup-data";
+import {PWUtils} from "../pw-utils";
 
 const LOINC_SEARCH = /loinc_items\/v3\/search.*terms=.*/;
 const ANSWER_OPTION_UCUM_SEARCH = /ucum\/v3\/search\?terms=.*/;
@@ -112,19 +113,25 @@ export class MainPO {
   }
 
 
-/**
- * Clear session storage.
- */
+  /**
+   * Clear the browser storage of the app: localStorage, sessionStorage, and the IndexedDB
+   * database of the autosaved form. The app closes the database when it is deleted.
+   */
   async clearSession() {
-    await this._page.evaluate(() => {
+    await this._page.evaluate(async (dbName) => {
       try {
         window.localStorage.clear();
         window.sessionStorage.clear();
+        await new Promise<void>((resolve, reject) => {
+          const request = indexedDB.deleteDatabase(dbName);
+          request.onsuccess = () => resolve();
+          request.onerror = () => reject(request.error);
+        });
       }
       catch (e) {
-        console.log(`Local storage or session storage not accessible: ${e.message}`);
+        console.log(`Browser storage not accessible: ${e.message}`);
       }
-    });
+    }, PWUtils.AUTOSAVE_DB_NAME);
   }
 
   /**

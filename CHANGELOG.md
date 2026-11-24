@@ -6,7 +6,7 @@ This project follows [Semantic Versioning](http://semver.org/).
 ### Added
 - Contained Binary resources, such as images, audio and video. The Add menu of
   the form-level Contained resources table has an "Upload a binary" choice,
-  which adds a local file of up to 2 MB as a contained Binary.
+  which adds a local file of up to 10 MB as a contained Binary.
   - The ID is generated from the file name, made unique if needed, and can be
     changed in a review dialog before the file is added. The content type is
     the browser-reported file type, or `application/octet-stream`.
@@ -25,9 +25,16 @@ This project follows [Semantic Versioning](http://semver.org/).
     so contained images are not rendered from STU3 output.
   - No version compatibility warnings are shown for Binary resources.
 - A warning is shown when the form cannot be saved automatically in the
-  browser's local storage, for example when storage is full.
+  browser's storage, for example when storage is full.
 
 ### Changed
+- The form is saved automatically in the browser's IndexedDB instead of local
+  storage, so that forms with large contained Binary resources, beyond the
+  5 MB limit of local storage, can be restored. A form saved in local storage
+  by an earlier version is moved to IndexedDB when the form builder loads. If
+  IndexedDB is not available, local storage is still used. The accepted terms
+  of use are still kept in local and session storage. The home page of other
+  open form builder tabs offers to restore a form as soon as it is saved.
 - The form-level Contained resources table no longer has a Status column, and
   long values no longer widen it past the right margin of the page.
 

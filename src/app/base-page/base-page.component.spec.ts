@@ -6,6 +6,7 @@ import {FormService} from '../services/form.service';
 import {ExtensionCardinalityService} from '../services/extension-cardinality.service';
 import {NgbModal} from '@ng-bootstrap/ng-bootstrap';
 import {ContainedResourceService} from '../services/contained-resource.service';
+import {Util} from '../lib/util';
 
 describe('BasePageComponent', () => {
   let component: BasePageComponent;
@@ -80,15 +81,38 @@ describe('BasePageComponent', () => {
     it('should restore the autosaved form, then show the autosaved step', async () => {
       component.startOption = 'from_autosave';
       const savedForm = {resourceType: 'Questionnaire', status: 'draft', title: 'Saved'} as any;
-      spyOn(formService, 'autoLoad').and.returnValue('item-editor');
+      const reloadAutoSaved = spyOn(formService, 'reloadAutoSaved').and.resolveTo();
+      const autoLoad = spyOn(formService, 'autoLoad').and.returnValue('item-editor');
       spyOn(formService, 'autoLoadForm').and.returnValue(savedForm);
       const setQuestionnaire = spyOn(component, 'setQuestionnaire').and.resolveTo(true);
       const setGuidingStep = spyOn(formService, 'setGuidingStep');
 
       await component.onContinue();
 
+      // The form autosaved by another tab is reloaded before it is restored.
+      expect(reloadAutoSaved).toHaveBeenCalledBefore(autoLoad);
       expect(setQuestionnaire).toHaveBeenCalledOnceWith(savedForm);
       expect(setGuidingStep).toHaveBeenCalledOnceWith('item-editor');
+    });
+
+    it('should check for a restorable form again only when the autosaved items change', () => {
+      const isDefaultForm = spyOn(component, 'isDefaultForm').and.callThrough();
+      formService.autoSave('fhirQuestionnaire', {resourceType: 'Questionnaire', status: 'draft', title: 'Saved'});
+
+      expect(component.hasRestorableForm()).toBeTrue();
+      expect(component.hasRestorableForm()).toBeTrue();
+      expect(isDefaultForm).toHaveBeenCalledTimes(1);
+
+      formService.autoSave('fhirQuestionnaire', null);
+
+      expect(component.hasRestorableForm()).toBeFalse();
+      expect(component.hasRestorableForm()).toBeFalse();
+      expect(isDefaultForm).toHaveBeenCalledTimes(1);
+
+      formService.autoSave('fhirQuestionnaire', Util.createDefaultForm());
+
+      expect(component.hasRestorableForm()).toBeFalse();
+      expect(isDefaultForm).toHaveBeenCalledTimes(2);
     });
 
     it('should show an error and stay on the home page if the autosaved form cannot be restored', async () => {
@@ -453,8 +477,8 @@ describe('BasePageComponent', () => {
       formService.windowOpenerUrl = 'https://parent.example.com/app';
       hostWindow = {postMessage: jasmine.createSpy('postMessage')};
       spyOn(formService, 'getHostWindow').and.returnValue(hostWindow as any);
-      // Keep the edits of these specs out of localStorage.
-      autoSaveSpy = spyOn(formService, 'autoSave');
+      // Keep the edits of these specs out of the autosave storage.
+      autoSaveSpy = spyOn(formService, 'autoSaveItems');
       closeSpy = spyOn(window, 'close');
       component.formValue = {resourceType: 'Questionnaire', status: 'draft', title: 'Edited'};
     });

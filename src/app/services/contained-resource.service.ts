@@ -93,9 +93,10 @@ export class ContainedResourceService {
 
   /**
    * Largest file, in bytes, that can be added as a contained Binary. Its base64 data is a
-   * third larger, and the whole form must fit in the browser's local storage for autosave.
+   * third larger, and the whole form is copied and serialized on each autosave, export, and
+   * update sent to the parent window, so larger files would make the editor less responsive.
    */
-  static readonly MAX_BINARY_FILE_SIZE = 2 * 1024 * 1024;
+  static readonly MAX_BINARY_FILE_SIZE = 10 * 1024 * 1024;
 
   /**
    * Valid FHIR resource id.

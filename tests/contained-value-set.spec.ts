@@ -421,9 +421,9 @@ test.describe('Contained resource versions in an imported Questionnaire', () => 
   test('keeps the imported version after a form-level edit', async ({page}) => {
     const titleField = page.locator('lfb-form-fields').getByLabel('Title', {exact: true});
     await titleField.fill('Edited title');
-    await PWUtils.waitUntilLocalStorageItemIsUpdated(page, 'fhirQuestionnaire', 'Edited title');
+    await PWUtils.waitUntilAutoSavedItemIsUpdated(page, 'fhirQuestionnaire', 'Edited title');
 
-    const records = await page.evaluate(() => JSON.parse(window.localStorage.getItem('containedResourceVersions')));
+    const records = await PWUtils.getAutoSavedItem(page, 'containedResourceVersions');
     expect(records).toEqual([{
       resourceType: 'Patient',
       id: 'patient-1',

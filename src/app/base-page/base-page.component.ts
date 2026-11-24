@@ -75,6 +75,9 @@ export class BasePageComponent implements OnInit, OnDestroy {
   editMenuTargetStep = 'item-editor';
   formFieldsRefreshToken = 0;
   private pauseFormFieldChanges = false;
+  // Cached result of hasRestorableForm(), and the autosave revision it was computed for.
+  private restorableForm = false;
+  private restorableFormRevision = -1;
 
   private formService = inject(FormService);
   private modelService = inject(SharedObjectService);
@@ -94,8 +97,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
    */
   constructor() {
     this.acResult = null;
-    const isAutoSaved = this.formService.isAutoSaved();
-    if(isAutoSaved && !this.isDefaultForm()) {
+    if(this.hasRestorableForm()) {
       this.startOption = 'from_autosave';
     }
 
@@ -464,6 +466,23 @@ export class BasePageComponent implements OnInit, OnDestroy {
   isAutoSaved() {
     return this.formService.isAutoSaved();
   }
+
+
+  /**
+   * Check whether an autosaved form, other than the default form, can be restored. The result
+   * is recomputed only when the autosaved items change, because restoring the form to compare
+   * it is expensive and the home page checks it on every change detection.
+   *
+   * @returns True if the autosaved form can be restored.
+   */
+  hasRestorableForm(): boolean {
+    const revision = this.formService.autoSaveRevision;
+    if(revision !== this.restorableFormRevision) {
+      this.restorableForm = this.formService.isAutoSaved() && !this.isDefaultForm();
+      this.restorableFormRevision = revision;
+    }
+    return this.restorableForm;
+  }
   /**
    * Check whether the schemas and LForms are loaded, so that a questionnaire can be loaded.
    * The Continue button of the home page is disabled until then.
@@ -484,6 +503,8 @@ export class BasePageComponent implements OnInit, OnDestroy {
       return;
     }
     if(this.startOption === 'from_autosave') {
+      // Restore the latest form, which another tab may have autosaved.
+      await this.formService.reloadAutoSaved();
       let state = this.formService.autoLoad('state');
       state = Util.isGuidingStep(state) ? state : 'fl-editor';
       state = state === 'home' ? 'fl-editor' : state;

@@ -40,6 +40,9 @@ export class PWUtils {
   }];
 
   static readonly typingDelayMs = 20;
+  // IndexedDB database and object store of the autosaved form; see AutosaveStorageService.
+  static readonly AUTOSAVE_DB_NAME = 'formbuilder';
+  static readonly AUTOSAVE_STORE_NAME = 'autosave';
 
   /**
    * Type a string with a consistent key delay.
@@ -163,16 +166,49 @@ export class PWUtils {
 
 
   /**
-   * Wait for local storage to update.
+   * Get an item of the form autosaved by the app in IndexedDB. The database is not created
+   * if it does not exist.
    * @param page - Browser page
-   * @param itemKey - window.localStorage item key.
-   * @param valueSubStr - A substring of item value to match.
+   * @param itemKey - Key of the autosaved item, e.g. 'fhirQuestionnaire'.
+   * @returns The item, or null if it is not stored.
    */
-  static async waitUntilLocalStorageItemIsUpdated(page: Page, itemKey: string, valueSubStr: string) {
-    await page.waitForFunction( ({key, match}) => {
-      const storedValue = window.localStorage.getItem(key)
-      return !!storedValue && storedValue.includes(match);
-    }, {key: itemKey, match: valueSubStr}, {polling: 600});
+  static async getAutoSavedItem(page: Page, itemKey: string): Promise<any> {
+    return page.evaluate(({dbName, storeName, key}) => new Promise((resolve, reject) => {
+      const request = indexedDB.open(dbName);
+      // Abort the creation of a missing database; the request then fails.
+      request.onupgradeneeded = () => request.transaction.abort();
+      request.onerror = () => resolve(null);
+      request.onsuccess = () => {
+        const db = request.result;
+        if(!db.objectStoreNames.contains(storeName)) {
+          db.close();
+          resolve(null);
+          return;
+        }
+        const get = db.transaction(storeName, 'readonly').objectStore(storeName).get(key);
+        get.onsuccess = () => {
+          db.close();
+          resolve(typeof get.result === 'string' ? JSON.parse(get.result) : null);
+        };
+        get.onerror = () => {
+          db.close();
+          reject(get.error);
+        };
+      };
+    }), {dbName: PWUtils.AUTOSAVE_DB_NAME, storeName: PWUtils.AUTOSAVE_STORE_NAME, key: itemKey});
+  }
+
+
+  /**
+   * Wait until the app autosaves an item containing the given text, e.g. after the 500 ms
+   * debounce of form changes.
+   * @param page - Browser page
+   * @param itemKey - Key of the autosaved item, e.g. 'fhirQuestionnaire'.
+   * @param valueSubStr - A substring of the item's JSON text to match.
+   */
+  static async waitUntilAutoSavedItemIsUpdated(page: Page, itemKey: string, valueSubStr: string) {
+    await expect.poll(async () => JSON.stringify(await PWUtils.getAutoSavedItem(page, itemKey)) ?? '',
+      {message: `Autosaved "${itemKey}" contains "${valueSubStr}"`}).toContain(valueSubStr);
   }
 
   /**

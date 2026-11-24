@@ -26,6 +26,7 @@ import {
   ContainedResourceService,
   ContainedResourceVersionRecord
 } from './contained-resource.service';
+import {AutosaveStorageService} from './autosave-storage.service';
 
 declare var LForms: any;
 
@@ -101,7 +102,6 @@ export class FormService {
     binary: true
   }
 
-  localStorageError: Error = null;
   // Whether the user was warned that autosave failed; see reportAutoSaveError().
   private autoSaveErrorReported = false;
   treeModel: TreeModel;
@@ -172,6 +172,7 @@ export class FormService {
   };
   private importService = inject(ImportQuestionnaireService);
   private containedResourceService = inject(ContainedResourceService);
+  private autosaveStorage = inject(AutosaveStorageService);
 
   constructor() {
   }
@@ -1708,15 +1709,17 @@ export class FormService {
 
 
   /**
-   * Save questionnaire in local storage, without Form Builder's internal fields, along with
+   * Autosave the questionnaire, without Form Builder's internal fields, along with
    * the version records of its contained resources. Also send the cleaned questionnaire
    * to the window opener.
    * @param fhirQ - Questionnaire, possibly including internal fields.
    */
   autoSaveForm(fhirQ: fhir.Questionnaire) {
     const cleanQuestionnaire = Util.convertToQuestionnaireJSON(fhirQ);
-    this.autoSave('fhirQuestionnaire', cleanQuestionnaire);
-    this.autoSave('containedResourceVersions', this.containedResourceService.getVersionRecords(fhirQ));
+    this.autoSaveItems({
+      fhirQuestionnaire: cleanQuestionnaire,
+      containedResourceVersions: this.containedResourceService.getVersionRecords(fhirQ)
+    });
     this.notifyWindowOpener({type: 'updateQuestionnaire', questionnaire: cleanQuestionnaire});
   }
 
@@ -1791,52 +1794,44 @@ export class FormService {
 
 
   /**
-   * Store key, value to local storage. Checks the availability of storage before saving.
-   * If the value cannot be stored, e.g. because the form with its contained binary files
-   * exceeds the storage quota, the outdated stored value is removed, so that it is not
-   * restored later, and the user is warned once until a later save succeeds.
-   * @param key - Key for storage.
-   * @param value - Object or string to store.
+   * Store an item of the autosaved form (see AutosaveStorageService).
+   * @param key - Key of the item.
+   * @param value - Object or string to store. A falsy value removes the item.
    */
   autoSave(key: string, value: any) {
-    if(this._storageAvailable('localStorage')) {
-      try {
-        if(value) {
-          if(key !== 'state' && value) {
-            // Non-state are objects
-            localStorage.setItem(key, JSON.stringify(value));
-          }
-          else {
-            // State is a string type.
-            localStorage.setItem(key, value);
-          }
-        }
-        else {
-          localStorage.removeItem(key);
-        }
-        if(key === 'fhirQuestionnaire') {
-          this.autoSaveErrorReported = false;
-        }
-      }
-      catch(error) {
-        this.reportAutoSaveError(key, error);
-      }
-    }
-    else {
-      console.error('Local storage not available!');
-    }
+    this.autoSaveItems({[key]: value});
   }
 
 
   /**
-   * Remove an item that could not be autosaved and warn the user, once until a later
-   * autosave of the questionnaire succeeds.
-   * @param key - Key of the item that could not be stored.
-   * @param error - Error thrown by the storage.
+   * Store items of the autosaved form together, in one transaction. They are written in the
+   * background; until then, autoLoad() returns the new values.
+   * If the items cannot be stored, e.g. because the form with its contained binary files
+   * exceeds the storage quota, they are removed from memory, so autoLoad() returns null for
+   * them, and the outdated stored items are removed, so that they are not restored later.
+   * Items that another tab stored meanwhile are kept and loaded instead.
+   * The user is warned once until a later save of the questionnaire succeeds.
+   * @param items - Objects or strings to store, by key. A falsy value removes the item.
    */
-  private reportAutoSaveError(key: string, error: unknown): void {
-    console.error(`Unable to autosave "${key}" in localStorage.`, error);
-    this.removeStorageItem('localStorage', key);
+  autoSaveItems(items: {[key: string]: any}) {
+    const changes: {[key: string]: any} = {};
+    Object.entries(items).forEach(([key, value]) => changes[key] = value || null);
+    this.autosaveStorage.setItems(changes).then(() => {
+      if('fhirQuestionnaire' in changes) {
+        this.autoSaveErrorReported = false;
+      }
+    }, (error) => this.reportAutoSaveError(Object.keys(changes), error));
+  }
+
+
+  /**
+   * Warn the user that the form could not be autosaved, once until a later autosave of the
+   * questionnaire succeeds. The storage has already removed the outdated items.
+   * @param keys - Keys of the items that could not be stored.
+   * @param error - Error reported by the storage.
+   */
+  private reportAutoSaveError(keys: string[], error: unknown): void {
+    console.error(`Unable to autosave ${keys.map((key) => `"${key}"`).join(', ')} in browser storage.`, error);
     if(this.autoSaveErrorReported) {
       return;
     }
@@ -1845,8 +1840,8 @@ export class FormService {
       (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
         error.code === 22 || error.code === 1014);
     const reason = quotaExceeded
-      ? 'The form is too large for the browser\'s local storage, for example because of large contained binary files.'
-      : `The browser's local storage reported an error: ${
+      ? 'The form is too large for the browser\'s storage, for example because of large contained binary files.'
+      : `The browser's storage reported an error: ${
         this.containedResourceService.escapeHtml(error instanceof Error ? error.message : String(error))}`;
     this.showMessage(
       'Form not saved automatically',
@@ -1858,69 +1853,44 @@ export class FormService {
 
 
   /**
-   * Retrieve an item from local storage
-   * @param key - Key of the item to retrieve
+   * Retrieve an item of the autosaved form.
+   * @param key - Key of the item to retrieve.
+   * @returns A copy of the item, or null if it is not stored.
    */
   autoLoad(key: string): any {
-    let ret: any = null;
-    if(this._storageAvailable('localStorage')) {
-      const str = localStorage.getItem(key);
-      if(str) {
-        if(key !== 'state') {
-          ret = JSON.parse(str);
-        }
-        else {
-          ret = str;
-        }
-      }
-    }
-    else {
-      console.error('Local storage not available!');
-    }
-    return ret;
+    return this.autosaveStorage.get(key);
   }
 
 
   /**
-   * Test the storage for availability
-   * @param type - localStorage | sessionStorage
-   * @return boolean
-   */
-  _storageAvailable(type: 'localStorage' | 'sessionStorage'): boolean {
-    let storage: any;
-    try {
-      storage = window[type];
-      const x = '__storage_test__';
-      storage.setItem(x, x);
-      storage.removeItem(x);
-      this.localStorageError = null;
-      return true;
-    }
-    catch(e) {
-      this.localStorageError = e;
-      return e instanceof DOMException && (
-          // everything except Firefox
-        e.code === 22 ||
-        // Firefox
-        e.code === 1014 ||
-        // test name field too, because code might not be present
-        // everything except Firefox
-        e.name === 'QuotaExceededError' ||
-        // Firefox
-        e.name === 'NS_ERROR_DOM_QUOTA_REACHED') &&
-        // acknowledge QuotaExceededError only if there's something already stored
-        (storage && storage.length !== 0);
-    }
-  }
-
-
-  /**
-   * Check if a questionnaire is saved in local storage.
+   * Check if a questionnaire is autosaved.
    *
-   * @returns True if a questionnaire is saved, false otherwise, including when local storage is not accessible.
+   * @returns True if a questionnaire is saved, false otherwise, including when browser storage is not accessible.
    */
   isAutoSaved(): boolean {
-    return !!this.getStorageItem('localStorage', 'fhirQuestionnaire');
+    return !!this.autosaveStorage.get('fhirQuestionnaire');
+  }
+
+
+  /**
+   * Get a number that changes whenever the autosaved items change, so that values derived
+   * from them, e.g. isAutoSaved(), can be cached.
+   *
+   * @returns Revision of the autosaved items.
+   */
+  get autoSaveRevision(): number {
+    return this.autosaveStorage.revision;
+  }
+
+
+  /**
+   * Reload the autosaved items, after the pending autosaves, e.g. to restore a form autosaved
+   * by another tab of the app.
+   *
+   * @returns Promise resolved when the items are reloaded.
+   */
+  reloadAutoSaved(): Promise<void> {
+    return this.autosaveStorage.reload();
   }
 
   /**

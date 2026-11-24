@@ -178,7 +178,7 @@ test.describe('home page while LForms is loading', () => {
     await new MainPO(page).loadFLPage();
     const titleField = page.locator('lfb-form-fields').getByLabel('Title', {exact: true});
     await titleField.fill('Saved before reload');
-    await PWUtils.waitUntilLocalStorageItemIsUpdated(page, 'fhirQuestionnaire', 'Saved before reload');
+    await PWUtils.waitUntilAutoSavedItemIsUpdated(page, 'fhirQuestionnaire', 'Saved before reload');
 
     // Hold the LForms files, which lforms-loader fetches from .../lforms-versions/..., until released.
     let releaseLForms: () => void;
@@ -199,5 +199,63 @@ test.describe('home page while LForms is loading', () => {
     await expect(page.getByRole('status').filter({hasText: 'Loading'})).toHaveCount(0);
     await continueButton.click();
     await expect(titleField).toHaveValue('Saved before reload');
+  });
+});
+
+test.describe('autosaved form', () => {
+  test('moves a form autosaved in localStorage by an earlier version to IndexedDB, and restores it', async ({page}) => {
+    const legacyKeys = ['fhirQuestionnaire', 'containedResourceVersions', 'state'];
+    const legacyForm = {
+      resourceType: 'Questionnaire',
+      status: 'draft',
+      title: 'Saved in localStorage',
+      item: [{linkId: 'q1', type: 'string', text: 'Legacy question'}]
+    };
+    await page.goto('/');
+    const mainPO = new MainPO(page);
+    await mainPO.loadHomePage();
+    await page.evaluate((form) => {
+      window.localStorage.setItem('fhirQuestionnaire', JSON.stringify(form));
+      window.localStorage.setItem('containedResourceVersions', '[]');
+      window.localStorage.setItem('state', 'item-editor');
+    }, legacyForm);
+
+    await page.reload();
+    await mainPO.assertLFormsLoaded();
+
+    expect(await page.evaluate((keys) => keys.map((key) => window.localStorage.getItem(key)), legacyKeys))
+      .toEqual([null, null, null]);
+    expect(await PWUtils.getAutoSavedItem(page, 'fhirQuestionnaire')).toEqual(legacyForm);
+    expect(await PWUtils.getAutoSavedItem(page, 'containedResourceVersions')).toEqual([]);
+    expect(await PWUtils.getAutoSavedItem(page, 'state')).toBe('item-editor');
+    await page.getByLabel('Would you like to start from where you left off before?').click();
+    await page.getByRole('button', {name: 'Continue'}).click();
+    await expect(page.getByLabel('Question text', {exact: true})).toHaveValue('Legacy question');
+  });
+
+  test('offers to restore a form that another tab autosaves after this tab is loaded', async ({page, context}) => {
+    await page.goto('/');
+    const mainPO = new MainPO(page);
+    await mainPO.loadHomePage();
+    const restoreOption = page.getByLabel('Would you like to start from where you left off before?');
+    await expect(page.getByLabel('Start from scratch')).toBeVisible();
+    await expect(restoreOption).toHaveCount(0);
+
+    // The terms of use accepted in the first tab are remembered in localStorage.
+    const otherTab = await context.newPage();
+    await otherTab.goto('/');
+    const otherPO = new MainPO(otherTab);
+    await otherPO.assertLFormsLoaded();
+    await otherTab.getByLabel('Start from scratch').click();
+    await otherTab.getByRole('button', {name: 'Continue'}).click();
+    await otherPO.titleLocator.fill('Saved by another tab');
+    await PWUtils.waitUntilAutoSavedItemIsUpdated(otherTab, 'fhirQuestionnaire', 'Saved by another tab');
+
+    // The first tab offers the form without being reloaded or focused.
+    await expect(restoreOption).toBeVisible();
+    await restoreOption.click();
+    await page.getByRole('button', {name: 'Continue'}).click();
+    await expect(mainPO.titleLocator).toHaveValue('Saved by another tab');
+    await otherTab.close();
   });
 });

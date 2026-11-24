@@ -41,8 +41,8 @@ test.describe('item-level fields', () => {
     await expect(page.getByLabel('Question text', {exact: true})).toHaveValue('Vital signs, weight and height panel');
   });
 
-  test('should import help text item from file and localstorage', async ({page, browser}) => {
-    const newHelpText = 'testing help text from localstorage';
+  test('should import help text item from file and the autosaved form', async ({page, browser}) => {
+    const newHelpText = 'testing help text from the autosaved form';
     const helpTextInputEl = page.getByLabel('Help text', {exact: true});
     const helpString = /^A <b>plain<\/b> text instruction/;
     await PWUtils.uploadFile(page, 'help-text-sample1.json', true);
@@ -55,10 +55,10 @@ test.describe('item-level fields', () => {
 
     await helpTextInputEl.clear();
     await helpTextInputEl.fill(newHelpText);
-    // Capture local storage to initiate next session with it.
-    // Wait until debounce time (500ms) before capturing the local storage.
-    await PWUtils.waitUntilLocalStorageItemIsUpdated(page, 'fhirQuestionnaire', newHelpText);
-    const sState = await page.context().storageState();
+    // Capture the browser storage, including the autosaved form in IndexedDB, to initiate next session with it.
+    // Wait until debounce time (500ms) before capturing the storage.
+    await PWUtils.waitUntilAutoSavedItemIsUpdated(page, 'fhirQuestionnaire', newHelpText);
+    const sState = await page.context().storageState({indexedDB: true});
     const context = await browser.newContext({storageState: sState});
     page = await context.newPage();
     await page.goto('/');

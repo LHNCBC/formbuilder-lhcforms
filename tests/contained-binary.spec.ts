@@ -221,15 +221,37 @@ test.describe('Contained Binary resources', () => {
       expect(questionnaire.contained).toBeUndefined();
     });
 
-    test('rejects a file larger than 2 MB', async ({page}) => {
-      await chooseBinaryFile(page, 'large.mp4', 'video/mp4', Buffer.alloc(2 * 1024 * 1024 + 1));
+    test('rejects a file larger than 10 MB', async ({page}) => {
+      await chooseBinaryFile(page, 'large.mp4', 'video/mp4', Buffer.alloc(10 * 1024 * 1024 + 1));
 
       const errorDialog = page.getByRole('dialog', {name: 'Unable to add binary file'});
       await expect(errorDialog).toContainText(
-        'The file "large.mp4" is larger than 2 MB, the largest size that can be added as a contained resource.'
+        'The file "large.mp4" is larger than 10 MB, the largest size that can be added as a contained resource.'
       );
       await errorDialog.getByRole('button', {name: 'Close'}).last().click();
       await expect(getContainedTable(page).locator('tbody > tr')).toHaveCount(0);
+    });
+
+    test('autosaves and restores a form larger than 5 MB', async ({page}) => {
+      test.slow();
+      // Three 2 MB files exceed the 5 MB quota of localStorage.
+      for(const [index, name] of ['first.mp4', 'second.mp4', 'third.mp4'].entries()) {
+        await addBinaryFile(page, name, 'video/mp4', Buffer.alloc(2 * 1024 * 1024, index + 1));
+      }
+      await expect.poll(async () =>
+        (await PWUtils.getAutoSavedItem(page, 'fhirQuestionnaire'))?.contained?.length).toBe(3);
+      const saved = await PWUtils.getAutoSavedItem(page, 'fhirQuestionnaire');
+      expect(JSON.stringify(saved).length).toBeGreaterThan(5 * 1024 * 1024);
+      await expect(page.getByRole('dialog', {name: 'Form not saved automatically'})).toHaveCount(0);
+
+      await page.reload();
+      await new MainPO(page).assertLFormsLoaded();
+      await page.getByLabel('Would you like to start from where you left off before?').click();
+      await page.getByRole('button', {name: 'Continue'}).click();
+
+      await expect.poll(async () => (await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).contained
+        ?.map((resource: any) => [resource.id, resource.data?.length]))
+        .toEqual(saved.contained.map((resource: any) => [resource.id, resource.data.length]));
     });
 
     test('edits the id after a warning', async ({page}) => {
