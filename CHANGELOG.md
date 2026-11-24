@@ -7,15 +7,6 @@ This project follows [Semantic Versioning](http://semver.org/).
 - Contained Binary resources, such as images, audio and video. The Add menu of
   the form-level Contained resources table has an "Upload a binary" choice,
   which adds a local file of up to 10 MB as a contained Binary.
-  - The ID is generated from the file name, made unique if needed, and can be
-    changed in a review dialog before the file is added. The content type is
-    the browser-reported file type, or `application/octet-stream`.
-  - Binary resources can be viewed, replaced and deleted. The ID can be edited
-    after a warning that references to the old ID are not updated; a new ID is
-    saved only if it is valid and unique, and the old ID is not referenced. The
-    file can be replaced in place, keeping the same ID. The view shows the ID,
-    content type and size, previews image, audio and video content, and can
-    download the file or the FHIR Binary Resource as JSON.
   - The table summary shows the size and content type.
   - Deleting a resource is blocked while an XHTML `src` or `href` attribute
     refers to it, e.g. an image in a rendering-xhtml extension, in help text, or
@@ -23,7 +14,6 @@ This project follows [Semantic Versioning](http://semver.org/).
   - `Binary.content` (STU3) is converted to `Binary.data` (R4 and R5) on import,
     and back on STU3 export. LHC-Forms renders images only from `Binary.data`,
     so contained images are not rendered from STU3 output.
-  - No version compatibility warnings are shown for Binary resources.
 - A warning is shown when the form cannot be saved automatically in the
   browser's storage, for example when storage is full.
 
@@ -33,10 +23,7 @@ This project follows [Semantic Versioning](http://semver.org/).
   5 MB limit of local storage, can be restored. A form saved in local storage
   by an earlier version is moved to IndexedDB when the form builder loads. If
   IndexedDB is not available, local storage is still used. The accepted terms
-  of use are still kept in local and session storage. The home page of other
-  open form builder tabs offers to restore a form as soon as it is saved.
-- The form-level Contained resources table no longer has a Status column, and
-  long values no longer widen it past the right margin of the page.
+  of use are still kept in local and session storage. 
 
 ### Removed
 - The unused Cypress test suite and its configuration. End-to-end tests use
