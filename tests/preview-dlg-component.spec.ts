@@ -4,7 +4,150 @@ import path from 'path';
 import {MainPO} from "./po/main-po";
 import {PWUtils} from "./pw-utils";
 
+test.use({launchOptions: {
+  slowMo: 50,
+  ignoreDefaultArgs: ['--hide-scrollbars'],
+  args: ['--disable-features=OverlayScrollbar,FluentOverlayScrollbar']
+}});
+
 test.describe('preview-dlg-component.spec.ts', () => {
+
+  test.describe('with classic scrollbars', () => {
+    test('should show a compact restriction warning and expand details with one scrollbar', async ({page}, testInfo) => {
+      await page.goto('/');
+      await new MainPO(page).loadFLPage();
+      const extension = (name: string, value: object) => ({url: `http://hl7.org/fhir/StructureDefinition/${name}`, ...value});
+      const questionnaire = {
+        resourceType: 'Questionnaire', status: 'draft', title: 'Many restriction issues',
+        item: [{linkId: 'details', text: 'Details', type: 'group', item: [
+          {linkId: 'size', text: 'Attachment', type: 'attachment', extension: [extension('maxSize', {valueDecimal: '-1 MB'})]},
+          {linkId: 'length', text: 'Name', type: 'string', maxLength: 2, extension: [extension('minLength', {valueInteger: 5})]},
+          ...Array.from({length: 18}, (_, index) => ({
+            linkId: `pattern-${index}`, text: `Reference ${index}`, type: 'string',
+            extension: [extension('regex', {valueString: '[abc'})]
+          }))
+        ]}]
+      };
+      await page.locator('input[type="file"]').setInputFiles({
+        name: 'many-restriction-issues.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(questionnaire))
+      });
+      await page.getByRole('dialog', {name: 'Review restriction issues', exact: true})
+        .getByRole('button', {name: 'Continue import'}).click();
+      await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue(questionnaire.title);
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await PWUtils.clickMenuBarButton(page, 'Preview');
+        const preview = page.locator('lfb-preview-dlg');
+        const warning = preview.locator('.preview-restriction-warning');
+        const renderedTab = preview.getByRole('tab', {name: 'Rendered Form', exact: true});
+        await expect(preview).toBeVisible();
+        // Preview remembers the JSON tab selected during the previous iteration.
+        await renderedTab.click();
+        await expect(page.locator('lfb-restriction-conflict-dlg')).toHaveCount(0);
+        await expect(warning).toHaveClass(/alert-warning/);
+        await expect(warning).toContainText('21 restriction issues.');
+        await expect(warning).toContainText('Original values are retained and may affect Preview.');
+        const details = warning.locator('#previewRestrictionIssues');
+        const toggle = warning.getByRole('button');
+        await expect(toggle).toHaveText('Show issues');
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        await expect(details).toBeHidden();
+        await expect(renderedTab).toBeInViewport();
+        const collapsedHeight = (await warning.boundingBox()).height;
+        expect(collapsedHeight).toBeLessThan(100);
+        if (attempt === 0) await page.screenshot({path: testInfo.outputPath('preview-warning-collapsed.png')});
+        await toggle.click();
+        await expect(toggle).toHaveText('Hide issues');
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        await expect(details).toBeVisible();
+        await expect(warning.locator('.table-responsive')).toHaveCSS('overflow-y', 'hidden');
+        await expect(warning.locator('tbody tr')).toHaveCount(21);
+        await expect(warning).toContainText('The original values are retained in this preview.');
+        await expect(warning).toContainText('Some values are not valid FHIR.');
+        await expect(warning).toContainText('These errors may affect how the form behaves in Preview.');
+        await expect(warning).toContainText('Maximum size cannot be negative.');
+        await expect(warning).toContainText('Maximum length must be greater than or equal to minimum length.');
+        await expect(warning).toContainText('Minimum length must be less than or equal to maximum length.');
+        await expect(warning).toContainText('Regex pattern is invalid.');
+        const warningBox = await warning.boundingBox();
+        const tabBox = await renderedTab.boundingBox();
+        expect(warningBox.y + warningBox.height).toBeLessThanOrEqual(tabBox.y);
+        const content = preview.locator('mat-dialog-content');
+        const verticalScrollers = () => preview.evaluate(el => Array.from(el.querySelectorAll('*'))
+          // CodeMirror keeps its typing textarea clipped inside a zero-height wrapper.
+          .filter((element: HTMLElement) => !element.matches('.CodeMirror textarea')
+            // Inactive tabs preserve their editors, including offscreen scroll containers.
+            && !element.closest('[role="tabpanel"][aria-hidden="true"]')
+            && element.clientWidth > 1 && element.clientHeight > 1
+            && element.scrollHeight > element.clientHeight
+            && ['auto', 'scroll'].includes(getComputedStyle(element).overflowY))
+          .map(element => element.tagName));
+        await expect.poll(verticalScrollers).toEqual(['MAT-DIALOG-CONTENT']);
+        await warning.getByText('linkId: pattern-17', {exact: true}).scrollIntoViewIfNeeded();
+        await expect(warning.getByText('linkId: pattern-17', {exact: true})).toBeInViewport();
+        await expect.poll(() => content.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+        await toggle.click();
+        await expect(details).toBeHidden();
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        await expect(renderedTab).toBeInViewport();
+        await preview.getByRole('tab', {name: 'Questionnaire JSON', exact: true}).click();
+        await expect(preview.locator('.CodeMirror')).toBeVisible();
+        await expect(details).toBeHidden();
+        await toggle.focus();
+        await page.keyboard.press('Space');
+        await expect(details).toBeVisible();
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        // The warning itself must not introduce nested vertical scrolling.
+        await expect(warning.locator('.table-responsive')).toHaveCSS('overflow-y', 'hidden');
+        await preview.getByRole('button', {name: 'Copy questionnaire to clipboard'}).click();
+        expect(JSON.parse(await PWUtils.getClipboardContent(page)).item).toEqual(questionnaire.item);
+        await content.evaluate(el => el.scrollTop = 0);
+        if (attempt === 0) await page.screenshot({path: testInfo.outputPath('preview-warning-expanded.png')});
+        await preview.getByRole('button', {name: 'Close', exact: true}).click();
+        await expect(preview).toHaveCount(0);
+      }
+    });
+  });
+
+  test('should render a bounded JSON viewport for a large questionnaire and copy the complete document', async ({page}) => {
+    await page.goto('/');
+    await new MainPO(page).loadFLPage();
+    const questionnaire = {
+      resourceType: 'Questionnaire', status: 'draft', title: 'Large JSON preview',
+      item: Array.from({length: 1000}, (_, index) => ({
+        linkId: `question-${index}`, text: `Question ${index}`, type: 'string', maxLength: 40
+      }))
+    };
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'large-preview.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(questionnaire))
+    });
+    await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue(questionnaire.title);
+    await PWUtils.clickMenuBarButton(page, 'Preview');
+    const preview = page.locator('lfb-preview-dlg');
+    await preview.getByRole('tab', {name: 'Questionnaire JSON', exact: true}).click();
+    for (const version of ['R4', 'R5']) {
+      await preview.getByRole('tab', {name: `${version} Version`, exact: true}).click();
+      const editor = preview.locator('.CodeMirror');
+      await expect(editor).toHaveCount(1);
+      await expect(editor).toBeVisible();
+      const dimensions = await editor.evaluate((element: any) => ({
+        documentLines: element.CodeMirror.lineCount(),
+        renderedLines: element.querySelectorAll('.CodeMirror-line').length,
+        height: element.getBoundingClientRect().height,
+        dialogHeight: element.closest('mat-dialog-content').getBoundingClientRect().height
+      }));
+      expect(dimensions.documentLines).toBeGreaterThan(6000);
+      expect(dimensions.renderedLines).toBeLessThan(200);
+      expect(dimensions.height).toBeGreaterThan(0);
+      expect(dimensions.height).toBeLessThanOrEqual(dimensions.dialogHeight);
+      await editor.evaluate((element: any) => element.CodeMirror.scrollIntoView({
+        line: element.CodeMirror.lineCount() - 1, ch: 0
+      }));
+      await expect.poll(() => editor.evaluate((element: any) => element.CodeMirror.getViewport().from)).toBeGreaterThan(1000);
+      await preview.getByRole('button', {name: 'Copy questionnaire to clipboard'}).click();
+      expect(JSON.parse(await PWUtils.getClipboardContent(page)).item).toEqual(questionnaire.item);
+    }
+  });
 
   test.describe('Run validations', () => {
     let mainPO: MainPO;

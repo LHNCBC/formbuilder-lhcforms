@@ -1,0 +1,94 @@
+{
+  "resourceType": "Questionnaire",
+  "status": "draft",
+  "title": "Restriction primitive metadata",
+  "item": [
+    {
+      "linkId": "reference",
+      "text": "Reference",
+      "type": "string",
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/regex",
+          "id": "regex",
+          "valueString": "^[A-Z]+$",
+          "_valueString": {"id": "primitive-metadata"}
+        },
+        {
+          "url": "https://example.org/StructureDefinition/note",
+          "valueString": "Keep this value",
+          "_valueString": {
+            "id": "note-metadata",
+            "extension": [{
+              "url": "https://example.org/StructureDefinition/primitive-note",
+              "valueString": "Keep this nested extension",
+              "_valueString": {"id": "nested-primitive-metadata"}
+            }]
+          }
+        },
+        {
+          "url": "https://example.org/StructureDefinition/flag",
+          "valueBoolean": false,
+          "_valueBoolean": {"id": "boolean-metadata"}
+        }
+      ]
+    },
+    {
+      "linkId": "score",
+      "text": "Score",
+      "type": "integer",
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/minValue",
+          "valueInteger": 0,
+          "_valueInteger": {"id": "minimum-metadata"}
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/maxValue",
+          "valueInteger": 10,
+          "_valueInteger": {
+            "id": "maximum-metadata",
+            "extension": [{"url": "https://example.org/StructureDefinition/note", "valueString": "Keep maximum note"}]
+          }
+        }
+      ]
+    },
+    {
+      "linkId": "decimal",
+      "text": "Decimal score",
+      "type": "decimal",
+      "extension": [{
+        "url": "http://hl7.org/fhir/StructureDefinition/maxValue",
+        "valueDecimal": 2.1,
+        "_valueDecimal": {"id": "decimal-metadata"}
+      }]
+    },
+    {
+      "linkId": "file",
+      "text": "Report",
+      "type": "attachment",
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/maxSize",
+          "valueDecimal": 1024,
+          "_valueDecimal": {"id": "size-metadata"}
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/mimeType",
+          "id": "pdf",
+          "valueCode": "application/pdf",
+          "_valueCode": {"id": "pdf-metadata"}
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/mimeType",
+          "id": "png",
+          "valueCode": "image/png",
+          "_valueCode": {
+            "id": "png-metadata",
+            "extension": [{"url": "https://example.org/StructureDefinition/note", "valueString": "Keep PNG note"}]
+          }
+        }
+      ]
+    }
+  ]
+}

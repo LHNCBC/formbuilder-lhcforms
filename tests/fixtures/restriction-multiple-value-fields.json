@@ -1,0 +1,70 @@
+{
+  "resourceType": "Questionnaire",
+  "status": "draft",
+  "title": "Restrictions with multiple value fields",
+  "item": [
+    {
+      "linkId": "score",
+      "text": "Score",
+      "type": "integer",
+      "extension": [{
+        "url": "http://hl7.org/fhir/StructureDefinition/maxValue",
+        "id": "integer-maximum",
+        "valueDecimal": 20,
+        "valueInteger": 10
+      }]
+    },
+    {
+      "linkId": "decimal",
+      "text": "Decimal score",
+      "type": "decimal",
+      "extension": [{
+        "url": "http://hl7.org/fhir/StructureDefinition/maxValue",
+        "id": "decimal-maximum",
+        "valueInteger": 10,
+        "valueDecimal": 2.1
+      }]
+    },
+    {
+      "linkId": "pattern",
+      "text": "Reference",
+      "type": "string",
+      "extension": [{
+        "url": "http://hl7.org/fhir/StructureDefinition/regex",
+        "id": "regex",
+        "valueCode": "[a-z]+",
+        "valueString": "[A-Z]+"
+      }]
+    },
+    {
+      "linkId": "file",
+      "text": "Report",
+      "type": "attachment",
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/maxSize",
+          "id": "size",
+          "valueInteger": 2048,
+          "valueDecimal": 1024
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/mimeType",
+          "id": "first-mime",
+          "valueString": "image/png",
+          "valueCode": "application/pdf"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/mimeType",
+          "id": "valid-mime",
+          "valueCode": "text/plain"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/mimeType",
+          "id": "last-mime",
+          "valueCode": "image/png",
+          "valueString": "application/pdf"
+        }
+      ]
+    }
+  ]
+}

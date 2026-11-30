@@ -2,6 +2,8 @@ import {Component, OnInit, inject} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {FhirService} from '../../../services/fhir.service';
 import {LfbControlWidgetComponent} from '../lfb-control-widget/lfb-control-widget.component';
+import {RestrictionValidationService} from '../../../services/restriction-validation.service';
+import {RestrictionNumericUtil} from '../../restriction-numeric-util';
 
 /**
  * A size unit option used by the "Maximum size" restriction helper.
@@ -19,11 +21,10 @@ interface SizeUnit {
  * every operator (maxLength, minLength, regex, minValue, maxValue, maxSize, mimeType).
  * This widget inspects the sibling `operator` value and adapts its rendering:
  *
- *  - `maxSize`  -> a numeric input plus a Bytes/KB/MB/GB unit selector. The value is
- *                  always stored (and exported) in bytes, so authors can enter a size in
- *                  a friendly unit without having to compute the byte count themselves.
+ *  - `maxSize`  -> text plus a Bytes/KB/MB/GB unit selector. Valid sizes are stored
+ *                  in bytes. Invalid text retains its unit for correction or export.
  *  - `mimeType` -> a text input backed by common suggestions and validated against the
- *                  IANA media type registry before it is stored.
+ *                  IANA media type registry. Invalid values are retained for correction.
  *  - anything else -> a plain text input, preserving the previous default behavior for
  *                  string/number restrictions.
  */
@@ -33,14 +34,14 @@ interface SizeUnit {
   template: `
     @if (isMaxSize) {
       <div class="restrictions-value-size">
-        <input type="number" min="0" step="any"
+        <input type="text" inputmode="decimal"
                name="{{name}}_size"
                [attr.id]="id"
                class="form-control form-control-sm restrictions-value-size__number"
                [attr.placeholder]="'Max size'"
-               [class.is-invalid]="maxSizeInvalid"
-               [attr.aria-invalid]="maxSizeInvalid ? 'true' : null"
-               [attr.aria-describedby]="maxSizeInvalid ? id + '_max_size_error' : null"
+               [class.invalid]="!!restrictionError"
+               [attr.aria-invalid]="restrictionError ? 'true' : null"
+               [attr.aria-describedby]="restrictionError ? formProperty.parent.canonicalPathNotation + '.err' : null"
                [disabled]="isValueDisabled"
                [ngModel]="sizeValue"
                [ngModelOptions]="{standalone: true}"
@@ -57,22 +58,17 @@ interface SizeUnit {
             <option [ngValue]="unit.value">{{unit.label}}</option>
           }
         </select>
-        @if (maxSizeInvalid) {
-          <div class="invalid-feedback d-block" [attr.id]="id + '_max_size_error'" role="alert">
-            Enter a finite, non-negative maximum size.
-          </div>
-        }
       </div>
     } @else {
       <input type="text"
              name="{{name}}"
              [attr.id]="id"
              class="form-control form-control-sm"
-             [class.is-invalid]="isMimeType && mimeTypeInvalid"
+             [class.invalid]="!!restrictionError"
              [attr.placeholder]="schema.placeholder || null"
              [attr.list]="isMimeType ? id + '_mime' : null"
-             [attr.aria-invalid]="isMimeType && mimeTypeInvalid ? 'true' : null"
-             [attr.aria-describedby]="isMimeType && mimeTypeInvalid ? id + '_mime_error' : null"
+             [attr.aria-invalid]="restrictionError ? 'true' : null"
+             [attr.aria-describedby]="restrictionError ? formProperty.parent.canonicalPathNotation + '.err' : null"
              [disabled]="isValueDisabled"
              [ngModel]="textValue"
              [ngModelOptions]="{standalone: true}"
@@ -83,11 +79,6 @@ interface SizeUnit {
             <option [value]="mime"></option>
           }
         </datalist>
-        @if (mimeTypeInvalid) {
-          <div class="invalid-feedback" [attr.id]="id + '_mime_error'" role="alert">
-            Enter a valid IANA-registered MIME type, such as application/pdf.
-          </div>
-        }
       }
     }
   `,
@@ -104,13 +95,17 @@ interface SizeUnit {
       border-top-right-radius: 0;
       border-bottom-right-radius: 0;
     }
+    .restrictions-value-size__number.invalid {
+      /* Keep the error outline above the adjoining unit selector. */
+      position: relative;
+      z-index: 1;
+    }
     .restrictions-value-size__unit {
       width: auto;
       margin-left: -1px;
       border-top-left-radius: 0;
       border-bottom-left-radius: 0;
     }
-    .restrictions-value-size .invalid-feedback { grid-column: 1 / -1; }
   `]
 })
 export class RestrictionsValueComponent extends LfbControlWidgetComponent implements OnInit {
@@ -153,10 +148,18 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
   isMaxSize = false;
   isMimeType = false;
   sizeUnit = 'KB';
-  sizeValue: number | null = null;
+  sizeValue: string | number | null = null;
   textValue = '';
   maxSizeInvalid = false;
   mimeTypeInvalid = false;
+
+  /**
+   * Get the first restriction validation message associated with the value editor.
+   * @returns Original message of the first matching restriction error, or null when the message is absent or empty.
+   */
+  get restrictionError(): string | null {
+    return this.errors?.find(error => RestrictionValidationService.ERROR_CODES.includes(error.code))?.originalMessage || null;
+  }
 
   // Guard to avoid re-syncing the UI from value changes that this widget itself made.
   private selfUpdating = false;
@@ -178,9 +181,13 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
     return !!this.schema.readOnly || !this.currentOperator || invalidAttachmentOperator;
   }
 
-  /** Initialize the operator-specific editor and keep it synchronized with the form model. */
+  /**
+   * Initialize the operator-specific editor, subscribe to validation errors, and keep its
+   * state synchronized with question type, operator, and form value changes.
+   */
   ngOnInit(): void {
     super.ngOnInit();
+    this.subscribeToErrors();
 
     const operatorProperty = this.formProperty.parent?.getProperty('operator');
     this.currentOperator = operatorProperty?.value;
@@ -206,6 +213,7 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
         // guard skips the initial (undefined -> operator) assignment so values loaded
         // from an existing questionnaire are preserved.
         if (previousOperator && operator !== previousOperator) {
+          this.clearOriginalField();
           this.setValueGuarded(null);
         }
         this.syncFromModel();
@@ -237,7 +245,7 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
 
   /**
    * Populate the local UI models from the current stored value.
-   * For `maxSize`, the stored value is bytes; convert it to a friendly value + unit.
+   * For `maxSize`, display valid bytes in a friendly unit or restore invalid text and its unit.
    */
   private syncFromModel(): void {
     const value = this.formProperty.value;
@@ -248,16 +256,14 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
         // Keep the currently selected unit so the dropdown does not jump around.
       }
       else {
-        const bytes = Number(value);
-        this.maxSizeInvalid = !Number.isFinite(bytes) || bytes < 0;
+        this.maxSizeInvalid = !!RestrictionNumericUtil.issue('attachment', 'maxSize', value);
         if(this.maxSizeInvalid) {
-          this.sizeValue = bytes;
-          // Preserve the invalid value for correction, but do not retain it in
-          // the restriction model or export it as a FHIR valueDecimal.
-          this.setValueGuarded(null);
+          const original = RestrictionNumericUtil.splitSize(value);
+          this.sizeValue = original.text;
+          this.sizeUnit = original.unit;
           return;
         }
-        const best = RestrictionsValueComponent.bytesToBestUnit(bytes);
+        const best = RestrictionsValueComponent.bytesToBestUnit(Number(value));
         this.sizeValue = best.value;
         this.sizeUnit = best.unit;
       }
@@ -265,13 +271,12 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
       this.textValue = value === null || value === undefined ? '' : `${value}`;
       if (this.isMimeType) {
         const normalizedValue = this.textValue.trim();
-        this.mimeTypeInvalid = normalizedValue !== '' &&
-          !this.fhirService.isValidMimeType(normalizedValue);
-        if (this.mimeTypeInvalid) {
-          // Preserve the invalid text for correction, but do not retain it in the
-          // restriction model or export it as a FHIR valueCode.
-          this.setValueGuarded(null);
-        } else if (normalizedValue !== this.textValue) {
+        this.mimeTypeInvalid = this.textValue !== '' &&
+          !this.fhirService.isValidMimeType(this.textValue);
+        // Loading an invalid value must not clear it or shift repeatable extension metadata.
+        if (!this.formProperty.parent?.getProperty('__$valueField')?.value &&
+          !this.formProperty.parent?.getProperty('__$valueType')?.value &&
+          !this.mimeTypeInvalid && normalizedValue !== this.textValue) {
           this.textValue = normalizedValue;
           this.setValueGuarded(normalizedValue === '' ? null : normalizedValue);
         }
@@ -283,8 +288,8 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
    * Handle a change to the numeric size value (max size in the selected unit).
    * @param value - Numeric value entered by the user.
    */
-  onSizeValueChange(value: number | null): void {
-    this.sizeValue = value === null || value === undefined || (value as any) === '' ? null : Number(value);
+  onSizeValueChange(value: string | number | null): void {
+    this.sizeValue = value === null || value === undefined || value === '' ? null : value;
     this.commitSize();
   }
 
@@ -302,32 +307,38 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
    * Convert the current size value + unit to bytes and store it on the form property.
    */
   private commitSize(): void {
-    let byteString: string | null = null;
-    this.maxSizeInvalid = false;
-    if (this.sizeValue !== null) {
-      const factor = RestrictionsValueComponent.factorFor(this.sizeUnit);
-      const bytes = this.sizeValue * factor;
-      this.maxSizeInvalid = !Number.isFinite(this.sizeValue) || this.sizeValue < 0 || !Number.isFinite(bytes);
-      if(!this.maxSizeInvalid) {
-        byteString = `${Math.round(bytes)}`;
-      }
-    }
+    const byteString = RestrictionNumericUtil.sizeToStored(this.sizeValue === null ? '' : String(this.sizeValue), this.sizeUnit);
+    this.maxSizeInvalid = !!RestrictionNumericUtil.issue('attachment', 'maxSize', byteString);
+    this.clearOriginalField();
     this.setValueGuarded(byteString);
   }
 
   /**
-   * Handle a change to the plain text value (all non-maxSize operators). MIME values
-   * are normalized and committed only when they are registered and syntactically valid.
+   * Clear imported field/type markers together with an explicit value, unit, or operator edit.
+   */
+  private clearOriginalField(): void {
+    for (const name of ['__$valueField', '__$valueType']) {
+      const original = this.formProperty.parent?.getProperty(name);
+      if(original?.value) original.setValue(null, true);
+    }
+  }
+
+  /**
+   * Handle a change to the plain text value (all non-maxSize operators). Valid MIME values
+   * are trimmed; invalid text remains available for correction and acknowledged export.
    * @param value - Text entered by the user.
    */
   onTextChange(value: string): void {
     this.textValue = value ?? '';
+    // An explicit edit corrects the value[x] field; unrelated changes retain the imported field.
+    // The value commit below updates the row with both changes together.
+    this.clearOriginalField();
     if (this.isMimeType) {
       const normalizedValue = this.textValue.trim();
-      this.mimeTypeInvalid = normalizedValue !== '' &&
-        !this.fhirService.isValidMimeType(normalizedValue);
+      this.mimeTypeInvalid = this.textValue !== '' &&
+        !this.fhirService.isValidMimeType(this.textValue);
       this.setValueGuarded(
-        normalizedValue === '' || this.mimeTypeInvalid ? null : normalizedValue
+        this.textValue === '' ? null : this.mimeTypeInvalid ? this.textValue : normalizedValue
       );
     } else {
       this.mimeTypeInvalid = false;

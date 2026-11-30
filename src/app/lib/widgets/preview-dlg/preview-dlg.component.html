@@ -4,6 +4,29 @@
   </button>
 </h2>
 <mat-dialog-content #dlgContent class="lfb-mat-tab-content">
+  @if (restrictionIssues.length) {
+    <ngb-alert type="warning" class="preview-restriction-warning mb-3 py-2"
+      [dismissible]="false" aria-labelledby="previewRestrictionIssuesTitle">
+      <div class="d-flex flex-wrap align-items-baseline gap-2">
+        <span>
+          <fa-icon [icon]="restrictionWarningIcon" class="me-1" aria-hidden="true" />
+          <strong id="previewRestrictionIssuesTitle">{{restrictionIssues.length}} restriction {{restrictionIssues.length === 1 ? 'issue' : 'issues'}}.</strong>
+          Original values are retained and may affect Preview.
+        </span>
+        <button type="button" class="btn btn-link btn-sm p-0"
+          [attr.aria-expanded]="showRestrictionIssues" aria-controls="previewRestrictionIssues"
+          (click)="showRestrictionIssues = !showRestrictionIssues">
+          {{showRestrictionIssues ? 'Hide issues' : 'Show issues'}}
+        </button>
+      </div>
+      <div id="previewRestrictionIssues" class="mt-2" [hidden]="!showRestrictionIssues">
+        <p>These questions have restriction errors. The original values are retained in this preview.
+          @if (hasNumericRestrictionIssues) { Some values are not valid FHIR. }</p>
+        <p>These errors may affect how the form behaves in Preview.</p>
+        <lfb-restriction-conflicts [conflicts]="restrictionIssues" />
+      </div>
+    </ngb-alert>
+  }
   <mat-tab-group [mat-stretch-tabs]="true" [preserveContent]="true" [selectedIndex]="activeTopLevelTabIndex"
     (selectedIndexChange)="onPreviewTabSelected($event)" (focusChange)="onPreviewTabFocused($event.index)"
     (focusout)="onPreviewTabsFocusOut($event)">

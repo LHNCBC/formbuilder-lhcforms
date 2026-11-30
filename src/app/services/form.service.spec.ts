@@ -29,6 +29,24 @@ describe('FormService', () => {
     expect(service.lformsVersion).toMatch(/^[0-9]+\.[0-9]+\.[0-9]+$/);
   });
 
+  it('should autosave inactive bounds but omit them from host draft messages', () => {
+    const input: any = {resourceType: 'Questionnaire', status: 'draft', item: [{
+      type: 'integer', linkId: 'q', answerOption: [{valueInteger: 5}], maxLength: 3,
+      extension: [{url: 'http://hl7.org/fhir/StructureDefinition/minValue', valueInteger: 20}]
+    }]};
+    const original = structuredClone(input);
+    const save = spyOn(service, 'autoSave');
+    const notify = spyOn(service, 'notifyWindowOpener');
+
+    service.autoSaveForm(input);
+
+    expect(save).toHaveBeenCalledWith('fhirQuestionnaire', original);
+    expect(notify).toHaveBeenCalledOnceWith({type: 'updateQuestionnaire', questionnaire: {
+      resourceType: 'Questionnaire', status: 'draft', item: [{type: 'integer', linkId: 'q', answerOption: [{valueInteger: 5}]}]
+    }});
+    expect(input).toEqual(original);
+  });
+
   it('notifies subscribers when a tree node is moved', () => {
     let count = 0;
     const subscription = service.treeNodeMoved$.subscribe(() => count++);
@@ -67,6 +85,44 @@ describe('FormService', () => {
         info: {version: 'R4', confidence: 'inferred', source: 'questionnaire'}
       }]
     ]);
+  });
+
+  it('should restore draft restrictions and contained-resource versions while keeping host messages clean', () => {
+    const containedResourceService = TestBed.inject(ContainedResourceService);
+    const questionnaire: any = {
+      resourceType: 'Questionnaire', status: 'draft',
+      contained: [{resourceType: 'Patient', id: 'patient-1'}],
+      item: [{
+        linkId: 'inactive', type: 'integer', answerOption: [{valueInteger: 5}], maxLength: 3,
+        extension: [{url: 'http://hl7.org/fhir/StructureDefinition/minValue', valueInteger: 20}]
+      }, {
+        linkId: 'active', type: 'integer', extension: [{
+          url: 'http://hl7.org/fhir/StructureDefinition/maxValue', valueInteger: '2.1', __$numericInput: '2.1'
+        }]
+      }]
+    };
+    containedResourceService.annotateContainedResources(questionnaire, 'R4');
+    const original = structuredClone(questionnaire);
+    const stored = new Map<string, any>();
+    spyOn(service, 'autoSave').and.callFake((key, value) => stored.set(key, JSON.parse(JSON.stringify(value))));
+    spyOn(service, 'autoLoad').and.callFake(key => structuredClone(stored.get(key)));
+    const notify = spyOn(service, 'notifyWindowOpener').and.returnValue(false);
+
+    service.autoSaveForm(questionnaire);
+    const loaded = service.autoLoadForm();
+    const hostQuestionnaire = notify.calls.mostRecent().args[0].questionnaire;
+
+    expect(stored.get('fhirQuestionnaire').item).toEqual(original.item);
+    expect(stored.get('fhirQuestionnaire').contained[0].__$fhirVersionInfo).toBeUndefined();
+    expect(containedResourceService.getVersionInfo(loaded.contained[0]))
+      .toEqual({version: 'R4', confidence: 'inferred', source: 'questionnaire'});
+    expect(loaded.item).toEqual(original.item);
+    expect(hostQuestionnaire.item[0].maxLength).toBeUndefined();
+    expect(hostQuestionnaire.item[0].extension).toBeUndefined();
+    expect(hostQuestionnaire.item[1].extension[0].valueInteger).toBe('2.1');
+    expect(hostQuestionnaire.item[1].extension[0].__$numericInput).toBeUndefined();
+    expect(hostQuestionnaire.contained[0].__$fhirVersionInfo).toBeUndefined();
+    expect(questionnaire).toEqual(original);
   });
 
   describe('contained-resource versions on import', () => {
@@ -301,6 +357,53 @@ describe('FormService', () => {
       .toThrowError(FormService.R5_QUANTITY_COMPARATOR_ERROR);
   });
 
+  ['R4', 'R5'].forEach(version => {
+    for (const nested of [false, true]) {
+      it(`should normalize ${version} ${nested ? 'nested' : 'root'} null item properties before import`, () => {
+        const question: any = {linkId: 'q', type: 'string', text: 'Keep this question', maxLength: 'bad'};
+        const source: any = {
+          resourceType: 'Questionnaire', status: 'draft',
+          meta: {profile: [`http://hl7.org/fhir/${version === 'R4' ? '4.0' : '5.0'}/StructureDefinition/Questionnaire`]},
+          item: nested ? [{...question, item: null}] : null
+        };
+        const original = structuredClone(source);
+
+        const imported = service.convertToR5(source);
+
+        expect(imported.item).toEqual(nested ? [question] : undefined);
+        expect(source).toEqual(original);
+      });
+    }
+
+    it(`should remove null items before ${version} import without changing other values or the source`, () => {
+      const question: any = {
+        id: 'original-id', linkId: 'q', type: 'string', text: 'Question', maxLength: 'bad'
+      };
+      const questionnaire: any = {
+        resourceType: 'Questionnaire', status: 'draft',
+        meta: {profile: [`http://hl7.org/fhir/${version === 'R4' ? '4.0' : '5.0'}/StructureDefinition/Questionnaire`]},
+        item: [null, question, null, {
+          linkId: 'group', type: 'group', item: [null, {
+            linkId: 'nested', type: 'integer', extension: [{
+              url: 'http://hl7.org/fhir/StructureDefinition/maxValue', valueInteger: '10abc', id: 'restriction-id'
+            }]
+          }, null, {linkId: 'empty-group', type: 'group', item: [null]}]
+        }, null]
+      };
+      const before = JSON.stringify(questionnaire);
+
+      const imported = service.convertToR5(questionnaire);
+
+      expect(Util.detectFHIRVersion(imported)).toBe('R5');
+      expect(imported.item).toEqual([question, {
+        linkId: 'group', type: 'group', item: [questionnaire.item[3].item[1], {
+          linkId: 'empty-group', type: 'group', item: []
+        }]
+      }]);
+      expect(JSON.stringify(questionnaire)).toBe(before);
+    });
+  });
+
   it('should normalize root and nested initial attachments after STU3 conversion without changing the R5 form', () => {
     const sizeMetadata: fhir.Element = {id: 'size-note'};
     const url = 'https://example.org/image.png';
@@ -411,6 +514,27 @@ describe('FormService', () => {
     });
   });
 
+  for (const field of ['valueBase64Binary', 'valueCanonical', 'valueCode', 'valueDate', 'valueDateTime',
+    'valueId', 'valueInstant', 'valueMarkdown', 'valueOid', 'valueString', 'valueTime', 'valueUri', 'valueUrl', 'valueUuid']) {
+    it(`should distinguish imported empty Extension ${field} from absent and null values in schema-form models`, () => {
+      const schema: ISchema = JSON.parse(JSON.stringify(service.getExtensionSchema()));
+      SchemaPreprocessor.preprocess(schema);
+      const choice = {url: 'http://hl7.org/fhir/StructureDefinition/mimeType', id: 'keep',
+        __$isValueX: true, __$valueType: field, __$valueTypeCategory: '__$valueTypePrimitive',
+        __$valueTypePrimitive: field, [`_${field}`]: {id: 'metadata'}};
+      const empty = CommonTestingModule.createProperty(schema, {...choice, [field]: ''});
+      expect(empty.value[field]).toBe('');
+      expect(empty.value[`_${field}`].id).toBe('metadata');
+      // Parent emissions during unrelated edits must also retain the empty primitive.
+      empty.searchProperty('/id').setValue('edited', false);
+      expect(empty.value[field]).toBe('');
+      for (const input of [choice, {...choice, [field]: null}]) {
+        const absent = CommonTestingModule.createProperty(schema, input);
+        expect(field in absent.value).toBeFalse();
+      }
+    });
+  }
+
   it('should show the element field of a value[x] only with its value type', () => {
     const extensionSchema = service.getExtensionSchema();
     expect(extensionSchema.properties._valueString.visibleIf)
@@ -476,6 +600,49 @@ describe('FormService', () => {
       expect(property.value.valueAttachment._data.extension).toEqual(attachment._data.extension);
       expect(property.value.valueAttachment._contentType).toEqual(attachment._contentType);
     }
+  });
+
+  it('should retain ids and nested extensions on every Extension primitive value in schema-form models', () => {
+    const values = {
+      valueBase64Binary: 'Zg==', valueBoolean: false, valueCanonical: 'https://example.org/Questionnaire/example',
+      valueCode: 'example', valueDate: '2026-01-01', valueDateTime: '2026-01-01T00:00:00Z',
+      valueDecimal: 2.1, valueId: 'example', valueInstant: '2026-01-01T00:00:00Z', valueInteger: 0,
+      valueMarkdown: 'Example', valueOid: 'urn:oid:1.2.3', valuePositiveInt: 1, valueString: 'Example',
+      valueTime: '12:00:00', valueUnsignedInt: 0, valueUri: 'https://example.org/uri',
+      valueUrl: 'https://example.org/url', valueUuid: 'urn:uuid:12345678-1234-1234-1234-123456789abc'
+    };
+    const schema: ISchema = JSON.parse(JSON.stringify(service.getExtensionSchema()));
+    SchemaPreprocessor.preprocess(schema);
+    for (const [field, value] of Object.entries(values)) {
+      const metadata = {id: `${field}-metadata`, extension: [{
+        url: 'https://example.org/StructureDefinition/note', valueString: 'Keep this note',
+        _valueString: {id: 'nested-primitive-metadata'}
+      }]};
+      const property = CommonTestingModule.createProperty(schema, {
+        url: 'https://example.org/StructureDefinition/example',
+        __$isValueX: true, __$valueType: field, __$valueTypeCategory: '__$valueTypePrimitive',
+        __$valueTypePrimitive: field, [field]: value, [`_${field}`]: metadata
+      });
+      expect(property.value[field]).withContext(field).toEqual(value);
+      const cleaned = JSON.parse(JSON.stringify(property.value));
+      Util.eliminateEmptyFields(cleaned);
+      expect(cleaned[`_${field}`]).withContext(field).toEqual(metadata);
+      expect(property.searchProperty(`/_${field}`).schema.widget.id).withContext(field).toBe('hidden');
+    }
+  });
+
+  it('should retain primitive metadata when the scalar value is absent', () => {
+    const schema: ISchema = JSON.parse(JSON.stringify(service.getExtensionSchema()));
+    SchemaPreprocessor.preprocess(schema);
+    const metadata = {extension: [{
+      url: 'http://hl7.org/fhir/StructureDefinition/data-absent-reason', valueCode: 'unknown'
+    }]};
+    const property = CommonTestingModule.createProperty(schema, {
+      url: 'https://example.org/StructureDefinition/example',
+      __$isValueX: true, __$valueType: 'valueString', __$valueTypeCategory: '__$valueTypePrimitive',
+      __$valueTypePrimitive: 'valueString', _valueString: metadata
+    });
+    expect(property.value._valueString).toEqual(metadata);
   });
 
   describe('LHC-Forms configuration file', () => {

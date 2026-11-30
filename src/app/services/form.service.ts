@@ -22,6 +22,7 @@ import {ImportQuestionnaireService} from "./import.questionnaire.service";
 import {PREFERRED_TERMINOLOGY_SERVER_URI} from "../lib/constants/constants";
 import {AttachmentUtil} from '../lib/attachment-util';
 import JSON5 from 'json5';
+import copy from 'fast-copy';
 import {
   ContainedResourceService,
   ContainedResourceVersionRecord
@@ -1622,6 +1623,7 @@ export class FormService {
   /**
    * Convert a given questionnaire to R5 version. R5 is also internal format.
    * Other formats are converted to internal format using LForms library when loading an external form.
+   * Removes null item entries and null item properties from a copy before conversion and import processing.
    *
    * Contained resources are not converted, so each one that is not yet annotated is
    * annotated with its FHIR version, using the version of the input Questionnaire as the
@@ -1629,13 +1631,26 @@ export class FormService {
    * Questionnaire carries an R5 profile.
    *
    * @param fhirQ - A given questionnaire. Could be STU3, R4, R5 etc.
-   * @returns The R5 questionnaire with annotated contained resources.
+   * @returns An R5 questionnaire copy with annotated contained resources, ready for import processing.
    */
   convertToR5(fhirQ: fhir.Questionnaire): fhir.Questionnaire {
-    let ret = fhirQ;
-    const fhirVersion = Util.detectFHIRVersion(fhirQ);
+    let ret = copy(fhirQ);
+    // Import consumers and version converters expect item arrays and objects. Remove null properties and entries
+    // before visiting items, without applying export cleanup to other imported values.
+    const removeNullItems = (parent: fhir.Questionnaire | fhir.QuestionnaireItem): void => {
+      if(parent.item === null) {
+        delete parent.item;
+        return;
+      }
+      if(Array.isArray(parent.item)) {
+        parent.item = parent.item.filter(item => item != null);
+        parent.item.forEach(removeNullItems);
+      }
+    };
+    removeNullItems(ret);
+    const fhirVersion = Util.detectFHIRVersion(ret);
     if(fhirVersion !== 'R5') {
-      ret = Util.convertQuestionnaire(fhirQ, 'R5');
+      ret = Util.convertQuestionnaire(ret, 'R5');
     }
     ret = AttachmentUtil.normalizeQuestionnaireAttachments(ret, 'R5');
     this.containedResourceService.annotateContainedResources(ret, fhirVersion);
@@ -1701,16 +1716,18 @@ export class FormService {
 
 
   /**
-   * Save questionnaire in local storage, without Form Builder's internal fields, along with
-   * the version records of its contained resources. Also send the cleaned questionnaire
-   * to the window opener.
+   * Save Questionnaire editor state with inactive restrictions and numeric input origin,
+   * storing contained-resource version records separately from the Questionnaire JSON.
+   * Send the external representation, with inactive restrictions omitted, to the window opener.
    * @param fhirQ - Questionnaire, possibly including internal fields.
+   * @param hostQuestionnaire - External output with inactive restrictions omitted.
    */
-  autoSaveForm(fhirQ: fhir.Questionnaire) {
-    const cleanQuestionnaire = Util.convertToQuestionnaireJSON(fhirQ);
-    this.autoSave('fhirQuestionnaire', cleanQuestionnaire);
-    this.autoSave('containedResourceVersions', this.containedResourceService.getVersionRecords(fhirQ));
-    this.notifyWindowOpener({type: 'updateQuestionnaire', questionnaire: cleanQuestionnaire});
+  autoSaveForm(fhirQ: fhir.Questionnaire, hostQuestionnaire = Util.convertToQuestionnaireJSON(fhirQ)) {
+    const versionRecords = this.containedResourceService.getVersionRecords(fhirQ);
+    const savedQuestionnaire = Util.convertToQuestionnaireJSON(fhirQ, true);
+    this.autoSave('fhirQuestionnaire', savedQuestionnaire);
+    this.autoSave('containedResourceVersions', versionRecords);
+    this.notifyWindowOpener({type: 'updateQuestionnaire', questionnaire: hostQuestionnaire});
   }
 
 

@@ -1,0 +1,66 @@
+<div class="modal-header bg-primary">
+  <h4 id="restrictionImportTitle" class="modal-title text-white">Review restriction issues</h4>
+</div>
+<div class="modal-body">
+  @if (restoringDraft) {
+    <p>Your saved form contains restrictions with competing value fields.
+      Canceling keeps the saved copy unchanged.</p>
+  }
+  @if (hasUnsupported) {
+    <p>Restrictions not supported for a question's data type will be removed when you continue importing.</p>
+  }
+  @if (hasDuplicates) {
+    <p>For each question with duplicate restrictions, the first occurrence of each duplicated
+      restriction will be retained. Additional occurrences will be removed.</p>
+  }
+  @if (hasMultipleValueFields) {
+    <p>Extensions with multiple value fields will keep the field matching the restriction's expected value type,
+      or the first value field if that field is missing. Extra value fields will be removed when you continue {{restoringDraft ? 'restoring the saved form' : 'importing'}}.</p>
+  }
+  @if (hasValidationErrors) {
+    <p>Invalid restriction values will be preserved for correction after importing.
+      @if (hasNumericErrors) { Some values are not valid FHIR. }</p>
+  }
+  <div class="table-responsive">
+    <table class="table table-sm mb-0">
+      <caption class="visually-hidden">Questions with restriction issues</caption>
+      <thead>
+        <tr>
+          <th scope="col">Question</th>
+          <th scope="col">Restriction</th>
+          <th scope="col">Issue</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (issue of issues; track $index) {
+          <tr>
+            <th scope="row" class="fw-normal">
+              {{issue.item.text || 'Untitled question'}}
+              <div class="small text-secondary">linkId: {{issue.item.linkId || '(missing)'}}</div>
+            </th>
+            <td>{{issue.name}}</td>
+            <td class="text-break">
+              @if (issue.unsupported) {
+                <div>Not supported for {{issue.item.type}} questions; will be removed.</div>
+              }
+              @if (issue.duplicate; as duplicate) {
+                <div>Defined {{duplicate.count}} times. Keep first value: <strong>{{valueToKeep(duplicate)}}</strong>.</div>
+              }
+              @if (issue.valueFields; as conflict) {
+                <div>Multiple value fields. Keep <strong>{{describeValueFields(conflict, [conflict.keepField])}}</strong>;
+                  remove <strong>{{describeValueFields(conflict, conflict.removeFields)}}</strong>.</div>
+              }
+              @for (message of issue.messages; track $index) {
+                <div>{{message}}</div>
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</div>
+<div class="modal-footer">
+  <button type="button" class="btn btn-secondary" (click)="activeModal.dismiss('cancel')">{{restoringDraft ? 'Cancel restoration' : 'Cancel import'}}</button>
+  <button type="button" class="btn btn-primary" (click)="activeModal.close(true)">{{restoringDraft ? 'Continue restoring' : 'Continue import'}}</button>
+</div>

@@ -1,0 +1,47 @@
+{
+  "resourceType": "Questionnaire",
+  "title": "Unsupported attachment restrictions",
+  "status": "draft",
+  "item": [
+    {
+      "linkId": "details",
+      "text": "Clinical details",
+      "type": "group",
+      "item": [
+        {
+          "linkId": "report",
+          "text": "Upload your report",
+          "type": "attachment",
+          "maxLength": 10,
+          "extension": [
+            {
+              "url": "http://hl7.org/fhir/StructureDefinition/minLength",
+              "valueInteger": 2
+            },
+            {
+              "url": "http://hl7.org/fhir/StructureDefinition/regex",
+              "valueString": "[a-z]+"
+            },
+            {
+              "url": "http://hl7.org/fhir/StructureDefinition/regex",
+              "valueString": "[A-Z]+"
+            },
+            {
+              "url": "http://hl7.org/fhir/StructureDefinition/maxSize",
+              "valueDecimal": "-1 MB",
+              "id": "preserve-invalid-size"
+            },
+            {
+              "url": "http://hl7.org/fhir/StructureDefinition/mimeType",
+              "valueCode": "application/pdf"
+            },
+            {
+              "url": "http://example.org/report-metadata",
+              "valueString": "Preserve this extension"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

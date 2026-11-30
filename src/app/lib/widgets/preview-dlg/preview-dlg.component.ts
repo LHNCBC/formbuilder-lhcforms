@@ -29,7 +29,7 @@ import {debounceTime, distinctUntilChanged, filter, map} from "rxjs/operators";
 import {NgbAccordionItem, NgbAccordionModule, NgbAlertModule, NgbTypeahead} from "@ng-bootstrap/ng-bootstrap";
 import {FontAwesomeModule} from '@fortawesome/angular-fontawesome';
 import {faCopy} from '@fortawesome/free-regular-svg-icons';
-import {faDownload} from '@fortawesome/free-solid-svg-icons';
+import {faDownload, faExclamationTriangle} from '@fortawesome/free-solid-svg-icons';
 import {MatIconModule} from "@angular/material/icon";
 import {MatTabsModule} from "@angular/material/tabs";
 import {MatTooltip, MatTooltipModule} from "@angular/material/tooltip";
@@ -40,6 +40,8 @@ import {ClipboardModule} from "@angular/cdk/clipboard";
 import {LfbSpinnerComponent} from "../lfb-spinner/lfb-spinner.component";
 import {MatButtonModule} from "@angular/material/button";
 import {SubjectTypeService} from "../../../services/subject-type.service";
+import {QuestionnaireRestrictionIssue, RestrictionValidationService} from '../../../services/restriction-validation.service';
+import {RestrictionConflictsComponent} from '../restriction-conflicts/restriction-conflicts.component';
 import {
   ContainedResourceService,
   ContainedResourceVersionRecord
@@ -99,7 +101,8 @@ export enum PreviewTab {
     AsyncPipe,
     FormsModule,
     ClipboardModule,
-    LfbSpinnerComponent
+    LfbSpinnerComponent,
+    RestrictionConflictsComponent
   ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   encapsulation: ViewEncapsulation.None,
@@ -109,6 +112,7 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
   formService = inject(FormService);
   private fhirService = inject(FhirService);
   private subjectTypeService = inject(SubjectTypeService);
+  private restrictionValidationService = inject(RestrictionValidationService);
   private containedResourceService = inject(ContainedResourceService);
   private snackBar = inject(MatSnackBar);
   private liveAnnouncer = inject(LiveAnnouncer);
@@ -119,6 +123,10 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
   @ViewChild('lhcForm', {read: ElementRef}) wcForm: ElementRef;
   @ViewChild('extractionFormContainer', {read: ElementRef}) extractionFormContainer: ElementRef<HTMLElement>;
   @ViewChild('dlgContent', {static: false, read: ElementRef}) dlgContent: ElementRef;
+  restrictionIssues: QuestionnaireRestrictionIssue[] = [];
+  hasNumericRestrictionIssues = false;
+  showRestrictionIssues = false;
+  readonly restrictionWarningIcon = faExclamationTriangle;
   // Tooltips of the Questionnaire Response and Extracted Resources tab labels, in tab order.
   @ViewChildren('snapshotTabTooltip', {read: MatTooltip}) snapshotTabTooltips: QueryList<MatTooltip>;
   format: FHIR_VERSION_TYPE = 'R4'; // Current default for preview.
@@ -189,8 +197,9 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
   click$ = new Subject<string>();
 
   /**
-   * Search function for url input.
+   * Suggest validation server URLs when the user types, focuses, or clicks the URL input.
    * @param text$ - Observable of text from user input.
+   * @returns Observable emitting matching server endpoint lists for the selected FHIR version.
    */
   search = (text$: Observable<string>) => {
     const debouncedText$ = text$.pipe(debounceTime(200), distinctUntilChanged());
@@ -211,8 +220,9 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
    * Filter server list based on version and matching text.
    *
    * @param serverList - Set of FHIRServer objects.
-   * @param version - R4|STU3 etc.
-   * @param term - Text to match
+   * @param version - FHIR version required of the validation servers, such as R4, R5, or STU3.
+   * @param term - Search text used to filter server endpoints; empty text applies only the version filter.
+   * @returns Validation servers that pass the version and text filters.
    */
   filterServers = (serverList: Set<FHIRServer>, version: string, term: string) => {
     return Array.from(serverList.values()).filter((server) => {
@@ -228,13 +238,14 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Initialize the tabs and build the warnings shown on the rendered-form tab:
-   * missing preferred terminology servers and contained resources that may not be
-   * compatible with R5. Then select the default JSON version tab.
+   * Initialize the tabs, restriction warnings, extraction settings, and terminology and
+   * contained-resource compatibility warnings. Then select the default JSON version tab.
    */
   ngOnInit() {
     this.selectInitialTab();
     this.activeJsonTabIndex = FHIR_VERSIONS.R4;
+    this.restrictionIssues = this.restrictionValidationService.findAllInQuestionnaire(this.data.questionnaire);
+    this.hasNumericRestrictionIssues = this.restrictionIssues.some(issue => issue.kind === 'numeric');
     this.hasTemplateExtraction = this.hasContainedTemplate(this.data.questionnaire);
     this.hasObservationExtraction = this.hasObservationExtract(this.data.questionnaire);
     this.unextractedRelationshipLinkIds = [];
@@ -269,7 +280,7 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
    * Build the warning about items that use an answer value set without a preferred terminology
    * server in scope, naming the affected items by linkId.
    * @param linkIds - linkIds of the affected items.
-   * @return Warning message text, or an empty string when there are no affected items.
+   * @returns Warning message text, or an empty string when there are no affected items.
    */
   private buildPreferredTerminologyServerMsg(linkIds: string []): string {
     if(!linkIds.length) {
@@ -284,6 +295,9 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
       "'Advanced fields'.";
   }
 
+  /**
+   * Close the preview dialog.
+   */
   close() {
     this.dialogRef.close();
   }
@@ -321,8 +335,9 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Access different versions of questionnaire.
-   * @param version - 'STU3' | 'R4' and other defined version types in LForms.
+   * Convert the preview questionnaire from internal R5 to the requested FHIR version.
+   * @param version - Target FHIR version, such as STU3, R4, or R5; defaults to R5.
+   * @returns Questionnaire converted to the requested FHIR version.
    */
   getQuestionnaire(version = 'R5') {
     return this.formService.convertFromR5(this.data.questionnaire, version);
@@ -362,7 +377,10 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
     return this.activeTopLevelTabIndex === PreviewTab.ExtractedResources ? 'extracted resources' : 'QuestionnaireResponse';
   }
 
-  /** Return whether either of the paired extraction snapshot tabs is selected. */
+  /**
+   * Check whether either of the paired extraction snapshot tabs is selected.
+   * @returns True when the Questionnaire Response or Extracted Resources tab is selected.
+   */
   get isExtractionTabSelected(): boolean {
     return this.activeTopLevelTabIndex === PreviewTab.QuestionnaireResponse ||
       this.activeTopLevelTabIndex === PreviewTab.ExtractedResources;
@@ -371,12 +389,16 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
   /**
    * Return whether snapshot tabs can show their results. Content is hidden while the
    * export runs or while waiting for the rendered form, so tabs show only final results.
+   * @returns True when the form has finished loading and no extraction is in progress.
    */
   get snapshotsSettled(): boolean {
     return !this.extractionInProgress && this.formSettled;
   }
 
-  /** Return whether the rendered form has finished loading, successfully or with an error. */
+  /**
+   * Check whether the rendered form has finished loading, successfully or with an error.
+   * @returns True when the form is ready or LForms has reported a loading error.
+   */
   private get formSettled(): boolean {
     return this.formReady || !!this.lformsErrors;
   }
@@ -535,12 +557,16 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
     }
   }
 
-  /** Hide the tooltips of the snapshot tab labels. */
+  /**
+   * Hide the tooltips of the snapshot tab labels.
+   */
   private hideSnapshotTabTooltips(): void {
     this.snapshotTabTooltips?.forEach(tooltip => tooltip.hide(0));
   }
 
-  /** Allow extraction only after the widget has finished its initial processing and rendering. */
+  /**
+   * Allow extraction only after the widget has finished its initial processing and rendering.
+   */
   handleFormReady(): void {
     this.formReady = true;
     this.lformsErrors = '';
@@ -549,7 +575,9 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
     }
   }
 
-  /** Schedule extraction after allowing pending input changes to settle. */
+  /**
+   * Schedule extraction after allowing pending input changes to settle.
+   */
   refreshExtraction(): void {
     if(!this.formSettled || this.extractionInProgress) {
       return;
@@ -713,7 +741,9 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
     return error instanceof Error ? error.message : String(error);
   }
 
-  /** Download the selected snapshot without submitting it to a FHIR server. */
+  /**
+   * Download the selected snapshot without submitting it to a FHIR server.
+   */
   downloadExtractionJSON(): void {
     if(!this.extractionJSON || this.extractionInProgress) {
       return;
@@ -782,9 +812,9 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Run validations and set UI elements on response.
-   * @param format - R4|STU3
-   * @param rawInput - Url from the input box.
+   * Validate the questionnaire using the supplied FHIR server URL and update validation feedback.
+   * @param format - FHIR version of the questionnaire submitted for validation.
+   * @param rawInput - Validation server URL entered in the input box.
    */
   runValidations(format: FHIR_VERSION_TYPE, rawInput: fhirPrimitives.url) {
     const url = Util.extractBaseUrl(rawInput);
@@ -813,11 +843,8 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Set the height on loading event of the code mirror. The default height 300
-   * which is not acceptable. Setting it to auto has performance implications.
-   * Set the based on approximate height.
-   *
-   * @param cm - CodemirrorComponent (angular event).
+   * Size the JSON editor to the dialog while keeping CodeMirror's viewport rendering.
+   * @param cm - Loaded questionnaire JSON editor component.
    */
   codeMirrorLoaded(cm: CodemirrorComponent) {
     const height = this.calculateJSONElementHeight();
@@ -848,12 +875,8 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * JSON is the last item in the dialog content box is exclusive of header and footer.
-   * Subtract heights of all the boxes above and padding below.
-
-   * Approximate offset from the top of the dialog content is 160:
-   * 48 each for two tab headers, plus 39 for menu bar, plus 20 for padding from the bottom,
-   * plus 5 for various lines and extra.
+   * Calculate the JSON editor height, allowing space for tab headers, the validation toolbar, and dialog padding.
+   * @returns Available height in pixels, or zero when the dialog content is unavailable.
    */
   calculateJSONElementHeight() {
     return this.dlgContent ? this.dlgContent.nativeElement.offsetHeight - 160 : 0;

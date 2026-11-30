@@ -1,0 +1,21 @@
+{
+  "resourceType": "Questionnaire",
+  "title": "Conflicting restriction pairs",
+  "status": "draft",
+  "item": [
+    {"linkId": "valid", "text": "Unaffected question", "type": "string"},
+    {"linkId": "details", "text": "Details", "type": "group", "item": [
+      {"linkId": "score", "text": "Score", "type": "integer", "extension": [
+        {"url": "http://hl7.org/fhir/StructureDefinition/minValue", "valueInteger": 20},
+        {"url": "http://hl7.org/fhir/StructureDefinition/maxValue", "valueInteger": 10}
+      ]},
+      {"linkId": "name", "text": "Patient name", "type": "string", "maxLength": 2, "extension": [
+        {"url": "http://hl7.org/fhir/StructureDefinition/minLength", "valueInteger": 5}
+      ]},
+      {"linkId": "ratio", "text": "Ratio", "type": "decimal", "extension": [
+        {"url": "http://hl7.org/fhir/StructureDefinition/minValue", "valueDecimal": -1.25},
+        {"url": "http://hl7.org/fhir/StructureDefinition/maxValue", "valueDecimal": -2.5}
+      ]}
+    ]}
+  ]
+}

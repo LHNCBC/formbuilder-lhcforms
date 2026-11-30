@@ -1,0 +1,49 @@
+{
+  "resourceType": "Questionnaire",
+  "status": "draft",
+  "title": "Invalid empty restriction containers",
+  "item": [
+    {
+      "linkId": "regex-array",
+      "text": "Regex with empty array",
+      "type": "string",
+      "extension": [{
+        "url": "http://hl7.org/fhir/StructureDefinition/regex",
+        "id": "regex-array",
+        "valueString": []
+      }]
+    },
+    {
+      "linkId": "regex-object",
+      "text": "Regex with empty object",
+      "type": "text",
+      "extension": [{
+        "url": "http://hl7.org/fhir/StructureDefinition/regex",
+        "id": "regex-object",
+        "valueString": {}
+      }]
+    },
+    {
+      "linkId": "file",
+      "text": "MIME with empty containers",
+      "type": "attachment",
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/mimeType",
+          "id": "mime-array",
+          "valueCode": []
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/mimeType",
+          "id": "mime-valid",
+          "valueCode": "application/pdf"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/mimeType",
+          "id": "mime-object",
+          "valueCode": {}
+        }
+      ]
+    }
+  ]
+}

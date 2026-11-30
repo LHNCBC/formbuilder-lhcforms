@@ -1,0 +1,10 @@
+{
+  "resourceType": "Questionnaire",
+  "title": "Item position preservation reproduction",
+  "status": "draft",
+  "item": [
+    {},
+    {"linkId": "A", "text": "Question A", "type": "string", "maxLength": "bad"},
+    {"linkId": "B", "text": "Question B", "type": "string", "maxLength": 10}
+  ]
+}

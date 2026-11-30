@@ -23,6 +23,8 @@ import {
 import { HttpClient } from '@angular/common/http';
 import JSON5 from 'json5';
 import { firstValueFrom } from 'rxjs';
+import {RestrictionNumericUtil} from './restriction-numeric-util';
+import {RestrictionApplicability} from './restriction-applicability';
 
 
 declare var LForms: any;
@@ -662,7 +664,7 @@ export class Util {
    * . Removes 'empty' values from the object. Emptiness is defined in Util.isEmpty().
    *   The following are considered empty: undefined, null, {}, [], and  ''.
    *   Null placeholders of repeating primitive elements are kept; see Util.cleanPrimitiveArrayPairs().
-   * . Removes anything with __$* keys.
+   * . Removes internal __$* keys from external outputs.
    * . Removes functions.
    * . Converts __$helpText to appropriate FHIR help text item.
    * . Converts enableWhen[x].question object to linkId.
@@ -670,16 +672,24 @@ export class Util {
    * __$ fields are removed. See Util.convertContainedResourceToJSON().
    *
    * @param fhirQInternal - Questionnaire object used in the form builder.
+   * @param includeInactiveRestrictions - Retain inactive answer-list restrictions and numeric input origin
+   * for editor state and autosave. External outputs omit them by default.
    * @returns Pruned and canonically ordered copy of the questionnaire.
    */
-  static convertToQuestionnaireJSON(fhirQInternal) {
-    const value = copy(fhirQInternal); // Deep copy. Leave the internal model untouched.
-    const contained = Array.isArray(value?.contained) ? value.contained : null;
+  static convertToQuestionnaireJSON(fhirQInternal, includeInactiveRestrictions = false) {
+    const source = copy(fhirQInternal); // Deep copy. Leave the internal model untouched.
+    // Keep opaque contained resources outside Questionnaire restriction and model cleanup.
+    const contained = Array.isArray(source?.contained) ? source.contained : null;
     if(contained) {
-      delete value.contained;
+      delete source.contained;
     }
-
-    Util.pruneInternalModel(value);
+    if(!includeInactiveRestrictions) {
+      RestrictionApplicability.omitInactive(source);
+    }
+    const value = RestrictionNumericUtil.preserve(source, (safe) => {
+      Util.pruneInternalModel(safe);
+      return safe;
+    }, includeInactiveRestrictions);
 
     if(contained) {
       const containedJSON = contained
@@ -1275,15 +1285,17 @@ export class Util {
     let ret = initialQ;
     const v = Util.detectFHIRVersion(initialQ);
     if(v !== version) {
-      const resp: any = convert(initialQ, v, version);
-      // Remove tags added by the converter.
-      Util.removeElementsFromArray(resp?.data?.meta?.tag, (tag: fhir.Coding) => {
-        return (/^lhc-qnvconv-(STU3|R4|R5|R6)-to-(STU3|R4|R5|R6)$/i.test(tag?.code));
+      ret = RestrictionNumericUtil.preserve(initialQ, (safe) => {
+        const resp: any = convert(safe, v, version);
+        // Remove tags added by the converter.
+        Util.removeElementsFromArray(resp?.data?.meta?.tag, (tag: fhir.Coding) => {
+          return (/^lhc-qnvconv-(STU3|R4|R5|R6)-to-(STU3|R4|R5|R6)$/i.test(tag?.code));
+        });
+        if(resp?.data?.meta?.tag && resp.data.meta.tag.length === 0) {
+          delete resp.data.meta.tag;
+        }
+        return resp.data;
       });
-      if(resp?.data?.meta?.tag && resp.data.meta.tag.length === 0) {
-        delete resp.data.meta.tag;
-      }
-      ret = resp.data;
     }
     return ret;
   }

@@ -1,0 +1,27 @@
+{
+  "resourceType": "Questionnaire",
+  "status": "draft",
+  "title": "Whitespace regex patterns",
+  "item": [
+    {
+      "linkId": "space",
+      "text": "Space pattern",
+      "type": "string",
+      "extension": [{
+        "url": "http://hl7.org/fhir/StructureDefinition/regex",
+        "valueString": " ",
+        "id": "space-pattern"
+      }]
+    },
+    {
+      "linkId": "tab",
+      "text": "Tab pattern",
+      "type": "text",
+      "extension": [{
+        "url": "http://hl7.org/fhir/StructureDefinition/regex",
+        "valueString": "\t",
+        "id": "tab-pattern"
+      }]
+    }
+  ]
+}

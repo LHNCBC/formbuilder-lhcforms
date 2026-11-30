@@ -1,0 +1,16 @@
+{
+  "name": "A2 LOINC cancellation test",
+  "code": "A2-manual-test",
+  "items": [
+    {
+      "linkId": "score",
+      "questionCode": "score",
+      "question": "Score",
+      "dataType": "INT",
+      "restrictions": {
+        "minInclusive": 20,
+        "maxInclusive": 10
+      }
+    }
+  ]
+}

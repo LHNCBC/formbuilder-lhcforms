@@ -22,6 +22,8 @@ import { ValidationService, EnableWhenValidationObject } from '../services/valid
 import { TableService } from '../services/table.service';
 import {Subscription} from "rxjs";
 import {NgClass} from "@angular/common";
+import {RestrictionValidationService} from '../services/restriction-validation.service';
+import {RestrictionApplicability} from '../lib/restriction-applicability';
 
 /**
  * This class is intended to isolate customization of sf-form instance.
@@ -66,6 +68,7 @@ export class SfFormWrapperComponent implements OnInit, OnChanges, AfterViewInit,
     '/enableWhen': this.validateEnableWhenAll.bind(this),
     '/enableWhen/*': this.validateEnableWhenSingle.bind(this),
     '/linkId': this.validateLinkId.bind(this),
+    '/__$restrictions': this.validateRestrictions.bind(this),
     '/__$pickInitial': this.validatePickInitial.bind(this)
   };
 
@@ -90,6 +93,40 @@ export class SfFormWrapperComponent implements OnInit, OnChanges, AfterViewInit,
   private validationService = inject(ValidationService);
   private modelService = inject(SharedObjectService);
   private cdr = inject(ChangeDetectorRef);
+  private restrictionValidationService = inject(RestrictionValidationService);
+
+  /**
+   * Validate the current item's restrictions and update each row's value field errors,
+   * retaining errors from other validators. Update the item's validation status and
+   * emit the restriction validation results through validationErrorsChanged.
+   * @param value - Restriction rows from the '__$restrictions' field.
+   * @param arrayProperty - Form array containing the restriction rows whose value field errors are updated.
+   * @param rootProperty - Root form property providing the item's type and linkId.
+   * @returns Array of restriction validation errors if validation fails, or null if it passes.
+   */
+  validateRestrictions(value: any[], arrayProperty: ArrayProperty, rootProperty: PropertyGroup): any[] | null {
+    const type = rootProperty.getProperty('type')?.value;
+    const item = {...rootProperty.value, type};
+    const fieldErrors = RestrictionApplicability.isActive(item)
+      ? this.restrictionValidationService.fieldErrors(type, value) : [];
+    arrayProperty?.forEachChild((row: PropertyGroup, rowIndex: string) => {
+      const property = row.getProperty('value');
+      if (!property) return;
+      const operator = row.getProperty('operator')?.value;
+      const otherErrors = (property._errors || []).filter(error =>
+        !RestrictionValidationService.ERROR_CODES.includes(error.code));
+      const restrictionErrors = fieldErrors.filter(error => error.operator === operator &&
+        (error.rowIndex === undefined || error.rowIndex === Number(rowIndex)))
+        .map(error => ({code: error.code, path: `#${property.path}`, message: error.message}));
+      property.setErrors(otherErrors.length || restrictionErrors.length ? [...otherErrors, ...restrictionErrors] : null);
+    });
+    const errors = this.validationService.validateRestrictions({
+      ...item, id: this.model?.[FormService.TREE_NODE_ID],
+      linkId: rootProperty.getProperty('linkId')?.value, restrictions: value || []
+    });
+    this.validationErrorsChanged.next(errors);
+    return errors;
+  }
 
   ngOnInit(): void {
     this.mySchema = this.formService.getItemSchema();
@@ -128,6 +165,18 @@ export class SfFormWrapperComponent implements OnInit, OnChanges, AfterViewInit,
    */
   updateValue(value) {
     if(!this.formService.loading) { // Avoid emitting the changes while loading.
+      const root = this.itemForm?.rootProperty as PropertyGroup;
+      if (root) {
+        // Hidden form properties retain their values, but are excluded from root.value.
+        // Keep Maximum length in the editor model when its restriction table is inactive.
+        if (!RestrictionApplicability.isActive(value)) {
+          const maxLength = root.getProperty('maxLength')?.value;
+          if (maxLength !== null && maxLength !== undefined) value = {...value, maxLength};
+        }
+        // Constraint changes can hide the table without running its own validator.
+        const restrictions = root.getProperty('__$restrictions') as ArrayProperty;
+        this.validateRestrictions(restrictions?.value, restrictions, root);
+      }
       this.valueChange.emit(value);
     }
   }
@@ -138,7 +187,7 @@ export class SfFormWrapperComponent implements OnInit, OnChanges, AfterViewInit,
     this.formService.loading = false;
     this.modelService.modelInitialized = value;
     if(!this.adjustRootFormProperty()) {
-      this.valueChange.emit(value);
+      this.updateValue(value);
     }
     this.cdr.detectChanges();
   }

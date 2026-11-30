@@ -58,7 +58,7 @@ describe('RestrictionsValueComponent (size conversion)', () => {
     expect(component.isValueDisabled).toBeTrue();
   });
 
-  it('should withhold negative and non-finite maximum sizes from the form model', () => {
+  it('should retain negative and non-finite maximum sizes with their selected unit', () => {
     const component = Object.create(RestrictionsValueComponent.prototype) as RestrictionsValueComponent;
     const formProperty = jasmine.createSpyObj('formProperty', ['setValue']);
     component.sizeUnit = 'KB';
@@ -67,13 +67,13 @@ describe('RestrictionsValueComponent (size conversion)', () => {
     component.sizeValue = -1;
     (component as any).commitSize();
     expect(component.maxSizeInvalid).toBeTrue();
-    expect(formProperty.setValue).toHaveBeenCalledWith(null, false);
+    expect(formProperty.setValue).toHaveBeenCalledWith('-1 KB', false);
 
     formProperty.setValue.calls.reset();
     component.sizeValue = Number.POSITIVE_INFINITY;
     (component as any).commitSize();
     expect(component.maxSizeInvalid).toBeTrue();
-    expect(formProperty.setValue).toHaveBeenCalledWith(null, false);
+    expect(formProperty.setValue).toHaveBeenCalledWith('Infinity KB', false);
   });
 
   it('should accept zero and finite positive maximum sizes', () => {

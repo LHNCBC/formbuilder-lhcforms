@@ -139,6 +139,47 @@ test.describe('Embed form builder in an iframe', () => {
     await expect(page.locator('#fbFrame')).not.toBeAttached();
   });
 
+  for (const proceed of [false, true]) {
+    test(`should ${proceed ? 'send closed only after confirming' : 'keep the host session open after canceling'} restriction warnings on Save & Close`, async ({page}) => {
+      const questionnaire = await PWUtils.readJSONFile('restriction-host-save-conflicts.json');
+      // Fixed lists keep these bounds inactive; off-list answers make them applicable.
+      questionnaire.item[0].answerConstraint = 'optionsOrType';
+      await frame.locator('input[type="file"]').setInputFiles({
+        name: 'restriction-host-save-conflicts.json', mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(questionnaire))
+      });
+      await expect(frame.getByRole('dialog', {name: 'Replace existing form?', exact: true})).toBeVisible();
+      await frame.locator('ngb-modal-window').getByRole('button', {name: 'Continue', exact: true}).click();
+      const review = frame.getByRole('dialog', {name: 'Review restriction issues', exact: true});
+      await expect(review.locator('tbody tr')).toHaveCount(2);
+      await review.getByRole('button', {name: 'Continue import', exact: true}).click();
+      await expect(titleLocator(frame)).toHaveValue(questionnaire.title);
+      // Draft updates continue without a confirmation; only the explicit save is gated.
+      await expect(page.locator('#updateQ')).toContainText('Int answer list');
+
+      await frame.getByRole('button', {name: 'Save & Close'}).click();
+
+      const warning = frame.getByRole('dialog', {name: 'Conflicting restrictions', exact: true});
+      await expect(warning.locator('tbody tr')).toHaveCount(2);
+      await expect(page.locator('#fbFrame')).toBeAttached();
+      await expect(page.locator('#closedQ')).toBeEmpty();
+      if (proceed) {
+        await warning.getByRole('button', {name: 'Export anyway', exact: true}).click();
+        const closed = await getMessage(page, 'closed');
+        expect(closed.questionnaire.item[0].extension).toEqual(expect.arrayContaining(questionnaire.item[0].extension));
+        await expect(page.locator('#fbFrame')).not.toBeAttached();
+      } else {
+        await warning.getByRole('button', {name: 'Cancel', exact: true}).click();
+        await expect(warning).not.toBeAttached();
+        await expect(page.locator('#fbFrame')).toBeAttached();
+        await expect(page.locator('#closedQ')).toBeEmpty();
+        await expect(page.locator('#canceledQ')).toBeEmpty();
+        await titleLocator(frame).fill('Still editing after canceling Save & Close');
+        await expect(page.locator('#updateQ')).toContainText('Still editing after canceling Save & Close');
+      }
+    });
+  }
+
   test('should send canceled on Cancel', async ({page}) => {
     await frame.getByRole('button', {name: 'Cancel'}).click();
     await frame.getByRole('button', {name: 'No'}).click();

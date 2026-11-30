@@ -387,6 +387,128 @@ describe('ExtensionsService', () => {
 
   describe('updateExtension', () => {
 
+    for (const field of ['valueString', 'valueInteger', 'valueDecimal', 'valueBoolean']) {
+      it(`should recognize metadata-only ${field} as a primitive choice without adding a scalar`, () => {
+        const metadata = {id: 'primitive-note', extension: [{url: 'http://example.org/note', valueString: 'Keep this note'}]};
+        const result: any = service.updateExtension({url: 'http://example.org/custom', [`_${field}`]: metadata});
+        expect(result.__$isValueX).toBeTrue();
+        expect(result.__$valueType).toBe(field);
+        expect(result.__$valueTypeCategory).toBe('__$primitiveType');
+        expect(result.__$primitiveType).toBe(field);
+        expect(result.__$stringify).toBe(JSON.stringify(metadata));
+        expect(result[`_${field}`]).toEqual(metadata);
+        expect(field in result).toBeFalse();
+      });
+    }
+
+    it('should keep preferring an existing scalar over a competing metadata-only choice', () => {
+      const result: any = service.updateExtension({url: 'http://example.org/custom',
+        _valueInteger: {id: 'competing-note'}, valueString: 'Existing value'} as any);
+      expect(result.__$valueType).toBe('valueString');
+      expect(result.__$stringify).toBe('"Existing value"');
+    });
+
+    it('should ignore empty primitive companions after cleanup', () => {
+      const result: any = service.updateExtension({url: 'http://example.org/custom',
+        _valueInteger: {id: '', extension: []}} as any);
+      expect(result._valueInteger).toBeUndefined();
+      expect(result.__$isValueX).toBeFalse();
+    });
+
+    it('should preserve an imported empty MIME code and primitive metadata while cleaning unrelated empty fields', () => {
+      const metadata = {id: 'mime-metadata', extension: [{url: 'http://example.org/note', valueString: 'Keep this note'}]};
+      const result: any = service.updateExtension({url: EXTENSION_URL_MIME_TYPE,
+        valueCode: '', id: 'empty-mime', _valueCode: metadata, extension: []});
+      expect(result.valueCode).toBe('');
+      expect(result.id).toBe('empty-mime');
+      expect(result._valueCode).toEqual(metadata);
+      expect(result.extension).toBeUndefined();
+      expect(result.__$isValueX).toBeTrue();
+      expect(result.__$valueType).toBe('valueCode');
+      expect(result.__$stringify).toBe('""');
+    });
+
+    for (const [url, field] of [
+      [EXTENSION_URL_MAX_VALUE, 'valueInteger'], [EXTENSION_URL_MIN_VALUE, 'valueDecimal'],
+      [EXTENSION_URL_MIN_LENGTH, 'valueInteger'], [EXTENSION_URL_MAX_SIZE, 'valueDecimal']
+    ]) {
+      it(`should preserve an empty numeric JSON string for ${url.split('/').pop()} during import cleanup`, () => {
+        const result: any = service.updateExtension({url, [field]: '', id: 'keep', extension: []} as any);
+        expect(result[field]).toBe('');
+        expect(result.id).toBe('keep');
+        expect(result.extension).toBeUndefined();
+        expect(result.__$isValueX).toBeTrue();
+        expect(result.__$valueType).toBe(field);
+        expect(result.__$stringify).toBe('""');
+      });
+    }
+
+    for (const [url, field] of [[EXTENSION_URL_REGEX, 'valueString'], [EXTENSION_URL_MIME_TYPE, 'valueCode']]) {
+      for (const value of [[], {}, {empty: []}]) {
+        it(`should retain invalid ${field} ${JSON.stringify(value)} while cleaning empty extension metadata`, () => {
+          const expected = structuredClone(value);
+          const result: any = service.updateExtension({url, [field]: value, id: 'keep', extension: []} as any);
+          expect(result[field]).toEqual(expected);
+          expect(result.id).toBe('keep');
+          expect(result.extension).toBeUndefined();
+          expect(result.__$isValueX).toBeTrue();
+          expect(result.__$valueType).toBe(field);
+          expect(result.__$stringify).toBe(JSON.stringify(expected));
+        });
+      }
+    }
+
+    it('should retain whitespace numeric restriction input while cleaning unrelated empty fields', () => {
+      const extension: any = {
+        url: 'http://hl7.org/fhir/StructureDefinition/minLength', valueInteger: ' ', id: ''
+      };
+      const result: any = service.updateExtension(extension);
+      expect(result.valueInteger).toBe(' ');
+      expect(result.id).toBeUndefined();
+      expect(result.__$isValueX).toBeTrue();
+      expect(result.__$stringify).toBe(JSON.stringify(' '));
+    });
+
+    for (const value of [' ', '\t', ' \t\r\n']) {
+      it(`should retain MIME text ${JSON.stringify(value)} while preparing imported extensions for editing`, () => {
+        const result: any = service.updateExtension({
+          url: 'http://hl7.org/fhir/StructureDefinition/mimeType', valueCode: value, id: 'preserve-id', extension: []
+        });
+        expect(result.valueCode).toBe(value);
+        expect(result.id).toBe('preserve-id');
+        expect(result.extension).toBeUndefined();
+        expect(result.__$isValueX).toBeTrue();
+        expect(result.__$valueType).toBe('valueCode');
+        expect(result.__$stringify).toBe(JSON.stringify(value));
+      });
+
+      it(`should retain regex text ${JSON.stringify(value)} while preparing imported extensions for editing`, () => {
+        const result: any = service.updateExtension({
+          url: EXTENSION_URL_REGEX, valueString: value, id: 'pattern-id', extension: []
+        });
+        expect(result.valueString).toBe(value);
+        expect(result.id).toBe('pattern-id');
+        expect(result.extension).toBeUndefined();
+        expect(result.__$isValueX).toBeTrue();
+        expect(result.__$valueType).toBe('valueString');
+        expect(result.__$stringify).toBe(JSON.stringify(value));
+      });
+    }
+
+    it('should preserve unexpected empty value fields while preparing restrictions for editing', () => {
+      for (const [url, field, value] of [
+        [EXTENSION_URL_MAX_SIZE, 'valueInteger', ' '],
+        [EXTENSION_URL_MIN_LENGTH, 'valueDecimal', ''],
+        [EXTENSION_URL_REGEX, 'valueCode', null],
+        [EXTENSION_URL_MIME_TYPE, 'valueString', '\t']
+      ]) {
+        const result: any = service.updateExtension({url, [field as string]: value, id: 'keep'} as any);
+        expect(result[field as string]).toBe(value);
+        expect(result.id).toBe('keep');
+        expect(result.__$valueType).toBe(field);
+      }
+    });
+
     it('should return null/undefined for null or undefined input', () => {
       expect(service.updateExtension(null)).toBeNull();
       expect(service.updateExtension(undefined)).toBeUndefined();

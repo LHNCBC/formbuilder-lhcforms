@@ -10,6 +10,69 @@ Institutes of Health (NIH)](https://www.nih.gov). It includes a preview of the
 generated form using [LHC-Forms](https://lhncbc.github.io/lforms/)
 widget.
 
+## Minimum and maximum value restrictions
+
+Form Builder currently supports editing and validating Minimum/Maximum value
+restrictions only for integer and decimal questions. The FHIR
+[`minValue` extension](https://hl7.org/fhir/extensions/StructureDefinition-minValue.html)
+also permits date, dateTime, time, and Quantity values; these additional types are
+not currently supported by Form Builder's Minimum/Maximum value editor or validation.
+
+For integer, string, and text questions with an answer list, a missing answer
+constraint is treated as "Restrict to the list". Value restrictions are hidden,
+excluded from restriction validation, and omitted from Preview, exports, and host
+messages while that constraint applies. Their original values remain in the
+editor and autosave. Selecting "Allow off list" or "Allow free text" restores
+the restrictions and their validation. Exporting and reimporting a questionnaire
+cannot restore inactive restrictions that were omitted from that export.
+
+Import review lists restrictions that Form Builder does not support for attachment,
+string, text, integer, and decimal questions (for example, a regex pattern on an
+integer question), and continuing removes them. Restrictions on other question types,
+such as date, time, dateTime, url, and quantity, are not validated and are kept as
+imported, except that duplicate copies of a singular restriction are removed, keeping
+the first. Editing and validating restrictions for date, time, dateTime, and url
+questions is not yet supported.
+
+When a supported restriction extension contains multiple `value[x]` fields, including while inactive,
+import review shows which field and value will be kept and which will be removed.
+This includes a competing primitive represented only by its `_value[x]` metadata;
+a scalar and its matching companion count as one value choice.
+Continuing keeps the field matching the expected value type (for example,
+`valueInteger` for an integer question's Maximum value), or the first value field
+if the expected field is missing. The retained value is still flagged for correction
+if invalid. Canceling the import leaves the current form unchanged.
+
+Restoring an autosaved form reviews any unresolved competing restriction value fields
+before opening the editor. Other restriction validation errors do not repeat import
+review. Canceling restoration leaves the saved copy unchanged.
+
+Changing a restriction's value type moves its primitive metadata to the matching
+`_value[x]` companion, preserving its ID and nested extensions. Removing a restriction
+also removes its metadata. Values that cannot be converted exactly remain flagged
+for correction rather than being rounded or truncated.
+
+For numeric questions, validation also checks whether any answer within the allowed
+value range can fit the Maximum length. Length counts input characters, including
+signs and decimal points; decimal answers may use exponent notation. Minimum length
+does not imply a minimum numeric value: for example, `-10`, `1.5`, and integer input
+`010` each have three characters and satisfy Maximum value 10.
+
+## Regex pattern restrictions
+
+For string and text questions, Form Builder checks regex syntax using the browser's
+[JavaScript `RegExp` constructor](https://tc39.es/ecma262/multipage/text-processing.html#sec-regexp-pattern-flags).
+It accepts plain patterns (for example, `^[A-Z]+$`) and `/pattern/flags` (for example,
+`/^[a-z]+$/i`), following the parsing used by
+[LHC-Forms](https://github.com/LHNCBC/lforms/blob/master/src/lib/lforms/lhc-form-validation.js).
+Patterns are compiled to check syntax; this check does not run them against answers.
+
+Invalid patterns show errors in the question editor and confirmation warnings during
+import and export. Preview opens directly with a compact warning above its tabs;
+selecting "Show issues" expands the details.
+Continuing preserves the original pattern. Clearing the field
+removes the restriction. Patterns are not trimmed or rewritten by validation.
+
 ## Licensing and Copyright Notice
 See [LICENSE.md](LICENSE.md).
 
