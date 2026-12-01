@@ -200,6 +200,47 @@ export class PWUtils {
 
 
   /**
+   * Store items of the autosaved form in IndexedDB as JSON text, as the app does, e.g. to seed
+   * a form that the app restores after the page is reloaded. The app must have created the
+   * database already, i.e. the app must have been loaded.
+   * @param page - Browser page
+   * @param items - Values of the autosaved items, by key, e.g. 'fhirQuestionnaire' and 'state'.
+   * @throws If the database does not exist or the items cannot be written.
+   */
+  static async setAutoSavedItems(page: Page, items: {[key: string]: any}): Promise<void> {
+    const entries = Object.entries(items).map(([key, value]) => [key, JSON.stringify(value)]);
+    await page.evaluate(({dbName, storeName, entries}) => new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open(dbName);
+      // Abort the creation of a missing database; the request then fails.
+      request.onupgradeneeded = () => request.transaction.abort();
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        let transaction: IDBTransaction;
+        try {
+          transaction = db.transaction(storeName, 'readwrite');
+        }
+        catch (error) {
+          db.close();
+          reject(error);
+          return;
+        }
+        const store = transaction.objectStore(storeName);
+        entries.forEach(([key, json]) => store.put(json, key));
+        transaction.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        transaction.onabort = () => {
+          db.close();
+          reject(transaction.error);
+        };
+      };
+    }), {dbName: PWUtils.AUTOSAVE_DB_NAME, storeName: PWUtils.AUTOSAVE_STORE_NAME, entries});
+  }
+
+
+  /**
    * Wait until the app autosaves an item containing the given text, e.g. after the 500 ms
    * debounce of form changes.
    * @param page - Browser page

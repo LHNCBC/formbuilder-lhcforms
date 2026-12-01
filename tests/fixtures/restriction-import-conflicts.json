@@ -1,0 +1,42 @@
+{
+  "resourceType": "Questionnaire",
+  "title": "Imported restriction conflicts",
+  "status": "draft",
+  "item": [
+    {"linkId": "name", "text": "Patient name", "type": "string", "maxLength": 40},
+    {
+      "linkId": "clinical-details", "text": "Clinical details", "type": "group",
+      "item": [
+        {
+          "linkId": "report", "text": "Upload your report", "type": "attachment",
+          "extension": [
+            {"url": "http://hl7.org/fhir/StructureDefinition/maxSize", "valueDecimal": 5242880},
+            {"url": "http://hl7.org/fhir/StructureDefinition/maxSize", "valueDecimal": 10485760, "id": "chosen-size"},
+            {"url": "http://hl7.org/fhir/StructureDefinition/mimeType", "valueCode": "application/pdf"},
+            {"url": "http://hl7.org/fhir/StructureDefinition/mimeType", "valueCode": "application/pdf"},
+            {"url": "http://hl7.org/fhir/StructureDefinition/mimeType", "valueCode": "image/png"},
+            {"url": "http://example.org/report-metadata", "valueString": "Preserve this extension"}
+          ]
+        },
+        {
+          "linkId": "score", "text": "Score", "type": "integer", "maxLength": 8,
+          "extension": [
+            {"url": "http://hl7.org/fhir/StructureDefinition/maxValue", "valueInteger": 10},
+            {"url": "http://hl7.org/fhir/StructureDefinition/maxValue", "valueInteger": 20},
+            {"url": "http://hl7.org/fhir/StructureDefinition/minValue", "valueInteger": -5},
+            {"url": "http://hl7.org/fhir/StructureDefinition/minValue", "valueInteger": -2},
+            {"url": "http://hl7.org/fhir/StructureDefinition/minLength", "valueInteger": 1},
+            {"url": "http://hl7.org/fhir/StructureDefinition/minLength", "valueInteger": 2}
+          ]
+        },
+        {
+          "linkId": "reference", "text": "Reference", "type": "string",
+          "extension": [
+            {"url": "http://hl7.org/fhir/StructureDefinition/regex", "valueString": "[a-z]+"},
+            {"url": "http://hl7.org/fhir/StructureDefinition/regex", "valueString": "[A-Z]+"}
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -175,19 +175,16 @@ export class FormFieldsComponent implements OnChanges, AfterViewInit {
   }
 
   /**
-   * Convert the form-level model to Questionnaire JSON while keeping contained-resource
-   * version provenance. The conversion strips all internal '__$' fields, but the emitted
-   * value replaces the live Questionnaire, which still needs provenance for preview,
-   * export warnings, and autosave.
+   * Convert the form-level model to Questionnaire JSON while keeping inactive restrictions
+   * and contained-resource version provenance. The emitted value replaces the live
+   * Questionnaire, which still needs these for editing, preview, export warnings, and autosave.
    * @param value - Form-level model emitted by ngx-schema-form.
-   * @returns Clean Questionnaire JSON with contained-resource provenance restored.
+   * @returns Questionnaire editor state with contained-resource provenance restored.
    */
   private toQuestionnaireJSON(value: fhir.Questionnaire): fhir.Questionnaire {
-    const questionnaire = Util.convertToQuestionnaireJSON(value) as fhir.Questionnaire;
-    this.containedResourceService.applyVersionRecords(
-      questionnaire,
-      this.containedResourceService.getVersionRecords(value)
-    );
+    const versionRecords = this.containedResourceService.getVersionRecords(value);
+    const questionnaire = Util.convertToQuestionnaireJSON(value, true) as fhir.Questionnaire;
+    this.containedResourceService.applyVersionRecords(questionnaire, versionRecords);
     return questionnaire;
   }
 

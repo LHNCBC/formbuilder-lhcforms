@@ -1,0 +1,41 @@
+{
+  "resourceType": "Questionnaire",
+  "status": "draft",
+  "title": "Numeric restrictions encoded as text",
+  "item": [
+    {
+      "linkId": "integer",
+      "type": "integer",
+      "text": "Integer bounds",
+      "extension": [
+        {"url": "http://hl7.org/fhir/StructureDefinition/minValue", "valueInteger": "0", "id": "integer-minimum"},
+        {"url": "http://hl7.org/fhir/StructureDefinition/maxValue", "valueInteger": "10", "id": "integer-maximum"}
+      ]
+    },
+    {
+      "linkId": "decimal",
+      "type": "decimal",
+      "text": "Decimal bounds",
+      "extension": [
+        {"url": "http://hl7.org/fhir/StructureDefinition/minValue", "valueDecimal": "0.5", "id": "decimal-minimum"},
+        {"url": "http://hl7.org/fhir/StructureDefinition/maxValue", "valueDecimal": "10.5", "id": "decimal-maximum"}
+      ]
+    },
+    {
+      "linkId": "length",
+      "type": "string",
+      "text": "Text length",
+      "maxLength": "20",
+      "extension": [{"url": "http://hl7.org/fhir/StructureDefinition/minLength", "valueInteger": "2", "id": "length-minimum"}]
+    },
+    {
+      "linkId": "size",
+      "type": "attachment",
+      "text": "File size",
+      "extension": [
+        {"url": "http://hl7.org/fhir/StructureDefinition/maxSize", "valueDecimal": "1024", "id": "size-maximum"},
+        {"url": "http://hl7.org/fhir/StructureDefinition/mimeType", "valueCode": "application/pdf"}
+      ]
+    }
+  ]
+}

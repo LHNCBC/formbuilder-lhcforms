@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](http://semver.org/).
 
-## [12.13.0] 2026-11-19
+## [12.14.0] 2026-12-01
 ### Added
 - Contained Binary resources, such as images, audio and video. The Add menu of
   the form-level Contained resources table has an "Upload a binary" choice,
@@ -28,6 +28,32 @@ This project follows [Semantic Versioning](http://semver.org/).
 ### Removed
 - The unused Cypress test suite and its configuration. End-to-end tests use
   Playwright.
+
+## [12.13.0] 2026-11-23
+### Added
+- Minimum/Maximum value and Minimum/Maximum length restrictions for decimal questions.
+- Restriction validation in the question editor and tree, including numeric formats
+  and ranges, conflicting bounds or value/length combinations, regex syntax, MIME
+  types, and FHIR value fields.
+
+### Changed
+- Import reviews restriction issues before removing duplicate singular restrictions
+  and unsupported restrictions. Supported invalid values remain available for correction;
+  canceling leaves the current questionnaire unchanged.
+- Preview displays an expandable restriction warning. File and FHIR server exports,
+  and Save & Close to a host app, warn about restriction errors and allow users to
+  cancel or export anyway.
+- Invalid restriction values and their original FHIR fields and metadata are
+  preserved during editing, preview, and export for later correction.
+- Value restrictions on integer, string, and text questions with a fixed answer
+  list remain hidden and inactive. Their values are retained for editing and
+  autosave, restored when off-list answers are allowed, and omitted from external
+  outputs while inactive.
+
+### Fixed
+- Null `item` properties at the questionnaire root or inside a question are
+  treated as empty collections during import and cleanup, preserving the
+  containing question and its restriction values.
 
 ## [12.12.0] 2026-11-12
 ### Added

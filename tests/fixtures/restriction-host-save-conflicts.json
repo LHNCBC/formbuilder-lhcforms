@@ -1,0 +1,26 @@
+{
+  "resourceType": "Questionnaire",
+  "status": "draft",
+  "title": "Host restriction warnings",
+  "item": [
+    {
+      "linkId": "int-answer-list",
+      "text": "Int answer list",
+      "type": "integer",
+      "answerOption": [
+        {"valueInteger": 5},
+        {"valueInteger": 15}
+      ],
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/minValue",
+          "valueInteger": 20
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/maxValue",
+          "valueInteger": 10
+        }
+      ]
+    }
+  ]
+}

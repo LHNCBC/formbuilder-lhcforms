@@ -1,0 +1,36 @@
+{
+  "resourceType": "Questionnaire",
+  "status": "draft",
+  "title": "Numeric restriction type round trip",
+  "item": [
+    {
+      "linkId": "fractional",
+      "text": "Fractional bounds",
+      "type": "decimal",
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/minValue",
+          "valueDecimal": 1.1,
+          "_valueDecimal": {
+            "id": "minimum-note",
+            "extension": [{"url": "https://example.org/note", "valueString": "Keep this minimum metadata"}]
+          }
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/maxValue",
+          "valueDecimal": 2.1,
+          "_valueDecimal": {"id": "maximum-note"}
+        }
+      ]
+    },
+    {
+      "linkId": "large",
+      "text": "Large bounds",
+      "type": "decimal",
+      "extension": [
+        {"url": "http://hl7.org/fhir/StructureDefinition/minValue", "valueDecimal": 3000000000},
+        {"url": "http://hl7.org/fhir/StructureDefinition/maxValue", "valueDecimal": 4000000000}
+      ]
+    }
+  ]
+}

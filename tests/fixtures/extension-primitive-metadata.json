@@ -1,0 +1,36 @@
+{
+  "resourceType": "Questionnaire",
+  "status": "draft",
+  "title": "Extension primitive metadata test",
+  "extension": [
+    {
+      "url": "https://example.org/custom-extension",
+      "valueString": "abc",
+      "_valueString": {
+        "id": "primitive-note",
+        "extension": [
+          {
+            "url": "https://example.org/metadata-note",
+            "valueString": "Keep this metadata"
+          }
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "linkId": "sample-question",
+      "text": "Sample question",
+      "type": "string",
+      "extension": [
+        {
+          "url": "https://example.org/item-extension",
+          "valueString": "item text",
+          "_valueString": {
+            "id": "item-primitive-note"
+          }
+        }
+      ]
+    }
+  ]
+}

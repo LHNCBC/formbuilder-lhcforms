@@ -1,0 +1,17 @@
+{
+  "resourceType": "Questionnaire",
+  "title": "Imported whitespace MIME restrictions",
+  "status": "draft",
+  "item": [
+    {"linkId": "untouched", "text": "Untouched", "type": "string"},
+    {"linkId": "details", "text": "Details", "type": "group", "item": [
+      {"linkId": "report", "text": "Report", "type": "attachment", "extension": [
+        {"url": "http://hl7.org/fhir/StructureDefinition/mimeType", "valueCode": " ", "id": "invalid-space"},
+        {"url": "http://hl7.org/fhir/StructureDefinition/mimeType", "valueCode": "application/pdf", "id": "valid-first"},
+        {"url": "http://hl7.org/fhir/StructureDefinition/mimeType", "valueCode": "application/pdf", "id": "valid-repeat"},
+        {"url": "http://hl7.org/fhir/StructureDefinition/mimeType", "valueCode": "\t", "id": "invalid-tab"},
+        {"url": "http://example.org/metadata", "valueString": "Preserve this extension"}
+      ]}
+    ]}
+  ]
+}

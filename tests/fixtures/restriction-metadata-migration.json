@@ -1,0 +1,84 @@
+{
+  "resourceType": "Questionnaire",
+  "status": "draft",
+  "title": "Restriction metadata migration",
+  "item": [
+    {
+      "linkId": "decimal",
+      "text": "Decimal maximum",
+      "type": "decimal",
+      "extension": [{
+        "url": "http://hl7.org/fhir/StructureDefinition/maxValue",
+        "valueDecimal": 2,
+        "_valueDecimal": {"id": "note"}
+      }]
+    },
+    {
+      "linkId": "integer",
+      "text": "Integer bounds",
+      "type": "integer",
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/minValue",
+          "valueInteger": 0,
+          "_valueInteger": {"id": "minimum-metadata"}
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/maxValue",
+          "valueInteger": 10,
+          "_valueInteger": {
+            "id": "maximum-metadata",
+            "extension": [{"url": "https://example.org/note", "valueString": "Keep maximum note"}]
+          }
+        }
+      ]
+    },
+    {
+      "linkId": "wrong-field",
+      "text": "Wrong integer maximum",
+      "type": "integer",
+      "extension": [{
+        "url": "http://hl7.org/fhir/StructureDefinition/maxValue",
+        "valueDecimal": 5,
+        "_valueDecimal": {"id": "wrong-field-metadata"}
+      }]
+    },
+    {
+      "linkId": "file",
+      "text": "Wrong MIME field",
+      "type": "attachment",
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/mimeType",
+          "valueString": "application/pdf",
+          "_valueString": {"id": "first-mime-metadata"}
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/mimeType",
+          "valueCode": "image/png",
+          "_valueCode": {"id": "neighbor-metadata"}
+        }
+      ]
+    },
+    {
+      "linkId": "regex",
+      "text": "Wrong regex field",
+      "type": "string",
+      "extension": [{
+        "url": "http://hl7.org/fhir/StructureDefinition/regex",
+        "valueCode": "[a-z]+",
+        "_valueCode": {"id": "pattern-metadata"}
+      }]
+    },
+    {
+      "linkId": "fraction",
+      "text": "Fractional maximum",
+      "type": "decimal",
+      "extension": [{
+        "url": "http://hl7.org/fhir/StructureDefinition/maxValue",
+        "valueDecimal": 2.1,
+        "_valueDecimal": {"id": "fraction-metadata"}
+      }]
+    }
+  ]
+}

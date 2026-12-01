@@ -1,0 +1,70 @@
+{
+  "resourceType": "Questionnaire",
+  "status": "draft",
+  "title": "Empty numeric JSON arrays",
+  "item": [
+    {
+      "linkId": "integer",
+      "type": "integer",
+      "text": "Integer bounds",
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/minValue",
+          "valueInteger": [],
+          "id": "integer-minimum"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/maxValue",
+          "valueInteger": [],
+          "id": "integer-maximum"
+        }
+      ]
+    },
+    {
+      "linkId": "decimal",
+      "type": "decimal",
+      "text": "Decimal bounds",
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/minValue",
+          "valueDecimal": [],
+          "id": "decimal-minimum"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/maxValue",
+          "valueDecimal": [],
+          "id": "decimal-maximum"
+        }
+      ]
+    },
+    {
+      "linkId": "length",
+      "type": "string",
+      "text": "Text length",
+      "maxLength": [],
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/minLength",
+          "valueInteger": [],
+          "id": "length-minimum"
+        }
+      ]
+    },
+    {
+      "linkId": "size",
+      "type": "attachment",
+      "text": "File size",
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/maxSize",
+          "valueDecimal": [],
+          "id": "size-maximum"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/mimeType",
+          "valueCode": "application/pdf"
+        }
+      ]
+    }
+  ]
+}

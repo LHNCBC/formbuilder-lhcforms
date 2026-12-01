@@ -1,0 +1,17 @@
+{
+  "resourceType": "Questionnaire",
+  "title": "Imported malformed MIME restrictions",
+  "status": "draft",
+  "item": [
+    {"linkId": "untouched", "text": "Untouched", "type": "string"},
+    {"linkId": "details", "text": "Details", "type": "group", "item": [
+      {"linkId": "report", "text": "Report", "type": "attachment", "extension": [
+        {"url": "http://hl7.org/fhir/StructureDefinition/mimeType", "valueCode": "not-a-mime-type", "id": "invalid-syntax"},
+        {"url": "http://hl7.org/fhir/StructureDefinition/mimeType", "valueCode": "application/pdf", "id": "valid-first"},
+        {"url": "http://hl7.org/fhir/StructureDefinition/mimeType", "valueCode": "application/pdf", "id": "valid-repeat"},
+        {"url": "http://hl7.org/fhir/StructureDefinition/mimeType", "valueCode": "text/plain; missing-value", "id": "invalid-parameters"},
+        {"url": "http://example.org/metadata", "valueString": "Preserve this extension"}
+      ]}
+    ]}
+  ]
+}

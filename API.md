@@ -202,6 +202,17 @@ There is a working example in `/tests/window-open-test.html` on how to invoke
 the application and listen to the updates. It also shows how to embed the form
 builder in an iframe (see below).
 
+### Restriction warnings on Save & Close
+When the user clicks `Save & Close`, the form builder checks the questionnaire
+for restriction issues and asks the user to cancel or export anyway. Canceling
+keeps the editor and host session open without sending a `closed` message.
+Choosing `Export anyway` sends `closed` with the restriction values preserved.
+This applies to both a separate window and an embedded iframe.
+
+Automatic `updateQuestionnaire` messages carry drafts, which may contain invalid
+restrictions, without prompting. Closing or reloading the browser window also
+does not show the restriction confirmation.
+
 ### Questionnaires that cannot be converted to the requested version
 If the questionnaire cannot be converted to the requested `fhirVersion`, for
 example because it uses the R5-only Quantity comparator `ad` while

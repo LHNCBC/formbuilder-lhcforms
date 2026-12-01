@@ -1,0 +1,26 @@
+{
+  "resourceType": "Questionnaire",
+  "status": "draft",
+  "title": "Metadata-only extension test",
+  "extension": [
+    {
+      "url": "https://example.org/custom-extension",
+      "_valueInteger": {
+        "id": "integer-note",
+        "extension": [
+          {
+            "url": "https://example.org/metadata-note",
+            "valueString": "The number has not been supplied yet"
+          }
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "linkId": "sample-question",
+      "text": "Sample question",
+      "type": "string"
+    }
+  ]
+}

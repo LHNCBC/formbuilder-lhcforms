@@ -1,0 +1,17 @@
+{
+  "resourceType": "Questionnaire",
+  "status": "draft",
+  "title": "Null nested item",
+  "item": [
+    {
+      "linkId": "q1",
+      "text": "Test question",
+      "type": "string",
+      "maxLength": 12,
+      "extension": [
+        {"url": "http://example.org/metadata", "valueString": "Keep this metadata"}
+      ],
+      "item": null
+    }
+  ]
+}

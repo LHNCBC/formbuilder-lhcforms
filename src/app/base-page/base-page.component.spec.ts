@@ -5,6 +5,9 @@ import {CommonTestingModule} from '../testing/common-testing.module';
 import {FormService} from '../services/form.service';
 import {ExtensionCardinalityService} from '../services/extension-cardinality.service';
 import {NgbModal} from '@ng-bootstrap/ng-bootstrap';
+import {RestrictionImportService} from '../services/restriction-import.service';
+import {of} from 'rxjs';
+import {PreviewDlgComponent} from '../lib/widgets/preview-dlg/preview-dlg.component';
 import {ContainedResourceService} from '../services/contained-resource.service';
 import {Util} from '../lib/util';
 
@@ -91,7 +94,7 @@ describe('BasePageComponent', () => {
 
       // The form autosaved by another tab is reloaded before it is restored.
       expect(reloadAutoSaved).toHaveBeenCalledBefore(autoLoad);
-      expect(setQuestionnaire).toHaveBeenCalledOnceWith(savedForm);
+      expect(setQuestionnaire).toHaveBeenCalledOnceWith(savedForm, false, true, 'restore');
       expect(setGuidingStep).toHaveBeenCalledOnceWith('item-editor');
     });
 
@@ -120,12 +123,12 @@ describe('BasePageComponent', () => {
       spyOn(formService, 'autoLoadForm').and.returnValue({resourceType: 'Questionnaire', status: 'draft'} as any);
       spyOn(component, 'setQuestionnaire').and.rejectWith(new Error('LForms is not defined'));
       const setGuidingStep = spyOn(formService, 'setGuidingStep');
-      const showError = spyOn(component, 'showError');
-      spyOn(console, 'error');
+      const showMessage = spyOn(formService, 'showMessage');
 
       await component.onContinue();
 
-      expect(showError).toHaveBeenCalledOnceWith('The saved form could not be restored: LForms is not defined');
+      expect(showMessage).toHaveBeenCalledOnceWith('Unable to restore saved form',
+        jasmine.stringMatching('The saved copy has not been changed'), jasmine.anything());
       expect(setGuidingStep).not.toHaveBeenCalled();
     });
   });
@@ -191,12 +194,246 @@ describe('BasePageComponent', () => {
   it('should preserve extension cardinality selections when applying server-assigned fields', () => {
     const cardinalityService = TestBed.inject(ExtensionCardinalityService);
     const clearSelectionsSpy = spyOn(cardinalityService, 'clearSelections');
+    const review = spyOn(TestBed.inject(RestrictionImportService), 'resolve');
     component.questionnaire = {resourceType: 'Questionnaire', status: 'draft'};
 
     component.setFieldsAndInvokeChangeDetection({id: 'server-assigned-id'});
 
     expect(clearSelectionsSpy).not.toHaveBeenCalled();
+    expect(review).not.toHaveBeenCalled();
     expect(component.questionnaire.id).toBe('server-assigned-id');
+  });
+
+  describe('resuming autosaved work', () => {
+    const saved: any = {resourceType: 'Questionnaire', status: 'draft', title: 'My saved form', item: [
+      {linkId: 'score', text: 'My work', type: 'integer', extension: [
+        {url: 'http://hl7.org/fhir/StructureDefinition/minValue', valueInteger: '10abc'}
+      ]}
+    ]};
+    let formService: FormService;
+
+    beforeEach(() => {
+      formService = TestBed.inject(FormService);
+      component.startOption = 'from_autosave';
+      spyOn(formService, 'autoLoad').and.returnValue('item-editor');
+      spyOn(formService, 'autoLoadForm').and.returnValue(structuredClone(saved));
+    });
+
+    it('should restore invalid restriction text without import review and reset previous cardinality choices', async () => {
+      const review = spyOn(TestBed.inject(RestrictionImportService), 'resolve').and.callThrough();
+      const modal = spyOn(TestBed.inject(NgbModal), 'open');
+      const clear = spyOn(TestBed.inject(ExtensionCardinalityService), 'clearSelections');
+
+      await component.onContinue();
+
+      expect(review).toHaveBeenCalledOnceWith(jasmine.any(Object), 'restore');
+      expect(modal).not.toHaveBeenCalled();
+      expect(clear).toHaveBeenCalledOnceWith();
+      expect(component.formValue.item[0].extension[0]).toEqual(jasmine.objectContaining(saved.item[0].extension[0]));
+      expect(component.guidingStep).toBe('item-editor');
+    });
+
+    it('should wait for restoration to succeed before opening the saved editor', async () => {
+      let finish: (loaded: boolean) => void;
+      spyOn(component, 'setQuestionnaire').and.returnValue(new Promise(resolve => finish = resolve));
+      const navigate = spyOn(formService, 'setGuidingStep');
+
+      const continuing = component.onContinue();
+      expect(navigate).not.toHaveBeenCalled();
+      finish(true);
+      await continuing;
+
+      expect(navigate).toHaveBeenCalledOnceWith('item-editor');
+    });
+
+    for (const outcome of ['declined', 'failed', 'missing']) {
+      it(`should stay on the starting screen and keep the saved copy when restoration is ${outcome}`, async () => {
+        const load = spyOn(component, 'setQuestionnaire');
+        if(outcome === 'failed') load.and.rejectWith(new Error('Conversion failed'));
+        else load.and.resolveTo(false);
+        if(outcome === 'missing') (formService.autoLoadForm as jasmine.Spy).and.returnValue(null);
+        const navigate = spyOn(formService, 'setGuidingStep');
+        const save = spyOn(formService, 'autoSave');
+        const showMessage = spyOn(formService, 'showMessage');
+
+        await component.onContinue();
+
+        expect(navigate).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+        if(outcome === 'declined') expect(showMessage).not.toHaveBeenCalled();
+        else expect(showMessage).toHaveBeenCalledOnceWith('Unable to restore saved form',
+          jasmine.stringMatching('The saved copy has not been changed'), jasmine.anything());
+      });
+    }
+  });
+
+  it('should leave the current form and cardinality choices unchanged when restriction review is canceled', async () => {
+    const current = {resourceType: 'Questionnaire', status: 'draft', title: 'Current form'} as const;
+    component.questionnaire = current;
+    component.formValue = current;
+    const clearSelections = spyOn(TestBed.inject(ExtensionCardinalityService), 'clearSelections');
+    spyOn(TestBed.inject(RestrictionImportService), 'resolve').and.resolveTo(null);
+    const update = spyOn(TestBed.inject(FormService), 'updateFhirQuestionnaire');
+    const notify = spyOn(component, 'notifyChange');
+
+    const loaded = await component.setQuestionnaire({resourceType: 'Questionnaire', status: 'draft', title: 'Incoming'});
+
+    expect(loaded).toBeFalse();
+    expect(component.questionnaire).toBe(current);
+    expect(component.formValue).toBe(current);
+    expect(clearSelections).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  describe('LOINC loading from the starting screen', () => {
+    for (const loaded of [true, false]) {
+      it(`should ${loaded ? 'open the form editor' : 'stay on the starting screen'} after the questionnaire load ${loaded ? 'succeeds' : 'is canceled'}`, fakeAsync(() => {
+        const incoming: any = {resourceType: 'Questionnaire', status: 'draft', title: 'LOINC sample'};
+        component.startOption = 'existing';
+        component.importOption = 'loinc';
+        spyOn(TestBed.inject(NgbModal), 'open').and.returnValue({result: Promise.resolve('A2-manual-test')} as any);
+        spyOn(component['dataSrv'], 'getLoincFormData').and.returnValue(of(incoming));
+        let finish: (success: boolean) => void;
+        const load = spyOn(component, 'setQuestionnaire').and.returnValue(new Promise(resolve => finish = resolve));
+        const navigate = spyOn(component, 'setStep');
+
+        component.onContinue();
+        flushMicrotasks();
+        expect(load).toHaveBeenCalledOnceWith(incoming);
+        expect(navigate).not.toHaveBeenCalled();
+
+        finish(loaded);
+        flushMicrotasks();
+        if(loaded) expect(navigate).toHaveBeenCalledOnceWith('fl-editor');
+        else expect(navigate).not.toHaveBeenCalled();
+      }));
+    }
+  });
+
+  describe('restriction conflict warnings', () => {
+    const conflicting: any = {resourceType: 'Questionnaire', status: 'draft', item: [
+      {linkId: 'score', text: 'Score', type: 'integer', extension: [
+        {url: 'http://hl7.org/fhir/StructureDefinition/minValue', valueInteger: 20},
+        {url: 'http://hl7.org/fhir/StructureDefinition/maxValue', valueInteger: 10}
+      ]}
+    ]};
+
+    for (const proceed of [true, false]) {
+      it(`should ${proceed ? 'continue' : 'cancel'} export after reviewing all conflicts without changing values`, async () => {
+        const dialog: any = {componentInstance: {}, result: Promise.resolve(proceed), hidden: of(undefined)};
+        const open = spyOn(TestBed.inject(NgbModal), 'open').and.returnValue(dialog);
+        const before = JSON.stringify(conflicting);
+        expect(await component.confirmRestrictionConflicts(conflicting)).toBe(proceed);
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(dialog.componentInstance.conflicts.length).toBe(2);
+        expect(JSON.stringify(conflicting)).toBe(before);
+      });
+    }
+
+    it('should cancel file export before conversion and download', async () => {
+      component.formValue = conflicting;
+      spyOn(component, 'confirmRestrictionConflicts').and.resolveTo(false);
+      const convert = spyOn(TestBed.inject(FormService), 'convertFromR5');
+      await component.saveToFile('R4');
+      expect(convert).not.toHaveBeenCalled();
+    });
+
+    for (const embedded of [true, false]) {
+      for (const proceed of [true, false]) {
+        it(`should wait for restriction confirmation before ${proceed ? 'closing' : 'keeping open'} a host ${embedded ? 'iframe' : 'window'} session`, async () => {
+          component.formValue = structuredClone(conflicting);
+          spyOnProperty(component, 'openerUrl').and.returnValue('https://host.example.test');
+          const formService = TestBed.inject(FormService);
+          const notify = spyOn(formService, 'notifyWindowOpener').and.returnValue(true);
+          const endSession = spyOn(formService, 'endWindowOpenerSession');
+          spyOn(formService, 'isEmbedded').and.returnValue(embedded);
+          const closeWindow = spyOn(window, 'close');
+          let finish: (confirmed: boolean) => void;
+          const confirm = spyOn(component, 'confirmRestrictionConflicts').and.returnValue(
+            new Promise(resolve => finish = resolve));
+
+          const closing = component.close();
+
+          expect(confirm).toHaveBeenCalledOnceWith(conflicting);
+          expect(notify).not.toHaveBeenCalled();
+          expect(endSession).not.toHaveBeenCalled();
+          expect(closeWindow).not.toHaveBeenCalled();
+          finish(proceed);
+          await closing;
+          if (proceed) {
+            expect(notify).toHaveBeenCalledOnceWith({type: 'closed', questionnaire: conflicting}, true);
+            expect(endSession).toHaveBeenCalledTimes(1);
+          } else {
+            expect(notify).not.toHaveBeenCalled();
+            expect(endSession).not.toHaveBeenCalled();
+          }
+          expect(closeWindow.calls.count()).toBe(proceed && !embedded ? 1 : 0);
+        });
+      }
+    }
+
+    it('should keep the host session open when delivery fails after restriction confirmation', async () => {
+      component.formValue = conflicting;
+      spyOnProperty(component, 'openerUrl').and.returnValue('https://host.example.test');
+      spyOn(component, 'confirmRestrictionConflicts').and.resolveTo(true);
+      const formService = TestBed.inject(FormService);
+      spyOn(formService, 'notifyWindowOpener').and.returnValue(false);
+      const endSession = spyOn(formService, 'endWindowOpenerSession');
+      const closeWindow = spyOn(window, 'close');
+
+      await component.close();
+
+      expect(endSession).not.toHaveBeenCalled();
+      expect(closeWindow).not.toHaveBeenCalled();
+    });
+
+    it('should cancel the host session without restriction confirmation', async () => {
+      component.formValue = conflicting;
+      const confirm = spyOn(component, 'confirmRestrictionConflicts');
+      const formService = TestBed.inject(FormService);
+      spyOn(formService, 'isEmbedded').and.returnValue(true);
+      const notify = spyOn(formService, 'notifyWindowOpener').and.returnValue(true);
+      const endSession = spyOn(formService, 'endWindowOpenerSession');
+
+      await component['closeHostSession'](true);
+
+      expect(confirm).not.toHaveBeenCalled();
+      expect(notify).toHaveBeenCalledOnceWith({type: 'canceled'}, true);
+      expect(endSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('should open Preview directly with restriction errors and retain the values', () => {
+      component.formValue = conflicting;
+      const confirm = spyOn(component, 'confirmRestrictionConflicts');
+      const open = spyOn(component['matDlg'], 'open');
+      component.showPreviewDlg();
+      expect(confirm).not.toHaveBeenCalled();
+      expect(open).toHaveBeenCalledOnceWith(PreviewDlgComponent, jasmine.objectContaining({
+        data: jasmine.objectContaining({questionnaire: conflicting})
+      }));
+    });
+
+    it('should load after the unified import review without a second restriction dialog', async () => {
+      const incoming = structuredClone(conflicting);
+      const review = spyOn(TestBed.inject(RestrictionImportService), 'resolve').and.resolveTo(incoming);
+      const confirm = spyOn(component, 'confirmRestrictionConflicts');
+      expect(await component.setQuestionnaire(incoming)).toBeTrue();
+      expect(review).toHaveBeenCalledTimes(1);
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('should leave the current form and cardinality choices intact when conflict import is canceled', async () => {
+      const current = {resourceType: 'Questionnaire', status: 'draft', title: 'Current'} as const;
+      component.questionnaire = current;
+      component.formValue = current;
+      spyOn(TestBed.inject(NgbModal), 'open').and.returnValue({componentInstance: {}, result: Promise.resolve(false), hidden: of(undefined)} as any);
+      const clear = spyOn(TestBed.inject(ExtensionCardinalityService), 'clearSelections');
+      expect(await component.setQuestionnaire(conflicting)).toBeFalse();
+      expect(component.questionnaire).toBe(current);
+      expect(component.formValue).toBe(current);
+      expect(clear).not.toHaveBeenCalled();
+    });
   });
 
   describe('parseOpenerUrl()', () => {
@@ -350,10 +587,10 @@ describe('BasePageComponent', () => {
     const confirmCancelDialog = () =>
       spyOn(component['modalService'], 'open').and.returnValue({result: Promise.resolve(true)} as any);
 
-    it('should notify the embedding page directly when embedded in an iframe', () => {
+    it('should notify the embedding page directly when embedded in an iframe', async () => {
       spyOn(formService, 'isEmbedded').and.returnValue(true);
 
-      component.close();
+      await component.close();
 
       expect(notifySpy).toHaveBeenCalledOnceWith({
         type: 'closed',
@@ -378,7 +615,7 @@ describe('BasePageComponent', () => {
       spyOn(formService, 'isEmbedded').and.returnValue(false);
       confirmCancelDialog();
 
-      component.close();
+      await component.close();
       expect(notifySpy).toHaveBeenCalledOnceWith({
         type: 'closed',
         questionnaire: jasmine.objectContaining({resourceType: 'Questionnaire', title: 'Edited'})
@@ -395,11 +632,11 @@ describe('BasePageComponent', () => {
     });
 
     [true, false].forEach((embedded) => {
-      it(`should stay open if the questionnaire cannot be sent (${embedded ? 'iframe' : 'window.open()'})`, () => {
+      it(`should stay open if the questionnaire cannot be sent (${embedded ? 'iframe' : 'window.open()'})`, async () => {
         spyOn(formService, 'isEmbedded').and.returnValue(embedded);
         notifySpy.and.returnValue(false);
 
-        component.close();
+        await component.close();
 
         expect(notifySpy).toHaveBeenCalledOnceWith(jasmine.objectContaining({type: 'closed'}), true);
         expect(closeSpy).not.toHaveBeenCalled();
@@ -546,20 +783,20 @@ describe('BasePageComponent', () => {
         expect(postedTypes()).toEqual(['closed']);
       });
 
-      it('should not send closed again after Save & Close', () => {
-        component.close();
+      it('should not send closed again after Save & Close', async () => {
+        await component.close();
         beforeUnloadListener();
         expect(postedTypes()).toEqual(['closed']);
         expect(closeSpy).toHaveBeenCalledTimes(1);
       });
 
-      it('should send aborted with the error if the questionnaire cannot be converted', () => {
+      it('should send aborted with the error if the questionnaire cannot be converted', async () => {
         spyOn(formService, 'convertFromR5').and.throwError(new Error('Not convertible'));
         spyOn(formService, 'showMessage');
         spyOn(console, 'error');
 
         // Save & Close fails and keeps the window open, then the user closes the window.
-        component.close();
+        await component.close();
         expect(closeSpy).not.toHaveBeenCalled();
         beforeUnloadListener();
 

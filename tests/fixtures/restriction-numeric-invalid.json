@@ -1,0 +1,67 @@
+{
+  "resourceType": "Questionnaire",
+  "title": "Invalid numeric restrictions",
+  "status": "draft",
+  "item": [
+    {
+      "linkId": "untouched",
+      "text": "Untouched",
+      "type": "string"
+    },
+    {
+      "linkId": "details",
+      "text": "Details",
+      "type": "group",
+      "item": [
+        {
+          "linkId": "name",
+          "text": "Patient name",
+          "type": "string",
+          "maxLength": " ",
+          "extension": [
+            {
+              "url": "http://hl7.org/fhir/StructureDefinition/minLength",
+              "valueInteger": " ",
+              "id": "length-id"
+            }
+          ]
+        },
+        {
+          "linkId": "score",
+          "text": "Score",
+          "type": "integer",
+          "extension": [
+            {
+              "url": "http://hl7.org/fhir/StructureDefinition/maxValue",
+              "valueInteger": "10abc",
+              "id": "score-id"
+            }
+          ]
+        },
+        {
+          "linkId": "ratio",
+          "text": "Ratio",
+          "type": "decimal",
+          "extension": [
+            {
+              "url": "http://hl7.org/fhir/StructureDefinition/minValue",
+              "valueDecimal": "1.5abc"
+            }
+          ]
+        },
+        {
+          "linkId": "file",
+          "text": "Report",
+          "type": "attachment",
+          "extension": [
+            {
+              "url": "http://hl7.org/fhir/StructureDefinition/maxSize",
+              "valueDecimal": "-1 MB",
+              "id": "size-id"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

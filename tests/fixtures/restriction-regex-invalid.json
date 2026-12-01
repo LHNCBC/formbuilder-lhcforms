@@ -1,0 +1,68 @@
+{
+  "resourceType": "Questionnaire",
+  "title": "Invalid regex restrictions",
+  "status": "draft",
+  "item": [
+    {
+      "linkId": "untouched",
+      "text": "Untouched",
+      "type": "string"
+    },
+    {
+      "linkId": "details",
+      "text": "Details",
+      "type": "group",
+      "item": [
+        {
+          "linkId": "reference",
+          "text": "Reference",
+          "type": "string",
+          "extension": [
+            {
+              "url": "http://hl7.org/fhir/StructureDefinition/regex",
+              "valueString": "[abc",
+              "id": "pattern-id"
+            },
+            {
+              "url": "http://example.org/metadata",
+              "valueString": "Preserve this extension"
+            }
+          ]
+        },
+        {
+          "linkId": "notes",
+          "text": "Notes",
+          "type": "text",
+          "extension": [
+            {
+              "url": "http://hl7.org/fhir/StructureDefinition/regex",
+              "valueString": "(test"
+            }
+          ]
+        },
+        {
+          "linkId": "code",
+          "text": "Code",
+          "type": "string",
+          "extension": [
+            {
+              "url": "http://hl7.org/fhir/StructureDefinition/regex",
+              "valueString": "a{2,1}"
+            }
+          ]
+        },
+        {
+          "linkId": "valid",
+          "text": "Valid pattern",
+          "type": "string",
+          "extension": [
+            {
+              "url": "http://hl7.org/fhir/StructureDefinition/regex",
+              "valueString": "^\\d{2}\\.\\d{2}$"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

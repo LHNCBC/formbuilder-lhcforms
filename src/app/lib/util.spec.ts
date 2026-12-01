@@ -428,6 +428,36 @@ describe('Util', () => {
       expect(result.contained).toBeUndefined();
     });
 
+    it('should apply restriction cleanup only to the edited Questionnaire while keeping contained content opaque', () => {
+      const restriction = {url: 'http://hl7.org/fhir/StructureDefinition/minValue', valueInteger: '10abc'};
+      const item = {
+        linkId: 'q', type: 'integer', answerOption: [{valueInteger: 5}],
+        maxLength: 3, extension: [restriction]
+      };
+      const contained = {
+        resourceType: 'Questionnaire', id: 'template', status: 'draft',
+        __$fhirVersionInfo: {version: 'R4'},
+        item: [{...item, __$isAnswerList: true}],
+        derivedFrom: [null, 'http://example.org/base'],
+        _derivedFrom: [{id: 'note'}, null]
+      };
+      const source = {resourceType: 'Questionnaire', status: 'draft', item: [item], contained: [contained]};
+      const original = structuredClone(source);
+      const expectedContained = structuredClone(contained);
+      delete expectedContained.__$fhirVersionInfo;
+      delete expectedContained.item[0].__$isAnswerList;
+
+      for(const includeInactive of [false, true]) {
+        const result = Util.convertToQuestionnaireJSON(source, includeInactive);
+
+        expect(result.contained).toEqual([expectedContained]);
+        expect(result.item[0]).toEqual(includeInactive ? item : {
+          linkId: 'q', type: 'integer', answerOption: [{valueInteger: 5}]
+        });
+        expect(source).toEqual(original);
+      }
+    });
+
     it('should convert a single contained resource for display', () => {
       expect(Util.convertContainedResourceToJSON(
         {resourceType: 'Patient', id: 'pt', __$resourceDisplay: 'x', name: [{given: [null, 'Alice']}]}

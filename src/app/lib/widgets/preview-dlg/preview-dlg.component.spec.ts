@@ -78,6 +78,32 @@ describe('PreviewDlgComponent', () => {
     expect(component).toBeTruthy();
   });
 
+  it('initializes restriction warnings alongside extraction settings without changing the questionnaire', () => {
+    data.questionnaire.item = [{
+      linkId: 'score', type: 'integer', extension: [{
+        url: 'http://hl7.org/fhir/StructureDefinition/minValue', valueInteger: 'invalid' as any
+      }]
+    }];
+    const original = structuredClone(data.questionnaire);
+
+    component.ngOnInit();
+
+    expect(component.restrictionIssues).toEqual(jasmine.arrayContaining([
+      jasmine.objectContaining({kind: 'numeric', operator: 'minValue'})
+    ]));
+    expect(component.hasNumericRestrictionIssues).toBeTrue();
+    expect(component.hasTemplateExtraction).toBeTrue();
+    expect(component.multipleTemplateExtractLevels).toEqual([]);
+    expect(data.questionnaire).toEqual(original);
+
+    data.questionnaire.item = [];
+    component.ngOnInit();
+
+    expect(component.restrictionIssues).toEqual([]);
+    expect(component.hasNumericRestrictionIssues).toBeFalse();
+    expect(component.hasTemplateExtraction).toBeTrue();
+  });
+
   it('opens on Rendered Form by default and remembers only Questionnaire JSON or Rendered Form', () => {
     expect(formService.getStorageItem).toHaveBeenCalledWith('sessionStorage', 'previewTab');
     expect(component.activeTopLevelTabIndex).toBe(PreviewTab.RenderedForm);

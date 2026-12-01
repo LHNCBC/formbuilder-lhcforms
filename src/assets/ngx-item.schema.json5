@@ -163,6 +163,21 @@
             "type": "string",
             "title": "Value",
             "widget": {"id": "restrictions-value"}
+          },
+          "__$extensionId": {
+            "description": "Internal identity linking a repeatable restriction row to its extension metadata.",
+            "type": "string",
+            "widget": {"id": "hidden"}
+          },
+          "__$valueField": {
+            "description": "Original restriction value field retained until the value is edited.",
+            "type": "string",
+            "widget": {"id": "hidden"}
+          },
+          "__$valueType": {
+            "description": "Original JSON type retained when it differs from the required restriction primitive, until the value is edited.",
+            "type": "string",
+            "widget": {"id": "hidden"}
           }
         },
         "additionalProperties": false,
@@ -174,14 +189,14 @@
           {
             "allOf": [
               {
-                "type": ["$EXP$ target.value == 'decimal' || target.value == 'integer' || target.value == 'string' || target.value == 'text' || target.value == 'url'"]
+                "type": ["$EXP$ target.value == 'integer' || target.value == 'string' || target.value == 'text' || target.value == 'url'"]
               },
               {
                 "__$isAnswerList": ["$EXP$ target.value == false || target.value == undefined"]
               }
             ],
           },
-          // For answer list, exclude showing for optionsOnly constraint.
+          // For answer lists, restrictions are inactive for optionsOnly or a missing constraint.
           {
             "allOf": [
               {
@@ -195,11 +210,11 @@
               }
             ],
           },
-          // Attachment cannot be an answer list; its maxSize/mimeType restrictions always apply.
+          // Decimal and attachment items do not expose the answer-list control.
           // This branch depends only on 'type' (always visible), because '__$isAnswerList' is
-          // hidden for attachment and hidden dependencies evaluate to false in visibleIf.
+          // hidden for these types and hidden dependencies evaluate to false in visibleIf.
           {
-            "type": ["attachment"]
+            "type": ["decimal", "attachment"]
           }
         ]
       },
@@ -230,6 +245,13 @@
       },
       "widget": {
         "id": "hidden",
+      }
+    },
+    "_maxLength": {
+      "description": "Extensions for maxLength",
+      "$ref": "#/definitions/Element",
+      "widget": {
+        "id": "hidden"
       }
     },
     "extension": {
@@ -2909,6 +2931,7 @@
         "type",
         "linkId",
         "maxLength",
+        "_maxLength",
         "__$start",
         "__$end"
       ],

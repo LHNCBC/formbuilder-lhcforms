@@ -33,6 +33,7 @@ import {
 import {ObservationLinkPeriodComponent} from "../lib/widgets/observation-link-period/observation-link-period.component";
 import {ObservationExtractComponent} from "../lib/widgets/observation-extract/observation-extract.component";
 import {Util} from "../lib/util";
+import {RestrictionNumericUtil} from '../lib/restriction-numeric-util';
 
 export type ExtensionEditorScope = 'form' | 'item';
 
@@ -638,19 +639,39 @@ export class ExtensionsService {
 
       // If the new value is an extension, we need to set the __$isValueX and __$valueType properties
       // so that the dialog can handle it correctly.
+      const numericType = newValue.url === EXTENSION_URL_MAX_SIZE ? 'attachment'
+        : 'valueInteger' in newValue ? 'integer' : 'decimal';
+      const numericField = RestrictionNumericUtil.extensionField(numericType, newValue);
+      const expectedTextField = newValue.url === EXTENSION_URL_MIME_TYPE ? 'valueCode'
+        : newValue.url === EXTENSION_URL_REGEX ? 'valueString' : null;
+      const actualTextField = expectedTextField && RestrictionNumericUtil.valueField(newValue, expectedTextField);
+      const mismatchedTextField = actualTextField && actualTextField !== expectedTextField;
+      const whitespaceText = expectedTextField && typeof newValue[expectedTextField] === 'string' &&
+        (newValue.url === EXTENSION_URL_MIME_TYPE || newValue[expectedTextField] !== '') && !newValue[expectedTextField].trim();
+      const nonTextValue = expectedTextField && newValue[expectedTextField] !== null &&
+        newValue[expectedTextField] !== undefined && typeof newValue[expectedTextField] !== 'string';
+      const retainedValue = mismatchedTextField ? {field: actualTextField, value: newValue[actualTextField]}
+        : whitespaceText || nonTextValue ? {field: expectedTextField, value: newValue[expectedTextField]}
+        : numericField && RestrictionNumericUtil.issue(numericType, numericField.operator, newValue[numericField.field], numericField.field,
+          RestrictionNumericUtil.importedNumericType(numericType, numericField.operator, newValue[numericField.field]))
+          ? {field: numericField.field, value: newValue[numericField.field]} : null;
+      // Keep retained values outside recursive cleanup, which also removes empty children
+      // from invalid object/array values. Continue cleaning unrelated empty metadata.
+      if (retainedValue) delete newValue[retainedValue.field];
       Util.eliminateEmptyFields(newValue);
-      // A value[x] may be absent while its element field is present, e.g. only _valueString
-      // with a data-absent-reason extension. Its value type is still valueString.
-      const keys = Object.keys(newValue);
-      const valueX = keys.find((key) => key.startsWith('value')) ||
-        keys.find((key) => key.startsWith('_value'))?.slice(1);
+      if (retainedValue) newValue[retainedValue.field] = retainedValue.value;
+      // A primitive can exist through its metadata companion without a scalar value.
+      // Keep the existing scalar preference for malformed imports with competing choices.
+      const valueX = Object.keys(newValue).find((key) => {
+        return key.startsWith('value');
+      }) || RestrictionNumericUtil.valueFields(newValue)[0];
       newValue['__$isValueX'] = !!valueX;
       if(newValue['__$isValueX']) {
         newValue['__$valueType'] = valueX;
         const categoryMap = this.schemaService.valueXCategoryMap;
         newValue[categoryMap[valueX]] = valueX;
         newValue['__$valueTypeCategory'] = categoryMap[valueX];
-        newValue['__$stringify'] = JSON.stringify(newValue[valueX]);
+        newValue['__$stringify'] = JSON.stringify(valueX in newValue ? newValue[valueX] : newValue[`_${valueX}`]);
       }
       else {
         delete newValue[newValue['__$valueTypeCategory']];
