@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](http://semver.org/).
 
+## [12.13.1] 2026-12-09
+### Changed
+- Simplified README by removing detailed restriction validation and Boolean
+  checkbox documentation.
+
 ## [12.13.0] 2026-11-23
 ### Added
 - Minimum/Maximum value and Minimum/Maximum length restrictions for decimal questions.
