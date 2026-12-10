@@ -145,8 +145,22 @@ describe('ResourceDlgComponent', () => {
       ).previewKind).toBe('video');
     });
 
+    it('should preview content types with parameters using their type and subtype', () => {
+      expect(ResourceDlgComponent.createBinaryView(
+        {resourceType: 'Binary', contentType: 'image/svg+xml; charset=utf-8', data: 'AQID'}
+      )).toEqual(jasmine.objectContaining({
+        contentType: 'image/svg+xml; charset=utf-8',
+        previewKind: 'image',
+        previewUrl: 'data:image/svg+xml;base64,AQID'
+      }));
+      expect(ResourceDlgComponent.createBinaryView(
+        {resourceType: 'Binary', contentType: 'Video/MP4; codecs="avc1"', data: 'AQID'}
+      ).previewUrl).toBe('data:video/mp4;base64,AQID');
+    });
+
     it('should only offer a download for other or unsafe content types', () => {
-      ['application/pdf', 'text/html', 'image/png;x=">', 'image/', ''].forEach((contentType) => {
+      ['application/pdf', 'text/html', 'image/png;x=">', 'image/png;x', 'image/png x', "image/a'b",
+        'image/', ''].forEach((contentType) => {
         const view = ResourceDlgComponent.createBinaryView({resourceType: 'Binary', contentType, data: 'AQID'});
         expect(view.previewKind).withContext(contentType).toBeNull();
         expect(view.previewUrl).withContext(contentType).toBeNull();
@@ -442,6 +456,23 @@ describe('ResourceDlgComponent', () => {
       dialog.save();
       expect(dialog.matDialogRef.close).toHaveBeenCalledOnceWith({
         ...binary, id: 'logo', contentType: 'audio/mpeg', data: 'BAUGBw=='
+      });
+    });
+
+    it('should remove conflicting STU3 content when the file is replaced', async () => {
+      const {dialog, binary: original} = createBinaryDialog();
+      const binary = Object.assign(original, {content: 'AQIE', _content: {id: 'c'}});
+      dialog.binaryConflictWarning = 'conflict';
+      const input = {files: [new File([new Uint8Array([4])], 'other.png', {type: 'image/png'})], value: ''};
+
+      await dialog.onReplacementFileSelected({target: input} as unknown as Event);
+
+      expect(dialog.binaryConflictWarning).toBe('');
+      expect(binary.content).toBe('AQIE');
+      dialog.save();
+      const {content: _content, _content: _contentElement, ...expected} = binary;
+      expect(dialog.matDialogRef.close).toHaveBeenCalledOnceWith({
+        ...expected, id: 'logo', contentType: 'image/png', data: 'BA=='
       });
     });
 

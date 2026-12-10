@@ -36,6 +36,9 @@ export type AutosaveBackend = 'memory' | 'indexedDB' | 'localStorage' | 'none';
  * writes them, as announced on a BroadcastChannel for IndexedDB or by the storage event for
  * localStorage, and when the page becomes visible, in case an announcement was missed, e.g.
  * while the page was in the back/forward cache.
+ *
+ * While a write is pending, the browser is asked to confirm leaving the page, which would
+ * otherwise lose the latest changes (see hasPendingWrites and isUnloadGuardEnabled).
  */
 @Injectable({
   providedIn: 'root'
@@ -66,6 +69,16 @@ export class AutosaveStorageService implements OnDestroy {
   private channel: BroadcastChannel | null = null;
   private reloadRunning = false;
   private reloadAgain = false;
+  // Number of queued batches whose write has not finished.
+  private pendingWrites = 0;
+  /**
+   * Check whether leaving the page should be confirmed while a write is pending. FormService
+   * disables it for the window-open API and in an iframe, where the host page receives the
+   * changes and the page's own beforeunload handling notifies the host.
+   *
+   * @returns True to ask the browser to confirm leaving the page.
+   */
+  isUnloadGuardEnabled: () => boolean = () => true;
   private readonly onStorage = (event: StorageEvent) => {
     if(this._backend === 'localStorage' &&
       (event.key === null || AutosaveStorageService.LEGACY_KEYS.includes(event.key))) {
@@ -77,6 +90,14 @@ export class AutosaveStorageService implements OnDestroy {
       this.scheduleReload();
     }
   };
+  // Ask the browser to confirm leaving the page while the latest changes are not written yet.
+  private readonly onBeforeUnload = (event: BeforeUnloadEvent) => {
+    if(this.hasPendingWrites && this.isUnloadGuardEnabled()) {
+      event.preventDefault();
+      // Older browsers show the dialog only when returnValue is set.
+      event.returnValue = true;
+    }
+  };
 
 
   /**
@@ -86,6 +107,17 @@ export class AutosaveStorageService implements OnDestroy {
    */
   get backend(): AutosaveBackend {
     return this._backend;
+  }
+
+
+  /**
+   * Check whether changes are queued or being written to the storage. Leaving the page then
+   * could lose them, so the browser is asked to confirm leaving (see isUnloadGuardEnabled).
+   *
+   * @returns True while a write is pending.
+   */
+  get hasPendingWrites(): boolean {
+    return this.pendingWrites > 0;
   }
 
 
@@ -214,21 +246,23 @@ export class AutosaveStorageService implements OnDestroy {
 
 
   /**
-   * Stop reloading the items written by other tabs, and close the database, when the injector
-   * that created the service is destroyed, e.g. between unit tests.
+   * Stop reloading the items written by other tabs and guarding page unloads, and close the
+   * database, when the injector that created the service is destroyed, e.g. between unit tests.
    */
   ngOnDestroy(): void {
     this.channel?.close();
     this.channel = null;
     window.removeEventListener('storage', this.onStorage);
+    window.removeEventListener('beforeunload', this.onBeforeUnload);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.close();
   }
 
 
   /**
-   * Start reloading the items when another tab writes them or the page becomes visible.
-   * Nothing is reloaded if no browser storage is used.
+   * Start reloading the items when another tab writes them or the page becomes visible, and
+   * ask the browser to confirm leaving the page while a write is pending. Nothing is done if
+   * no browser storage is used.
    */
   private listenForChanges(): void {
     if(this._backend !== 'indexedDB' && this._backend !== 'localStorage') {
@@ -239,6 +273,7 @@ export class AutosaveStorageService implements OnDestroy {
       this.channel.addEventListener('message', () => this.scheduleReload());
     }
     window.addEventListener('storage', this.onStorage);
+    window.addEventListener('beforeunload', this.onBeforeUnload);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
   }
 
@@ -564,6 +599,7 @@ export class AutosaveStorageService implements OnDestroy {
       });
       const batch = {changes: new Map<string, string | null>(), promise, resolve, reject};
       this.nextBatch = batch;
+      this.pendingWrites++;
       this.writing = this.writing.then(() => this.writeBatch(batch));
     }
     changes.forEach((json, key) => this.nextBatch.changes.set(key, json));
@@ -574,6 +610,7 @@ export class AutosaveStorageService implements OnDestroy {
   /**
    * Write a batch of changes. If the write fails, the keys set by the batch that have not been
    * changed again since are removed from memory, and then from the storage by removeOutdated().
+   * The batch is no longer pending afterwards (see hasPendingWrites).
    *
    * @param batch - Queued batch, no longer accepting changes once this starts.
    */
@@ -602,6 +639,9 @@ export class AutosaveStorageService implements OnDestroy {
           console.error('Unable to remove the outdated autosaved form.', removeError));
       }
       batch.reject(error);
+    }
+    finally {
+      this.pendingWrites--;
     }
   }
 

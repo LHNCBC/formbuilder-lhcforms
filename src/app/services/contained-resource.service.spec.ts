@@ -322,7 +322,7 @@ describe('ContainedResourceService', () => {
       const questionnaire = {
         contained: [
           {resourceType: 'Binary', id: 'b1', data: 'AQID'},
-          {resourceType: 'Binary', id: 'b2', data: 'AQID', content: 'AQID'}
+          {resourceType: 'Binary', id: 'b2', data: 'AQID', content: 'AQIE'}
         ]
       } as any;
 
@@ -331,6 +331,70 @@ describe('ContainedResourceService', () => {
       const stu3 = service.convertContainedBinaries(questionnaire, 'STU3');
       expect(stu3.contained[0]).toEqual({resourceType: 'Binary', id: 'b1', content: 'AQID'});
       expect(stu3.contained[1]).toBe(questionnaire.contained[1]);
+    });
+
+    it('keeps only the target field of Binaries with the same value in content and data', () => {
+      const questionnaire = {
+        contained: [
+          {resourceType: 'Binary', id: 'b1', data: 'AQID', content: 'AQID', _data: {id: 'x'}, _content: {id: 'x'}},
+          {resourceType: 'Binary', id: 'b2', data: 'AQID', content: 'AQID', _data: {id: 'x'}}
+        ]
+      } as any;
+      const original = structuredClone(questionnaire);
+
+      expect(service.convertContainedBinaries(questionnaire, 'R4').contained).toEqual([
+        {resourceType: 'Binary', id: 'b1', data: 'AQID', _data: {id: 'x'}},
+        questionnaire.contained[1]
+      ]);
+      expect(service.convertContainedBinaries(questionnaire, 'STU3').contained[0])
+        .toEqual({resourceType: 'Binary', id: 'b1', content: 'AQID', _content: {id: 'x'}});
+      expect(questionnaire).toEqual(original);
+    });
+
+    it('detects Binaries with different values in content and data', () => {
+      [
+        {resourceType: 'Binary', data: 'AQID', content: 'AQIE'},
+        {resourceType: 'Binary', data: 'AQID', content: 'AQID', _data: {id: 'x'}},
+        {resourceType: 'Binary', _data: {id: 'x'}, content: 'AQID'}
+      ].forEach((binary) => {
+        expect(service.hasConflictingBinaryContent(binary)).withContext(JSON.stringify(binary)).toBeTrue();
+      });
+      [
+        {resourceType: 'Binary', data: 'AQID', content: 'AQID'},
+        {resourceType: 'Binary', data: 'AQID'},
+        {resourceType: 'Binary', content: 'AQID'},
+        {resourceType: 'Patient', data: 'AQID', content: 'AQIE'},
+        null
+      ].forEach((resource) => {
+        expect(service.hasConflictingBinaryContent(resource)).withContext(JSON.stringify(resource)).toBeFalse();
+      });
+    });
+
+    it('builds an escaped warning listing Binaries with conflicting content and data', () => {
+      expect(service.getConflictingBinaryContentWarning(undefined)).toBe('');
+      expect(service.getConflictingBinaryContentWarning([
+        {resourceType: 'Binary', id: 'ok', data: 'AQID'} as fhir.Resource
+      ])).toBe('');
+
+      const warning = service.getConflictingBinaryContentWarning([
+        {resourceType: 'Binary', id: 'a<b', data: 'AQID', content: 'AQIE'},
+        {resourceType: 'Binary', id: 'ok', data: 'AQID'},
+        {resourceType: 'Binary', data: 'AQID', content: 'AQIE'}
+      ] as any);
+
+      expect(warning).toContain('<li>Binary #a&lt;b</li><li>Binary</li></ul>');
+      expect(warning).not.toContain('#ok');
+      expect(warning).toContain('which is not valid FHIR');
+      expect(warning).toContain('use Replace');
+    });
+
+    it('keeps both fields of an imported Binary with different content and data', () => {
+      const prepared = service.prepareImportedResource({
+        resourceType: 'Binary', id: 'b1', data: 'AQID', content: 'AQIE'
+      } as any);
+
+      expect(prepared.resource).toEqual(jasmine.objectContaining({data: 'AQID', content: 'AQIE'}));
+      expect(service.hasConflictingBinaryContent(prepared.resource)).toBeTrue();
     });
 
     it('moves the content of an imported STU3 Binary to data', () => {

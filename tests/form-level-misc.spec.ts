@@ -258,4 +258,33 @@ test.describe('autosaved form', () => {
     await expect(mainPO.titleLocator).toHaveValue('Saved by another tab');
     await otherTab.close();
   });
+
+  test('warns on the home page while another session is open in the browser', async ({page, context}) => {
+    const warningText = 'One or more other NLM Form Builder sessions are open in this browser.';
+    await page.goto('/');
+    const mainPO = new MainPO(page);
+    await mainPO.loadHomePage();
+    const warning = page.getByRole('status').filter({hasText: warningText});
+    await expect(page.getByLabel('Start from scratch')).toBeVisible();
+    await expect(warning).toHaveCount(0);
+
+    const otherTab = await context.newPage();
+    await otherTab.goto('/');
+    await new MainPO(otherTab).assertLFormsLoaded();
+    const otherWarning = otherTab.getByRole('status').filter({hasText: warningText});
+    await expect(otherWarning).toContainText(
+      'the saved form comes from whichever session was edited most recently. ' +
+      'The other sessions may not show that session\'s changes.');
+    // The first tab shows the warning too, without being reloaded or focused.
+    await expect(warning).toBeVisible();
+
+    // The warning is informational, and shown on the home page only.
+    await otherTab.getByLabel('Start from scratch').click();
+    await otherTab.getByRole('button', {name: 'Continue'}).click();
+    await expect(otherTab.getByRole('button', {name: 'Create questions'}).first()).toBeVisible();
+    await expect(otherWarning).toHaveCount(0);
+
+    await otherTab.close();
+    await expect(warning).toHaveCount(0);
+  });
 });

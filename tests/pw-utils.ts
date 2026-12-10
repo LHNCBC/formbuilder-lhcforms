@@ -241,6 +241,69 @@ export class PWUtils {
 
 
   /**
+   * Block the app's autosave writes to IndexedDB by keeping a read-write transaction on the
+   * autosave store active until releaseAutosaveWrites() is called. The app must have created
+   * the database already, i.e. the app must have been loaded.
+   * @param page - Browser page
+   * @throws If the database does not exist or the transaction cannot be started.
+   */
+  static async holdAutosaveWrites(page: Page): Promise<void> {
+    await page.evaluate(({dbName, storeName}) => new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open(dbName);
+      // Abort the creation of a missing database; the request then fails.
+      request.onupgradeneeded = () => request.transaction.abort();
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        let store: IDBObjectStore;
+        try {
+          store = db.transaction(storeName, 'readwrite').objectStore(storeName);
+        }
+        catch (error) {
+          db.close();
+          reject(error);
+          return;
+        }
+        window['__releaseAutosaveWrites'] = false;
+        // Each request keeps the transaction active; it commits after the last one.
+        const keepAlive = () => {
+          if(window['__releaseAutosaveWrites']) {
+            db.close();
+          }
+          else {
+            store.get('state').onsuccess = keepAlive;
+          }
+        };
+        store.get('state').onsuccess = () => {
+          keepAlive();
+          resolve();
+        };
+      };
+    }), {dbName: PWUtils.AUTOSAVE_DB_NAME, storeName: PWUtils.AUTOSAVE_STORE_NAME});
+  }
+
+
+  /**
+   * Let the autosave writes blocked by holdAutosaveWrites() proceed.
+   * @param page - Browser page
+   */
+  static async releaseAutosaveWrites(page: Page): Promise<void> {
+    await page.evaluate(() => window['__releaseAutosaveWrites'] = true);
+  }
+
+
+  /**
+   * Check whether the app has autosave writes that have not finished. It uses the automation
+   * global window.basePageComponent.
+   * @param page - Browser page
+   * @returns True while an autosave write is pending.
+   */
+  static async hasPendingAutosaveWrites(page: Page): Promise<boolean> {
+    return page.evaluate(() => window['basePageComponent'].formService.autosaveStorage.hasPendingWrites);
+  }
+
+
+  /**
    * Wait until the app autosaves an item containing the given text, e.g. after the 500 ms
    * debounce of form changes.
    * @param page - Browser page

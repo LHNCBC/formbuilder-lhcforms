@@ -18,6 +18,9 @@
       @let binary = binaryView!;
       <h4 class="mt-3">Binary Resource</h4>
       <hr/>
+      @if (binaryConflictWarning) {
+        <div class="alert alert-warning binary-conflict-warning" role="alert" [innerHTML]="binaryConflictWarning"></div>
+      }
       <dl class="row mb-3">
         <!-- Center the label on the value and button; align it with the input's text when editing. -->
         <dt class="col-sm-3 mb-2" [class.col-form-label]="binaryIdEditable" [class.align-self-center]="!binaryIdEditable">

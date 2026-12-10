@@ -10,6 +10,24 @@ import {of} from 'rxjs';
 import {PreviewDlgComponent} from '../lib/widgets/preview-dlg/preview-dlg.component';
 import {ContainedResourceService} from '../services/contained-resource.service';
 import {Util} from '../lib/util';
+import {MessageType} from '../lib/widgets/message-dlg/message-dlg.component';
+import {AUTOSAVE_DB_NAME} from '../services/autosave-storage.service';
+
+/**
+ * Wait until a condition is met.
+ *
+ * @param condition - Condition to check.
+ * @returns Promise resolved when the condition is met, or rejected after 3 seconds.
+ */
+async function waitForCondition(condition: () => boolean): Promise<void> {
+  const deadline = Date.now() + 3000;
+  while(!condition()) {
+    if(Date.now() > deadline) {
+      throw new Error('Timed out waiting for the condition.');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
 
 describe('BasePageComponent', () => {
   let component: BasePageComponent;
@@ -37,6 +55,36 @@ describe('BasePageComponent', () => {
         .toContain('How do you want to create your form?');
       done();
     });
+  });
+
+  it('should warn on the home page while another session is open in the browser', async () => {
+    await component.sessionLock.start();
+    const warning = () => fixture.nativeElement.querySelector('.other-session-warning');
+    expect(warning()).toBeNull();
+
+    // Another session holds its lock and announces itself.
+    const prefix = `${TestBed.inject(AUTOSAVE_DB_NAME)}-session-`;
+    let release: () => void;
+    await new Promise<void>((held) => navigator.locks.request(`${prefix}other`, () => {
+      held();
+      return new Promise<void>((resolve) => release = resolve);
+    }));
+    const channel = new BroadcastChannel(prefix);
+    channel.postMessage({type: 'hello', from: 'other'});
+    channel.close();
+    await waitForCondition(() => component.sessionLock.otherSessionCount() === 1);
+    fixture.detectChanges();
+    expect(warning().getAttribute('role')).toBe('status');
+    expect(warning().textContent).toContain('One or more other NLM Form Builder sessions are open in this browser.');
+    // The warning is informational; Continue depends on LForms only.
+    const continueButton = Array.from<HTMLButtonElement>(fixture.nativeElement.querySelectorAll('button'))
+      .find((button) => button.textContent.trim() === 'Continue');
+    expect(continueButton.disabled).toBe(!component.lformsReady);
+
+    release();
+    await waitForCondition(() => component.sessionLock.otherSessionCount() === 0);
+    fixture.detectChanges();
+    expect(warning()).toBeNull();
   });
 
   describe('Continue on the home page', () => {
@@ -180,6 +228,37 @@ describe('BasePageComponent', () => {
     expect(await component.confirmContainedResourceExport('R5')).toBeFalse();
     expect(modalRef.componentInstance['options'].message)
       .toContain('Patient #patient-1 was imported as FHIR R4');
+  });
+
+  it('should warn about Binaries with conflicting content and data on export', async () => {
+    component.formValue = {
+      resourceType: 'Questionnaire',
+      status: 'draft',
+      contained: [{resourceType: 'Binary', id: 'b1', data: 'AQID', content: 'AQIE'} as any]
+    };
+    const modalRef = {componentInstance: {}, result: Promise.resolve('export')};
+    spyOn(component['modalService'], 'open').and.returnValue(modalRef as any);
+
+    expect(await component.confirmContainedResourceExport('STU3')).toBeTrue();
+    expect(modalRef.componentInstance['options'].message).toContain('<li>Binary #b1</li>');
+    expect(modalRef.componentInstance['options'].message).toContain('Do you want to export anyway?');
+  });
+
+  it('should warn about Binaries with conflicting content and data after an import only', async () => {
+    const showMessage = spyOn(TestBed.inject(FormService), 'showMessage');
+    spyOn(TestBed.inject(RestrictionImportService), 'resolve').and.callFake(async (q) => q);
+    const questionnaire = {
+      resourceType: 'Questionnaire', status: 'draft',
+      contained: [{resourceType: 'Binary', id: 'b1', data: 'AQID', content: 'AQIE'}]
+    } as any;
+
+    await component.setQuestionnaire(structuredClone(questionnaire), false, true, 'restore');
+    expect(showMessage).not.toHaveBeenCalled();
+
+    await component.setQuestionnaire(structuredClone(questionnaire));
+    expect(showMessage).toHaveBeenCalledOnceWith(
+      'Conflicting Binary content', jasmine.stringContaining('<li>Binary #b1</li>'), MessageType.WARNING
+    );
   });
 
   it('should clear extension cardinality selections when loading a Questionnaire', async () => {

@@ -256,7 +256,9 @@ export class ContainedResourceService {
   /**
    * Move a Binary's content between the STU3 field (content) and the R4 and later field
    * (data), with its primitive element (_content or _data). A Binary that already uses the
-   * target field, or uses both fields, is not changed.
+   * target field is not changed, except that the other field is removed when it has the
+   * same value. A Binary with different values in both fields is not changed; see
+   * getConflictingBinaryContentWarning().
    *
    * @param resource - Resource to change in place.
    * @param targetVersion - FHIR version whose field is used.
@@ -268,9 +270,16 @@ export class ContainedResourceService {
       return false;
     }
     const [from, to] = version === 'STU3' ? ['data', 'content'] : ['content', 'data'];
-    const hasField = (field: string) => resource[field] !== undefined || resource[`_${field}`] !== undefined;
-    if(!hasField(from) || hasField(to)) {
+    if(!this.hasBinaryField(resource, from)) {
       return false;
+    }
+    if(this.hasBinaryField(resource, to)) {
+      if(this.hasConflictingBinaryContent(resource)) {
+        return false;
+      }
+      delete resource[from];
+      delete resource[`_${from}`];
+      return true;
     }
     [from, `_${from}`].forEach((field) => {
       if(resource[field] !== undefined) {
@@ -279,6 +288,60 @@ export class ContainedResourceService {
       }
     });
     return true;
+  }
+
+  /**
+   * Check whether a Binary has a content field or its primitive element.
+   *
+   * @param resource - Binary resource.
+   * @param field - "content" (STU3) or "data" (R4 and later).
+   * @returns True when the field or its primitive element (with a "_" prefix) is present.
+   */
+  private hasBinaryField(resource: Record<string, any>, field: string): boolean {
+    return resource[field] !== undefined || resource[`_${field}`] !== undefined;
+  }
+
+  /**
+   * Check whether a Binary has both the STU3 content field and the R4 and later data field
+   * with different values. The fields, including their primitive elements, cannot be
+   * converted to one FHIR version without losing one of the values, so such a Binary keeps
+   * both fields in every output, which is not valid FHIR. The Binary dialog previews data.
+   *
+   * @param resource - Resource to check.
+   * @returns True for a Binary whose content and data fields differ.
+   */
+  hasConflictingBinaryContent(resource: fhir.Resource | Record<string, any> | null | undefined): boolean {
+    const binary = resource as Record<string, any>;
+    if(binary?.resourceType !== 'Binary' ||
+      !this.hasBinaryField(binary, 'content') || !this.hasBinaryField(binary, 'data')) {
+      return false;
+    }
+    return binary.content !== binary.data ||
+      JSON.stringify(binary._content) !== JSON.stringify(binary._data);
+  }
+
+  /**
+   * Build an HTML warning about contained Binaries with different values in their STU3
+   * content and their R4 and later data fields. See hasConflictingBinaryContent().
+   *
+   * @param resources - Contained resources to check.
+   * @returns Warning HTML, or an empty string when no Binary has conflicting fields.
+   */
+  getConflictingBinaryContentWarning(resources: fhir.Resource[] | null | undefined): string {
+    const conflicts = (Array.isArray(resources) ? resources : [])
+      .filter((resource) => this.hasConflictingBinaryContent(resource));
+    if(!conflicts.length) {
+      return '';
+    }
+    const list = conflicts.map((resource) =>
+      `<li>Binary${resource.id ? ` #${this.escapeHtml(String(resource.id))}` : ''}</li>`
+    ).join('');
+    return 'These contained Binary resources have different values in both <code>data</code> (R4 and R5) ' +
+      'and <code>content</code> (STU3):' +
+      `<ul>${list}</ul>` +
+      '<p>Both fields are kept in the output of every FHIR version, which is not valid FHIR. ' +
+      'The Binary preview uses <code>data</code>. To keep one value, open the Binary in the Contained ' +
+      'resources table and use Replace to select its file.</p>';
   }
 
   /**
@@ -391,6 +454,7 @@ export class ContainedResourceService {
    * ValueSets and Binaries are skipped: the answer-list ValueSets that Form Builder creates
    * and edits have the same structure in STU3, R4, and R5, and Binaries are converted to the
    * output version (see convertContainedBinaries()), so a warning would not be actionable.
+   * Binaries that cannot be converted are reported by getConflictingBinaryContentWarning().
    *
    * @param records - Contained-resource version records.
    * @param targetVersion - Preview or export FHIR version.

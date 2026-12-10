@@ -314,4 +314,23 @@ describe('AttachmentUtil', () => {
     expect(AttachmentUtil.getFileExtension('')).toBe('');
     expect(AttachmentUtil.getFileExtension(undefined)).toBe('');
   });
+
+  it('parses media types with parameters', () => {
+    expect(AttachmentUtil.parseMediaType('image/svg+xml; charset=utf-8')).toEqual({
+      type: 'image', subtype: 'svg+xml', essence: 'image/svg+xml', parameters: {charset: 'utf-8'}
+    });
+    expect(AttachmentUtil.parseMediaType(' Video/MP4 ;Codecs="avc1.42E01E, mp4a.40.2";x=y ')).toEqual({
+      type: 'video', subtype: 'mp4', essence: 'video/mp4',
+      parameters: {codecs: 'avc1.42E01E, mp4a.40.2', x: 'y'}
+    });
+    expect(AttachmentUtil.parseMediaType('text/plain;;a="q\\"x"').parameters).toEqual({a: 'q"x'});
+    expect(AttachmentUtil.parseMediaType('image/png').parameters).toEqual({});
+  });
+
+  it('rejects malformed media types', () => {
+    ['', 'image', 'image/', '/png', 'image/png/x', 'image /png', 'image/png;x=">', 'image/png;x',
+      'image/png;x=a b', 'image/png x', 'image/png;x="a"b', null, undefined].forEach((contentType) => {
+      expect(AttachmentUtil.parseMediaType(contentType)).withContext(String(contentType)).toBeNull();
+    });
+  });
 });

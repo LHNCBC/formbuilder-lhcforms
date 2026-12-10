@@ -409,4 +409,56 @@ test.describe('Open form builder in a new window', () => {
     await expect(page.locator('#closedQ')).toBeEmpty();
     expect(await messagesAfter(page, 'initialized')).not.toContain('closed');
   });
+
+  test('should warn on the home page while another session is open in the browser', async ({page}) => {
+    // A window-open session starts in the editor, so the warning appears on the other session's home page.
+    const otherSession = await page.context().newPage();
+    await otherSession.goto(process.env.TEST_BASE_URL_SECOND);
+    const otherSessionPO = new MainPO(otherSession);
+    await otherSessionPO.assertLFormsLoaded();
+    await otherSessionPO.acceptAllTermsOfUse();
+    const warning = otherSession.getByRole('status')
+      .filter({hasText: 'One or more other NLM Form Builder sessions are open in this browser.'});
+    await expect(warning).toHaveCount(0);
+
+    const pagePromise = page.context().waitForEvent('page');
+    await page.getByLabel('FHIR version').selectOption('R4');
+    await page.getByRole('button', {name: 'Open form builder'}).click();
+    const newPage = await pagePromise;
+    await newPage.waitForLoadState('domcontentloaded');
+    await new MainPO(newPage).assertLFormsLoaded();
+    await expect(newPage.getByText(MainPO.windowOpenerNotice)).toBeVisible();
+    await expect(warning).toBeVisible();
+
+    await newPage.close();
+    await expect(warning).toHaveCount(0);
+    await otherSession.close();
+  });
+
+  test('should not ask for confirmation when the window is closed during an autosave', async ({page}) => {
+    const pagePromise = page.context().waitForEvent('page');
+    await page.getByLabel('FHIR version').selectOption('R4');
+    await page.getByRole('button', {name: 'Open form builder'}).click();
+    const newPage = await pagePromise;
+    await newPage.waitForLoadState('domcontentloaded');
+    const formBuilderPO = new MainPO(newPage);
+    await formBuilderPO.loadHomePage();
+    expect((await getMessage(page, 'initialized')).type).toBe('initialized');
+    await page.getByRole('button', {name: 'Post questionnaire'}).click();
+    await expect(formBuilderPO.titleLocator).toHaveValue('Form loaded from window-open-test.html');
+    await expect.poll(() => PWUtils.getAutoSavedItem(newPage, 'fhirQuestionnaire')).not.toBeNull();
+
+    // The host receives every update, so a pending autosave does not hold the window open.
+    await PWUtils.holdAutosaveWrites(newPage);
+    await formBuilderPO.titleLocator.fill('Latest title');
+    await expect.poll(() => PWUtils.hasPendingAutosaveWrites(newPage)).toBe(true);
+    const dialogs: string[] = [];
+    newPage.on('dialog', (dialog) => {
+      dialogs.push(dialog.type());
+      dialog.accept();
+    });
+    await Promise.all([newPage.waitForEvent('close'), newPage.close({runBeforeUnload: true})]);
+
+    expect(dialogs).toEqual([]);
+  });
 });

@@ -1077,6 +1077,19 @@ describe('FormService', () => {
       expect(console.error).not.toHaveBeenCalled();
     });
 
+    it('should confirm leaving with pending autosave writes only outside the window-open API and iframes', () => {
+      const autosaveStorage = TestBed.inject(AutosaveStorageService);
+      const isEmbedded = spyOn(service, 'isEmbedded').and.returnValue(false);
+      expect(autosaveStorage.isUnloadGuardEnabled()).toBeTrue();
+
+      service.windowOpenerUrl = 'https://parent.example.com/app';
+      expect(autosaveStorage.isUnloadGuardEnabled()).toBeFalse();
+
+      service.windowOpenerUrl = null;
+      isEmbedded.and.returnValue(true);
+      expect(autosaveStorage.isUnloadGuardEnabled()).toBeFalse();
+    });
+
     it('should not post messages without a host window', () => {
       spyOn(service, 'getHostWindow').and.returnValue(null);
       service.windowOpenerUrl = 'https://parent.example.com/app';

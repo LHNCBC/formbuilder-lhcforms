@@ -543,6 +543,101 @@ describe('AutosaveStorageService', () => {
     expect(service.revision).toBe(revision);
   });
 
+  describe('unload guard', () => {
+    /**
+     * Run the service's beforeunload handler. The event is not dispatched on window, because
+     * Karma reports a beforeunload event as a full page reload.
+     *
+     * @param service - Service whose handler is run.
+     * @returns The event, canceled when leaving the page must be confirmed.
+     */
+    const runBeforeUnload = (service: AutosaveStorageService): BeforeUnloadEvent => {
+      const event = new Event('beforeunload', {cancelable: true}) as BeforeUnloadEvent;
+      service['onBeforeUnload'](event);
+      return event;
+    };
+
+    /**
+     * Make the IndexedDB writes of a service wait until they are released.
+     *
+     * @param service - Initialized service.
+     * @returns Function releasing the writes waiting so far, and the spy of the writes.
+     */
+    const holdWrites = (service: AutosaveStorageService): {release: () => void, writes: jasmine.Spy} => {
+      const write = service['writeToIndexedDB'].bind(service);
+      const held: (() => void)[] = [];
+      const writes = spyOn<any>(service, 'writeToIndexedDB').and.callFake((changes: Map<string, string | null>) =>
+        new Promise<void>((resolve) => held.push(resolve)).then(() => write(changes)));
+      return {release: () => held.splice(0).forEach((release) => release()), writes};
+    };
+
+    it('asks to confirm leaving the page until the queued writes finish', async () => {
+      const service = createService();
+      await service.init();
+      const {release, writes} = holdWrites(service);
+      expect(service.hasPendingWrites).toBeFalse();
+      expect(runBeforeUnload(service).defaultPrevented).toBeFalse();
+
+      const first = service.setItems({fhirQuestionnaire: {id: '1'}});
+      await Promise.resolve();
+      const second = service.setItems({fhirQuestionnaire: {id: '2'}});
+      expect(service.hasPendingWrites).toBeTrue();
+      expect(runBeforeUnload(service).defaultPrevented).toBeTrue();
+
+      release();
+      await first;
+      expect(service.hasPendingWrites).toBeTrue();
+      await waitUntil(() => writes.calls.count() === 2);
+      release();
+      await second;
+      expect(service.hasPendingWrites).toBeFalse();
+      expect(runBeforeUnload(service).defaultPrevented).toBeFalse();
+    });
+
+    it('stops asking after a failed write', async () => {
+      const service = createService();
+      await service.init();
+      spyOn<any>(service, 'writeToIndexedDB').and.rejectWith(new DOMException('Full', 'QuotaExceededError'));
+
+      const failed = service.setItems({fhirQuestionnaire: {id: 'too-large'}});
+      expect(service.hasPendingWrites).toBeTrue();
+      await expectAsync(failed).toBeRejected();
+
+      expect(service.hasPendingWrites).toBeFalse();
+    });
+
+    it('does not ask when the guard is disabled', async () => {
+      const service = createService();
+      await service.init();
+      const {release, writes} = holdWrites(service);
+      service.isUnloadGuardEnabled = () => false;
+
+      const pending = service.setItems({fhirQuestionnaire: {id: '1'}});
+
+      expect(service.hasPendingWrites).toBeTrue();
+      expect(runBeforeUnload(service).defaultPrevented).toBeFalse();
+      await waitUntil(() => writes.calls.count() === 1);
+      release();
+      await pending;
+    });
+
+    it('listens for page unloads only while browser storage is used', async () => {
+      const addListener = spyOn(window, 'addEventListener').and.callThrough();
+      const removeListener = spyOn(window, 'removeEventListener').and.callThrough();
+      const memory = createService();
+      await memory.setItems({fhirQuestionnaire: {id: '1'}});
+      expect(memory.hasPendingWrites).toBeFalse();
+
+      const service = createService();
+      await service.init();
+      const handler = service['onBeforeUnload'];
+      expect(addListener).toHaveBeenCalledWith('beforeunload', handler);
+
+      service.ngOnDestroy();
+      expect(removeListener).toHaveBeenCalledWith('beforeunload', handler);
+    });
+  });
+
   it('stops reloading the items when it is destroyed', async () => {
     spyOn(console, 'warn');
     spyOn(indexedDB, 'open').and.throwError(new DOMException('Access is denied', 'SecurityError'));

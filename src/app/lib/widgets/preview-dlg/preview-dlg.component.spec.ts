@@ -9,6 +9,7 @@ import {FhirService} from '../../../services/fhir.service';
 import {SubjectTypeService} from '../../../services/subject-type.service';
 import {ContainedResourceService} from '../../../services/contained-resource.service';
 import {EXTENSION_URL_TEMPLATE_EXTRACT, EXTENSION_URL_TEMPLATE_EXTRACT_BUNDLE} from '../../constants/constants';
+import {FHIR_VERSIONS} from '../../util';
 
 declare const LForms: any;
 
@@ -60,7 +61,8 @@ describe('PreviewDlgComponent', () => {
           getSubjectTypeCompatibilityWarning: jasmine.createSpy('subjectWarning').and.returnValue('')
         }},
         {provide: ContainedResourceService, useValue: {
-          getCompatibilityWarning: jasmine.createSpy('containedWarning').and.returnValue('')
+          getCompatibilityWarning: jasmine.createSpy('containedWarning').and.returnValue(''),
+          getConflictingBinaryContentWarning: jasmine.createSpy('binaryWarning').and.returnValue('')
         }},
         {provide: MatSnackBar, useValue: snackBar}
       ]
@@ -102,6 +104,19 @@ describe('PreviewDlgComponent', () => {
     expect(component.restrictionIssues).toEqual([]);
     expect(component.hasNumericRestrictionIssues).toBeFalse();
     expect(component.hasTemplateExtraction).toBeTrue();
+  });
+
+  it('combines the conflicting Binary content warning with the other JSON warnings', () => {
+    const containedResourceService = TestBed.inject(ContainedResourceService) as any;
+    const subjectTypeService = TestBed.inject(SubjectTypeService) as any;
+    subjectTypeService.getSubjectTypeCompatibilityWarning.and.returnValue('subject');
+    containedResourceService.getConflictingBinaryContentWarning.and.returnValue('binary');
+
+    component.onJsonVersionSelected(FHIR_VERSIONS.STU3);
+
+    expect(containedResourceService.getConflictingBinaryContentWarning)
+      .toHaveBeenCalledWith(data.questionnaire.contained);
+    expect(component.compatibilityWarnings['STU3']).toBe('subject<hr>binary');
   });
 
   it('opens on Rendered Form by default and remembers only Questionnaire JSON or Rendered Form', () => {

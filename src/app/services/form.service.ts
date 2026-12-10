@@ -175,7 +175,13 @@ export class FormService {
   private containedResourceService = inject(ContainedResourceService);
   private autosaveStorage = inject(AutosaveStorageService);
 
+  /**
+   * Disable the autosave unload confirmation for the window-open API and in an iframe. The host
+   * page receives the changes, and BasePage notifies it when this page is unloaded, so a prompt
+   * that lets the user stay would follow a "closed" notification.
+   */
   constructor() {
+    this.autosaveStorage.isUnloadGuardEnabled = () => !this.windowOpenerUrl && !this.isEmbedded();
   }
 
   /**

@@ -70,6 +70,26 @@ describe('ContainedComponent', () => {
     expect(resource.meta).toBeUndefined();
   });
 
+  it('asks before adding a Binary with conflicting content and data', async () => {
+    showDialog.and.returnValue({result: Promise.resolve('cancel')});
+    const input = {
+      files: [new File([JSON.stringify({
+        resourceType: 'Binary', id: 'b1', contentType: 'image/png', data: 'AQID', content: 'AQIE'
+      })], 'binary.json', {type: 'application/json'})],
+      value: 'binary.json'
+    };
+
+    await component.onResourceFileSelected({target: input} as unknown as Event);
+
+    expect(showDialog).toHaveBeenCalledOnceWith(
+      jasmine.anything(),
+      'Normalize contained resource',
+      jasmine.stringMatching(/^These contained Binary resources .*<li>Binary #b1<\/li>.*The source file will not be changed\.<\/p>$/),
+      jasmine.anything()
+    );
+    expect(addItem).not.toHaveBeenCalled();
+  });
+
   it('escapes imported values in an import error', async () => {
     const input = {
       files: [new File([JSON.stringify({

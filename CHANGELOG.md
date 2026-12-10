@@ -14,8 +14,20 @@ This project follows [Semantic Versioning](http://semver.org/).
   - `Binary.content` (STU3) is converted to `Binary.data` (R4 and R5) on import,
     and back on STU3 export. LHC-Forms renders images only from `Binary.data`,
     so contained images are not rendered from STU3 output.
+  - The Binary view previews images, audio and video, including content types
+    with parameters, such as `image/svg+xml; charset=utf-8`.
+  - A Binary with the same value in `content` and `data` keeps one field. A
+    Binary with different values keeps both, which is not valid FHIR, so a
+    warning is shown on import, on export, in the Preview JSON, and in the
+    Binary view. Replacing its file keeps only the new value.
 - A warning is shown when the form cannot be saved automatically in the
   browser's storage, for example when storage is full.
+- A warning on the home page while one or more other Form Builder sessions are
+  open in the same browser. All sessions save the form automatically to the
+  same place, so the saved form comes from whichever session was edited most
+  recently, and the other sessions may not show its changes. The sessions are
+  detected with the Web Locks API, or with BroadcastChannel messages where Web
+  Locks is not available, e.g. over plain HTTP other than localhost.
 
 ### Changed
 - The form is saved automatically in the browser's IndexedDB instead of local
@@ -24,6 +36,9 @@ This project follows [Semantic Versioning](http://semver.org/).
   by an earlier version is moved to IndexedDB when the form builder loads. If
   IndexedDB is not available, local storage is still used. The accepted terms
   of use are still kept in local and session storage. 
+  The browser asks for confirmation before the page is left while the form is
+  still being saved, except when the form builder is opened or embedded by
+  another page through the window-open API, which receives every update.
 
 ### Removed
 - The unused Cypress test suite and its configuration. End-to-end tests use

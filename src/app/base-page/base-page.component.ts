@@ -37,6 +37,7 @@ import {
   ContainedResourceService,
   ContainedResourceVersionRecord
 } from '../services/contained-resource.service';
+import {SessionLockService} from '../services/session-lock.service';
 
 type ExportType = 'CREATE' | 'UPDATE';
 type SubjectTypeExportChoice = 'cancel' | 'export' | 'drop';
@@ -94,6 +95,8 @@ export class BasePageComponent implements OnInit, OnDestroy {
   private restrictionImportService = inject(RestrictionImportService);
   private restrictionValidationService = inject(RestrictionValidationService);
   private containedResourceService = inject(ContainedResourceService);
+  // Counts the other sessions in this browser, which share the autosaved form.
+  sessionLock = inject(SessionLockService);
 
   /**
    * Restore start-page and terms-of-use state, set up debounced auto-save and
@@ -160,7 +163,13 @@ export class BasePageComponent implements OnInit, OnDestroy {
     return this.guidingStep === 'fl-editor' ? this.createButtonLabel() : 'Edit form attributes';
   }
 
+  /**
+   * Ask for the acceptance of the terms of use unless accepted already, read the window-open
+   * API parameters, add the window listeners, and start counting the other sessions of the app
+   * in this browser, which the home page warns about.
+   */
   ngOnInit() {
+    this.sessionLock.start();
     if(!this.acceptedTermsOfUse) {
       this.modalService.open(
         LoincNoticeComponent,{size: 'lg', container: 'body > lfb-root', keyboard: false, backdrop: 'static'}
@@ -398,6 +407,8 @@ export class BasePageComponent implements OnInit, OnDestroy {
    * Review and load a questionnaire into the form and item editors.
    * Converts the input to internal R5. The conversion records the FHIR version each
    * contained resource came from, so later exports can warn about version mismatches.
+   * After an import (confirmRestrictionImport is true), a warning is shown when contained
+   * Binaries have different values in their content and data fields.
    * @param questionnaire - Input FHIR questionnaire to convert and load.
    * @param confirmSubjectTypeImport - Whether to ask how to handle imported subjectType values invalid in internal R5.
    * @param clearCardinalitySelections - Whether to clear choices associated with the previous Questionnaire.
@@ -436,6 +447,12 @@ export class BasePageComponent implements OnInit, OnDestroy {
     this.modelService.currentQuestionnaire = this.formValue;
     this.refreshFormFields();
     this.notifyChange(this.formValue);
+    if(confirmRestrictionImport === true) {
+      const binaryWarning = this.containedResourceService.getConflictingBinaryContentWarning(q.contained);
+      if(binaryWarning) {
+        this.formService.showMessage('Conflicting Binary content', binaryWarning, MessageType.WARNING);
+      }
+    }
     return true;
   }
 
@@ -936,7 +953,8 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Ask whether export should continue when contained-resource versions may not match the target.
+   * Ask whether export should continue when contained-resource versions may not match the target,
+   * or when contained Binaries have different values in their content and data fields.
    *
    * @param version - Target FHIR export version.
    * @returns Promise<boolean> - Resolves to true when no warning is needed or the user chooses to export anyway,
@@ -945,7 +963,10 @@ export class BasePageComponent implements OnInit, OnDestroy {
   async confirmContainedResourceExport(version: string): Promise<boolean> {
     const records: ContainedResourceVersionRecord[] =
       this.containedResourceService.getVersionRecords(this.formValue);
-    const warning = this.containedResourceService.getCompatibilityWarning(records, version);
+    const warning = [
+      this.containedResourceService.getCompatibilityWarning(records, version),
+      this.containedResourceService.getConflictingBinaryContentWarning(this.formValue?.contained)
+    ].filter(Boolean).join('<hr>');
     if(!warning) {
       return true;
     }

@@ -498,7 +498,8 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   }
 
   /**
-   * Ask for confirmation when importing required a generated id or removal of prohibited metadata.
+   * Ask for confirmation when importing required a generated id or removal of prohibited metadata,
+   * or when an imported Binary has different values in its content and data fields.
    *
    * @param prepared - Prepared resource and normalization details.
    * @returns True when the resource may be added.
@@ -511,14 +512,16 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
     if(prepared.removedMetadata.length) {
       changes.push(`FHIR does not permit these fields on contained resources, so they will be removed: <strong>${prepared.removedMetadata.join(', ')}</strong>.`);
     }
-    if(!changes.length) {
+    const binaryWarning = this.containedResourceService.getConflictingBinaryContentWarning([prepared.resource]);
+    if(!changes.length && !binaryWarning) {
       return true;
     }
 
     const modalRef = this.dialogService.showDialog(
       MessageType.WARNING,
       'Normalize contained resource',
-      [...changes, 'The source file will not be changed.'].map((change) => `<p>${change}</p>`).join(''),
+      changes.map((change) => `<p>${change}</p>`).join('') + binaryWarning +
+        '<p>The source file will not be changed.</p>',
       [{label: 'Cancel', value: 'cancel'}, {label: 'Import resource', value: 'import'}]
     );
     return modalRef.result.then((result) => result === 'import').catch(() => false);

@@ -64,12 +64,14 @@ async function centerY(locator: Locator): Promise<number> {
 }
 
 /**
- * Import an in-memory Questionnaire with the Import menu, and show the advanced form-level fields.
+ * Import an in-memory Questionnaire with the Import menu, and show the advanced form-level fields
+ * unless asked not to, e.g. because the import shows a warning.
  *
  * @param page - Browser page displaying the form-level editor.
  * @param questionnaire - Questionnaire to import.
+ * @param showAdvancedFields - Whether to show the advanced form-level fields after the import.
  */
-async function importQuestionnaire(page: Page, questionnaire: object): Promise<void> {
+async function importQuestionnaire(page: Page, questionnaire: object, showAdvancedFields = true): Promise<void> {
   const chooserPromise = page.waitForEvent('filechooser');
   await PWUtils.clickMenuBarDropdownItem(page, 'Import', 'Import from file...');
   await (await chooserPromise).setFiles({
@@ -77,7 +79,9 @@ async function importQuestionnaire(page: Page, questionnaire: object): Promise<v
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(questionnaire))
   });
-  await PWUtils.clickButton(page, null, 'Advanced fields');
+  if(showAdvancedFields) {
+    await PWUtils.clickButton(page, null, 'Advanced fields');
+  }
 }
 
 test.describe('Contained Binary resources', () => {
@@ -404,6 +408,116 @@ test.describe('Contained Binary resources', () => {
     expect(r5.contained).toEqual([
       {resourceType: 'Binary', id: 'logo', contentType: 'image/png', data: PNG_BASE64}
     ]);
+  });
+
+  test('previews a media type with parameters', async ({page}) => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="1"/>';
+    const svgBase64 = Buffer.from(svg).toString('base64');
+    await importQuestionnaire(page, {
+      resourceType: 'Questionnaire',
+      status: 'draft',
+      contained: [{resourceType: 'Binary', id: 'logo', contentType: 'image/svg+xml; charset=utf-8', data: svgBase64}]
+    });
+    const resourceDialog = page.getByRole('dialog', {name: 'Contained Resource'});
+    await getContainedTable(page).getByRole('button', {name: 'Edit contained binary resource'}).click();
+
+    await expect(resourceDialog.locator('.binary-content-type')).toHaveText('image/svg+xml; charset=utf-8');
+    await expect(resourceDialog.locator('img.binary-preview'))
+      .toHaveAttribute('src', `data:image/svg+xml;base64,${svgBase64}`);
+    await expect.poll(() => resourceDialog.locator('img.binary-preview')
+      .evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(2);
+    await expect(resourceDialog.locator('.binary-no-preview')).toHaveCount(0);
+  });
+
+  test('warns about different content and data values until the file is replaced', async ({page}) => {
+    const conflicting = {resourceType: 'Binary', id: 'logo', contentType: 'image/png', data: PNG_BASE64, content: 'AQID'};
+    await importQuestionnaire(page, {
+      resourceType: 'Questionnaire',
+      meta: {profile: ['http://hl7.org/fhir/4.0/StructureDefinition/Questionnaire']},
+      status: 'draft',
+      contained: [conflicting]
+    }, false);
+    const importWarning = page.getByRole('dialog', {name: 'Conflicting Binary content'});
+    await expect(importWarning).toContainText('Binary #logo');
+    await expect(importWarning).toContainText('which is not valid FHIR');
+    await importWarning.getByRole('button', {name: 'Close'}).last().click();
+    await expect(importWarning).toHaveCount(0);
+    await PWUtils.clickButton(page, null, 'Advanced fields');
+    for(const version of ['R5', 'R4', 'STU3']) {
+      expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, version)).contained, version).toEqual([conflicting]);
+    }
+
+    await PWUtils.clickMenuBarDropdownItem(page, 'Export', 'Export to file in FHIR R4 format');
+    const exportWarning = page.getByRole('dialog', {name: 'Contained resource compatibility'});
+    await expect(exportWarning).toContainText('Binary #logo');
+    await exportWarning.getByRole('button', {name: 'Cancel'}).click();
+    await expect(exportWarning).toHaveCount(0);
+
+    const resourceDialog = page.getByRole('dialog', {name: 'Contained Resource'});
+    await getContainedTable(page).getByRole('button', {name: 'Edit contained binary resource'}).click();
+    await expect(resourceDialog.locator('.binary-conflict-warning')).toContainText('The preview uses data.');
+    await expect(resourceDialog.locator('img.binary-preview'))
+      .toHaveAttribute('src', `data:image/png;base64,${PNG_BASE64}`);
+    const chooserPromise = page.waitForEvent('filechooser');
+    await resourceDialog.getByRole('button', {name: 'Replace', exact: true}).click();
+    await (await chooserPromise).setFiles({name: 'intro.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from([1, 2, 3])});
+    await expect(resourceDialog.locator('.binary-conflict-warning')).toHaveCount(0);
+    await resourceDialog.getByRole('button', {name: 'Save and close'}).click();
+    await expect(resourceDialog).toHaveCount(0);
+
+    expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, 'STU3')).contained).toEqual([
+      {resourceType: 'Binary', id: 'logo', contentType: 'audio/mpeg', content: 'AQID'}
+    ]);
+    expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R4')).contained).toEqual([
+      {resourceType: 'Binary', id: 'logo', contentType: 'audio/mpeg', data: 'AQID'}
+    ]);
+    // A warning dialog would block the download and fail this wait.
+    const exportItem = await PWUtils.getMenuBarDropDownItem(page, 'Export', 'Export to file in FHIR R4 format');
+    await Promise.all([page.waitForEvent('download'), exportItem.click()]);
+    await expect(exportWarning).toHaveCount(0);
+  });
+
+  test('warns when a single Binary with different content and data values is uploaded', async ({page}) => {
+    await PWUtils.clickButton(page, null, 'Advanced fields');
+    const chooserPromise = page.waitForEvent('filechooser');
+    await page.getByRole('button', {name: 'Add contained resource'}).click();
+    await page.getByRole('button', {name: 'Upload any FHIR Resource from a local file...', exact: true}).click();
+    await (await chooserPromise).setFiles({
+      name: 'logo.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(
+        {resourceType: 'Binary', id: 'logo', contentType: 'image/png', data: PNG_BASE64, content: 'AQID'}))
+    });
+
+    const confirmation = page.getByRole('dialog', {name: 'Normalize contained resource'});
+    await expect(confirmation).toContainText('Binary #logo');
+    await expect(confirmation).toContainText('which is not valid FHIR');
+    await expect(confirmation).toContainText('The source file will not be changed.');
+  });
+
+  test('asks for confirmation before leaving until the autosave is written', async ({page}) => {
+    await expect.poll(() => PWUtils.getAutoSavedItem(page, 'fhirQuestionnaire')).not.toBeNull();
+    await PWUtils.holdAutosaveWrites(page);
+    await new MainPO(page).titleLocator.fill('Latest title');
+    await expect.poll(() => PWUtils.hasPendingAutosaveWrites(page)).toBe(true);
+
+    const dialogPromise = page.waitForEvent('dialog');
+    await page.close({runBeforeUnload: true});
+    const dialog = await dialogPromise;
+    expect(dialog.type()).toBe('beforeunload');
+    await dialog.dismiss();
+    expect(page.isClosed()).toBe(false);
+
+    await PWUtils.releaseAutosaveWrites(page);
+    await expect.poll(() => PWUtils.hasPendingAutosaveWrites(page)).toBe(false);
+    expect((await PWUtils.getAutoSavedItem(page, 'fhirQuestionnaire')).title).toBe('Latest title');
+    const laterDialogs: string[] = [];
+    page.on('dialog', (laterDialog) => {
+      laterDialogs.push(laterDialog.type());
+      laterDialog.accept();
+    });
+    await Promise.all([page.waitForEvent('close'), page.close({runBeforeUnload: true})]);
+    expect(laterDialogs).toEqual([]);
   });
 
   test('blocks deleting a Binary used as an image in an item text', async ({page}) => {

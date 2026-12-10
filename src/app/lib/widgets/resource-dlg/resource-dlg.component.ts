@@ -77,6 +77,8 @@ export class ResourceDlgComponent implements OnDestroy {
   binaryIdError = '';
   /** Whether the Binary's file was replaced in this dialog. */
   binaryReplaced = false;
+  /** HTML warning when the Binary has different values in content and data, or ''. */
+  binaryConflictWarning = '';
   /** Object URL of the last downloaded FHIR Binary Resource, released on the next download. */
   private downloadObjectUrl: string | null = null;
 
@@ -96,7 +98,8 @@ export class ResourceDlgComponent implements OnDestroy {
    * value, or the new resource to be added. The resource type comes from the resource itself,
    * then the form property schema, then the dialog data, then 'ValueSet'; it selects the
    * editor schema. A Binary's read-only view is computed once here, because its data may be
-   * large. The id of a new Binary is editable right away, since nothing references it yet.
+   * large, with a warning when its content and data fields differ. The id of a new Binary is
+   * editable right away, since nothing references it yet.
    */
   constructor() {
     this.input = this.data.formProperty?.value ?? this.data.newResource;
@@ -109,6 +112,11 @@ export class ResourceDlgComponent implements OnDestroy {
     this.schema = this.formService.getResourceSchema(this.resourceType);
     if(this.resourceType === 'Binary') {
       this.binaryView = ResourceDlgComponent.createBinaryView(this.input as fhir.Binary);
+      this.binaryConflictWarning = this.containedResourceService.hasConflictingBinaryContent(this.input)
+        ? 'This Binary has different values in <code>data</code> (R4 and R5) and <code>content</code> (STU3). ' +
+          'Both are kept in the output of every FHIR version, which is not valid FHIR. ' +
+          'The preview uses <code>data</code>. Use Replace to keep only the selected file.'
+        : '';
       if(this.isNewResource) {
         this.binaryId = this.originalResourceId ?? '';
         this.binaryIdEditable = true;
@@ -134,26 +142,29 @@ export class ResourceDlgComponent implements OnDestroy {
    * Create the read-only view of a Binary. Data URLs are used instead of blob URLs, so
    * that opening the content cannot run HTML or SVG in the application's origin. Only
    * image, audio and video content is previewed, and downloads use a generic content type.
+   * The content type may have parameters, such as "image/svg+xml; charset=utf-8"; the
+   * preview uses its type and subtype only.
    *
    * @param binary - Binary resource.
    * @returns Content type, formatted size, and preview and download URLs; the URLs are null
-   *   when the data is missing or is not valid base64.
+   *   when the data is missing or is not valid base64, and the preview URL is also null when
+   *   the content type is malformed or is not an image, audio or video type.
    */
   static createBinaryView(binary: fhir.Binary | undefined): BinaryView {
     const contentType = typeof binary?.contentType === 'string' ? binary.contentType.trim() : '';
     const data = typeof binary?.data === 'string' ? binary.data.replace(/\s/g, '') : '';
     const validData = AttachmentUtil.isValidBase64(data);
-    const previewMatch = validData
-      ? /^(image|audio|video)\/[A-Za-z0-9.+-]+$/i.exec(contentType)
-      : null;
-    const previewKind = previewMatch
-      ? previewMatch[1].toLowerCase() as BinaryView['previewKind']
+    const mediaType = validData ? AttachmentUtil.parseMediaType(contentType) : null;
+    // Only RFC 6838 restricted-name characters are allowed in the subtype placed in the data URL.
+    const previewKind = mediaType && /^(image|audio|video)$/.test(mediaType.type) &&
+      /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/.test(mediaType.subtype)
+      ? mediaType.type as BinaryView['previewKind']
       : null;
     return {
       contentType,
       size: validData ? AttachmentUtil.formatByteSize(AttachmentUtil.base64ByteLength(data)) : '',
       previewKind,
-      previewUrl: previewKind ? `data:${contentType};base64,${data}` : null,
+      previewUrl: previewKind ? `data:${mediaType.essence};base64,${data}` : null,
       downloadUrl: validData ? `data:application/octet-stream;base64,${data}` : null,
       downloadName: binary?.id || 'binary'
     };
@@ -298,8 +309,10 @@ export class ResourceDlgComponent implements OnDestroy {
 
   /**
    * Replace the Binary's content type and data with a selected local file, keeping its id and
-   * other fields, and refresh the preview. The change is kept only when the dialog is saved.
-   * Invalid, empty or too large files are reported and leave the Binary unchanged.
+   * other fields, and refresh the preview. The STU3 content field is removed, so a Binary that
+   * had different values in content and data keeps only the new data. The change is kept only
+   * when the dialog is saved. Invalid, empty or too large files are reported and leave the
+   * Binary unchanged.
    *
    * @param event - Change event emitted by the temporary file input.
    */
@@ -316,8 +329,10 @@ export class ResourceDlgComponent implements OnDestroy {
         throw new Error(`Invalid file name: ${file.name || ''}`);
       }
       const replacement = await this.containedResourceService.createBinaryResource(selectedFile);
-      this.input = {...this.input, contentType: replacement.contentType, data: replacement.data} as fhir.Binary;
+      const {content: _content, _content: _contentElement, ...binary} = this.input as Record<string, any>;
+      this.input = {...binary, contentType: replacement.contentType, data: replacement.data} as fhir.Binary;
       this.binaryView = ResourceDlgComponent.createBinaryView(this.input as fhir.Binary);
+      this.binaryConflictWarning = '';
       this.binaryReplaced = true;
     }
     catch(error) {

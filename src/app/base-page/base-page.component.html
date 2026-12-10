@@ -96,6 +96,13 @@
 <ng-template #home>
   <div class="card border-0 container">
     <div class="card-body">
+      @if (sessionLock.otherSessionCount() > 0) {
+        <div class="alert alert-warning other-session-warning" role="status">
+          One or more other NLM Form Builder sessions are open in this browser. All sessions save
+          the form automatically to the same place, so the saved form comes from whichever session
+          was edited most recently. The other sessions may not show that session's changes.
+        </div>
+      }
       <p class="lead" id="starting_header">How do you want to create your form?</p>
       <ul class="list-unstyled ms-5" role="radiogroup" aria-labelledby="starting_header">
         @if (hasRestorableForm()) {
