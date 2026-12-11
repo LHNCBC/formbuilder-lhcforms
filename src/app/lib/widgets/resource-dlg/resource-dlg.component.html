@@ -87,8 +87,12 @@
             <!-- A new Binary comes from a local file, so only show Replace and Download for existing ones. -->
             @if (!isNewResource) {
               <button type="button" class="btn btn-outline-primary binary-replace"
+                      [disabled]="binaryReplacementPending"
                       matTooltip="Replace the file with another file, keeping the same Id."
                       (click)="openReplacementFilePicker()">Replace</button>
+              @if (binaryReplacementPending) {
+                <span role="status">Reading replacement file...</span>
+              }
               @if (binary.downloadUrl) {
                 <a class="btn btn-outline-primary binary-download" [href]="binary.downloadUrl" [attr.download]="binaryFileDownloadName"
                    matTooltip="Download the file in its original format.">Download</a>
@@ -110,9 +114,9 @@
   @if(isNewResource) {
     <button class="btn btn-primary" (click)="cancel()">Cancel</button>
     <button class="btn btn-primary ms-2" (click)="save()">Add</button>
-  } @else if(resourceType === 'ValueSet' || binaryIdEditable || binaryReplaced) {
+  } @else if(resourceType === 'ValueSet' || binaryIdEditable || binaryReplaced || binaryReplacementPending) {
     <button class="btn btn-primary" (click)="cancel()">Discard changes</button>
-    <button class="btn btn-primary ms-2" (click)="save()">Save and close</button>
+    <button class="btn btn-primary ms-2" [disabled]="binaryReplacementPending" (click)="save()">Save and close</button>
   } @else {
     <button class="btn btn-primary" (click)="matDialogRef.close(false)">Close</button>
   }

@@ -52,8 +52,7 @@ export class AutosaveStorageService implements OnDestroy {
   private readonly dbName = inject(AUTOSAVE_DB_NAME);
   // JSON text of the items, by key, as changed by the caller.
   private readonly items = new Map<string, string>();
-  // JSON text of the items, by key, that this instance last read from or wrote to the storage.
-  // An item that differs in the storage was written by another tab.
+  // Last known committed values, used to recover if storage cannot be read after a failed write.
   private readonly stored = new Map<string, string>();
   private db: IDBDatabase | null = null;
   private _backend: AutosaveBackend = 'memory';
@@ -73,24 +72,40 @@ export class AutosaveStorageService implements OnDestroy {
   private pendingWrites = 0;
   /**
    * Check whether leaving the page should be confirmed while a write is pending. FormService
-   * disables it for the window-open API and in an iframe, where the host page receives the
-   * changes and the page's own beforeunload handling notifies the host.
+   * disables it for the window-open API, where the host page receives the changes.
    *
    * @returns True to ask the browser to confirm leaving the page.
    */
   isUnloadGuardEnabled: () => boolean = () => true;
+
+  /**
+   * Reload the items when another tab changes the autosaved form in localStorage, the
+   * fallback storage.
+   *
+   * @param event - Storage event; its key is null when another tab cleared the storage.
+   */
   private readonly onStorage = (event: StorageEvent) => {
     if(this._backend === 'localStorage' &&
       (event.key === null || AutosaveStorageService.LEGACY_KEYS.includes(event.key))) {
       this.scheduleReload();
     }
   };
+
+  /**
+   * Reload the items when the page becomes visible, in case another tab changed them while
+   * their change notifications could not be received.
+   */
   private readonly onVisibilityChange = () => {
     if(document.visibilityState === 'visible') {
       this.scheduleReload();
     }
   };
-  // Ask the browser to confirm leaving the page while the latest changes are not written yet.
+
+  /**
+   * Ask the browser to confirm leaving the page while the latest changes are not written yet.
+   *
+   * @param event - Event of the page being unloaded.
+   */
   private readonly onBeforeUnload = (event: BeforeUnloadEvent) => {
     if(this.hasPendingWrites && this.isUnloadGuardEnabled()) {
       event.preventDefault();
@@ -173,9 +188,8 @@ export class AutosaveStorageService implements OnDestroy {
    *
    * @param changes - Items to set, by key. An item whose value is null or undefined is removed.
    * @returns Promise resolved when the items are written, or rejected with the storage error if
-   *   they could not be written. Then, each written key that has not been changed again since is
-   *   removed from memory and from the storage, so that an outdated value is not restored later.
-   *   A value that another tab has stored meanwhile is kept instead, and loaded into memory.
+   *   they could not be written. On failure the cache restores committed values, including
+   *   changes saved by another tab, and retains newer changes queued in this tab.
    */
   setItems(changes: {[key: string]: any}): Promise<void> {
     if(this._backend === 'none') {
@@ -222,9 +236,7 @@ export class AutosaveStorageService implements OnDestroy {
     await this.whenIdle();
     const revision = this._revision;
     try {
-      const loaded = this._backend === 'indexedDB'
-        ? await this.readAll(await this.getDb())
-        : this.readLocalStorage();
+      const loaded = await this.readPersistedItems();
       this.replaceStored(loaded);
       if(revision === this._revision && !this.nextBatch && !this.hasItems(loaded)) {
         this.replaceItems(loaded);
@@ -608,9 +620,7 @@ export class AutosaveStorageService implements OnDestroy {
 
 
   /**
-   * Write a batch of changes. If the write fails, the keys set by the batch that have not been
-   * changed again since are removed from memory, and then from the storage by removeOutdated().
-   * The batch is no longer pending afterwards (see hasPendingWrites).
+   * Write a batch of changes and restore the cache from storage if the write fails.
    *
    * @param batch - Queued batch, no longer accepting changes once this starts.
    */
@@ -626,122 +636,51 @@ export class AutosaveStorageService implements OnDestroy {
         this.writeToLocalStorage(batch.changes);
       }
       this.updateStored(batch.changes);
-      this.channel?.postMessage('changed');
-      batch.resolve();
     }
     catch(error) {
-      const outdated = [...batch.changes]
-        .filter(([key, json]) => json !== null && !this.nextBatch?.changes.has(key))
-        .map(([key]) => key);
-      if(outdated.length) {
-        this.applyToMemory(new Map(outdated.map((key) => [key, null])));
-        this.writing = this.writing.then(() => this.removeOutdated(outdated)).catch((removeError) =>
-          console.error('Unable to remove the outdated autosaved form.', removeError));
-      }
+      await this.restoreAfterFailedWrite();
       batch.reject(error);
+      return;
     }
     finally {
       this.pendingWrites--;
     }
-  }
-
-
-  /**
-   * Remove the items of a failed write from the storage, so that their earlier values are not
-   * restored later. An item is removed only if it is still the value this instance last read or
-   * wrote; a value that another tab stored meanwhile is kept and loaded into memory, unless the
-   * item has been changed again in this instance. The other tabs are notified of the removal
-   * from IndexedDB; localStorage notifies them itself.
-   *
-   * @param keys - Keys of the items that could not be written.
-   */
-  private async removeOutdated(keys: string[]): Promise<void> {
-    const pending = keys.filter((key) => !this.items.has(key));
-    if(!pending.length) {
-      return;
+    batch.resolve();
+    try {
+      this.channel?.postMessage('changed');
     }
-    let current: Map<string, string | null>;
-    if(this._backend === 'indexedDB') {
-      const result = await this.removeUnchangedFromIndexedDB(pending);
-      current = result.current;
-      if(result.removed) {
-        this.channel?.postMessage('changed');
-      }
-    }
-    else {
-      current = this.removeUnchangedFromLocalStorage(pending);
-    }
-    this.updateStored(current);
-    const kept = new Map([...current].filter(([key, json]) =>
-      json !== null && !this.items.has(key) && !this.nextBatch?.changes.has(key)));
-    if(kept.size) {
-      this.applyToMemory(kept);
+    catch(error) {
+      console.warn('Unable to announce the autosaved form to other tabs.', error);
     }
   }
 
 
   /**
-   * In one IndexedDB transaction, remove the items whose stored values are the values this
-   * instance last read or wrote.
-   *
-   * @param keys - Keys of the items.
-   * @returns Promise resolved when the transaction completes, with current, the JSON text of the
-   *   items in the storage afterwards, by key (null if removed or missing), and removed, whether
-   *   a stored item was removed.
+   * Reload committed values after a failed write. Keep newer changes queued during the
+   * write or reload so the next batch can persist them.
    */
-  private async removeUnchangedFromIndexedDB(keys: string[]):
-    Promise<{current: Map<string, string | null>, removed: boolean}> {
-    const db = await this.getDb();
-    return new Promise<{current: Map<string, string | null>, removed: boolean}>((resolve, reject) => {
-      const current = new Map<string, string | null>();
-      let removed = false;
-      const transaction = db.transaction(AutosaveStorageService.STORE_NAME, 'readwrite');
-      const store = transaction.objectStore(AutosaveStorageService.STORE_NAME);
-      transaction.oncomplete = () => resolve({current, removed});
-      transaction.onabort = () => reject(transaction.error ?? new DOMException('The removal was aborted.', 'AbortError'));
-      for(const key of keys) {
-        const request = store.get(key);
-        request.onsuccess = () => {
-          const json = typeof request.result === 'string' ? request.result : null;
-          if(request.result === undefined) {
-            current.set(key, null);
-          }
-          else if(json === this.stored.get(key)) {
-            store.delete(key);
-            current.set(key, null);
-            removed = true;
-          }
-          else {
-            current.set(key, json);
-          }
-        };
-      }
-    });
+  private async restoreAfterFailedWrite(): Promise<void> {
+    try {
+      this.replaceStored(await this.readPersistedItems());
+    }
+    catch(error) {
+      console.error('Unable to reload the last autosaved form after a failed write.', error);
+    }
+    this.replaceItems(this.stored);
+    if(this.nextBatch) {
+      this.applyToMemory(this.nextBatch.changes);
+    }
   }
 
 
   /**
-   * Remove the items from localStorage whose stored values are the values this instance last
-   * read or wrote.
-   *
-   * @param keys - Keys of the items.
-   * @returns JSON text of the items in the storage afterwards, by key; null if removed or missing.
-   * @throws The error of localStorage.
+   * Read a snapshot of the persisted items from the selected storage backend.
+   * @returns JSON text of the persisted items, by key.
    */
-  private removeUnchangedFromLocalStorage(keys: string[]): Map<string, string | null> {
-    const current = new Map<string, string | null>();
-    for(const key of keys) {
-      const value = window.localStorage.getItem(key);
-      const json = value !== null && key === 'state' ? JSON.stringify(value) : value;
-      if(json === null || json === this.stored.get(key)) {
-        window.localStorage.removeItem(key);
-        current.set(key, null);
-      }
-      else {
-        current.set(key, json);
-      }
-    }
-    return current;
+  private async readPersistedItems(): Promise<Map<string, string>> {
+    return this._backend === 'indexedDB'
+      ? this.readAll(await this.getDb())
+      : this.readLocalStorage();
   }
 
 
@@ -771,19 +710,51 @@ export class AutosaveStorageService implements OnDestroy {
 
 
   /**
-   * Write changes to localStorage, in the format of the earlier versions of the app.
+   * Write changes to localStorage in the legacy format. Undo completed changes if any
+   * operation fails, so the questionnaire and its version records stay together.
    *
    * @param changes - JSON text of the items, by key. A null value removes the key.
    * @throws The error of localStorage, e.g. a QuotaExceededError.
    */
   private writeToLocalStorage(changes: Map<string, string | null>): void {
-    changes.forEach((json, key) => {
-      if(json === null) {
-        window.localStorage.removeItem(key);
+    const storage = window.localStorage;
+    const applied: {key: string, previous: string | null, value: string | null}[] = [];
+    try {
+      for(const [key, json] of changes) {
+        const previous = storage.getItem(key);
+        const value = json !== null && key === 'state' ? JSON.parse(json) : json;
+        this.writeLocalStorageItem(storage, key, value);
+        applied.push({key, previous, value});
       }
-      else {
-        window.localStorage.setItem(key, key === 'state' ? JSON.parse(json) : json);
+    }
+    catch(error) {
+      for(const {key, previous, value} of applied.reverse()) {
+        try {
+          if(storage.getItem(key) === value) {
+            this.writeLocalStorageItem(storage, key, previous);
+          }
+        }
+        catch(restoreError) {
+          console.error(`Unable to restore the autosaved "${key}" after a failed write.`, restoreError);
+        }
       }
-    });
+      throw error;
+    }
+  }
+
+
+  /**
+   * Write a serialized localStorage value or remove its key.
+   * @param storage - Browser localStorage.
+   * @param key - Item to update.
+   * @param value - Serialized value, or null to remove the key.
+   */
+  private writeLocalStorageItem(storage: Storage, key: string, value: string | null): void {
+    if(value === null) {
+      storage.removeItem(key);
+    }
+    else {
+      storage.setItem(key, value);
+    }
   }
 }

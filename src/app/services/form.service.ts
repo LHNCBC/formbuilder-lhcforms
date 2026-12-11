@@ -176,12 +176,11 @@ export class FormService {
   private autosaveStorage = inject(AutosaveStorageService);
 
   /**
-   * Disable the autosave unload confirmation for the window-open API and in an iframe. The host
-   * page receives the changes, and BasePage notifies it when this page is unloaded, so a prompt
-   * that lets the user stay would follow a "closed" notification.
+   * Disable the autosave unload confirmation when a window-open host receives the changes.
+   * A prompt that lets the user stay could otherwise follow a "closed" notification.
    */
   constructor() {
-    this.autosaveStorage.isUnloadGuardEnabled = () => !this.windowOpenerUrl && !this.isEmbedded();
+    this.autosaveStorage.isUnloadGuardEnabled = () => !(this.windowOpenerOrigin && this.getHostWindow());
   }
 
   /**
@@ -1768,6 +1767,12 @@ export class FormService {
       // Return the data in the requested format
       if(data.questionnaire) {
         try {
+          if(this._windowOpenerFhirVersion === 'STU3') {
+            const warning = this.containedResourceService.getMissingStu3BinaryContentWarning(data.questionnaire.contained);
+            if(warning) {
+              throw new Error(warning);
+            }
+          }
           data.questionnaire = this.convertFromR5(
             data.questionnaire,
             this._windowOpenerFhirVersion
@@ -1828,10 +1833,7 @@ export class FormService {
   /**
    * Store items of the autosaved form together, in one transaction. They are written in the
    * background; until then, autoLoad() returns the new values.
-   * If the items cannot be stored, e.g. because the form with its contained binary files
-   * exceeds the storage quota, they are removed from memory, so autoLoad() returns null for
-   * them, and the outdated stored items are removed, so that they are not restored later.
-   * Items that another tab stored meanwhile are kept and loaded instead.
+   * If a write fails, the last committed draft remains available for recovery.
    * The user is warned once until a later save of the questionnaire succeeds.
    * @param items - Objects or strings to store, by key. A falsy value removes the item.
    */
@@ -1848,7 +1850,7 @@ export class FormService {
 
   /**
    * Warn the user that the form could not be autosaved, once until a later autosave of the
-   * questionnaire succeeds. The storage has already removed the outdated items.
+   * questionnaire succeeds.
    * @param keys - Keys of the items that could not be stored.
    * @param error - Error reported by the storage.
    */
@@ -1867,8 +1869,8 @@ export class FormService {
         this.containedResourceService.escapeHtml(error instanceof Error ? error.message : String(error))}`;
     this.showMessage(
       'Form not saved automatically',
-      `<p>${reason}</p><p>Your changes are kept while this page is open, but they will not be restored ` +
-      'after reloading it. Export the form to save your changes.</p>',
+      `<p>${reason}</p><p>The last successfully autosaved draft, if present, can still be restored. ` +
+      'Export the current form to save your latest changes.</p>',
       MessageType.WARNING
     );
   }

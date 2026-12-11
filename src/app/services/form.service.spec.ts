@@ -1077,17 +1077,19 @@ describe('FormService', () => {
       expect(console.error).not.toHaveBeenCalled();
     });
 
-    it('should confirm leaving with pending autosave writes only outside the window-open API and iframes', () => {
+    it('should guard pending autosaves unless a window-open host receives the updates', () => {
       const autosaveStorage = TestBed.inject(AutosaveStorageService);
-      const isEmbedded = spyOn(service, 'isEmbedded').and.returnValue(false);
+      const host = spyOn(service, 'getHostWindow').and.returnValue(null);
       expect(autosaveStorage.isUnloadGuardEnabled()).toBeTrue();
 
       service.windowOpenerUrl = 'https://parent.example.com/app';
+      expect(autosaveStorage.isUnloadGuardEnabled()).toBeTrue();
+
+      host.and.returnValue(window);
       expect(autosaveStorage.isUnloadGuardEnabled()).toBeFalse();
 
       service.windowOpenerUrl = null;
-      isEmbedded.and.returnValue(true);
-      expect(autosaveStorage.isUnloadGuardEnabled()).toBeFalse();
+      expect(autosaveStorage.isUnloadGuardEnabled()).toBeTrue();
     });
 
     it('should not post messages without a host window', () => {
@@ -1194,6 +1196,24 @@ describe('FormService', () => {
         questionnaire: {resourceType: 'Questionnaire', status: 'draft'}
       })).toBeTrue();
       expect(service.getWindowOpenerNotificationError()).toBe('');
+    });
+
+    it('should withhold an STU3 update if a Binary lacks required content', () => {
+      service.windowOpenerFhirVersion = 'STU3';
+      const binary: fhir.Binary = {resourceType: 'Binary', id: 'document', contentType: 'application/pdf'};
+      const questionnaire: fhir.Questionnaire = {resourceType: 'Questionnaire', status: 'draft', contained: [binary]};
+
+      expect(service.notifyWindowOpener({type: 'updateQuestionnaire', questionnaire})).toBeFalse();
+      expect(hostWindow.postMessage).not.toHaveBeenCalled();
+      expect(showMessage).toHaveBeenCalledOnceWith(
+        'Questionnaire update not sent', jasmine.stringContaining('<li>Binary #document</li>'), MessageType.DANGER
+      );
+
+      binary.data = 'AQID';
+      expect(service.notifyWindowOpener({type: 'updateQuestionnaire', questionnaire})).toBeTrue();
+      expect(hostWindow.postMessage.calls.mostRecent().args[0].questionnaire.contained).toEqual([
+        {resourceType: 'Binary', id: 'document', contentType: 'application/pdf', content: 'AQID'}
+      ]);
     });
   });
 

@@ -161,6 +161,27 @@ describe('SessionLockService', () => {
         'the shown session to be counted again');
     });
 
+    it('should retire an unresponsive peer while retaining a peer that replies', async () => {
+      const first = createSession();
+      const second = createSession();
+      await first.start();
+      await second.start();
+      const crashed = new BroadcastChannel(prefix);
+      crashed.postMessage({type: 'hello', from: 'crashing-peer'});
+      try {
+        await waitFor(() => first.otherSessionCount() === 2, 'both peers to be counted');
+        crashed.close();
+        first['onPageShow']({persisted: true} as PageTransitionEvent);
+        expect(first.otherSessionCount()).toBe(2);
+        await waitFor(() => first.otherSessionCount() === 1, 'the unresponsive peer to expire');
+        second.ngOnDestroy();
+        await waitFor(() => first.otherSessionCount() === 0, 'the peer that replied to leave');
+      }
+      finally {
+        crashed.close();
+      }
+    });
+
     it('should detect nothing when BroadcastChannel is not available either', async () => {
       const original = window.BroadcastChannel;
       (window as any).BroadcastChannel = undefined;

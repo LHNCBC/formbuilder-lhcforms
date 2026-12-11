@@ -229,6 +229,37 @@ test.describe(() => {
     expect(json.contained).toStrictEqual(fileJson.contained);
   });
 
+  test('removes a cleared field and keeps the other fields when a ValueSet is saved', async({page}) => {
+    const dialog = page.getByRole('dialog', {name: 'Contained Resource'});
+    await PWUtils.getTableCell(flContainedTable, 2, 5).locator(editLoc).click();
+    await expect(dialog.getByLabel('Id', {exact: true})).toHaveValue('vs2');
+    await dialog.getByRole('button', {name: 'Advanced fields'}).click();
+    const description = dialog.getByLabel('Description', {exact: true});
+    await expect(description).toHaveValue('Some description2\nwith a second line');
+    await description.fill('');
+    await dialog.getByRole('button', {name: 'Save and close'}).click();
+    await expect(dialog).toHaveCount(0);
+
+    const contained = (await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).contained;
+    const {description: _description, ...expected} = fileJson.contained[1];
+    expect(contained[1]).not.toHaveProperty('description');
+    expect(contained[1]).toMatchObject(expected);
+    expect([contained[0], contained[2]]).toStrictEqual([fileJson.contained[0], fileJson.contained[2]]);
+  });
+
+  test('returns the focus to the edit button of the row after a ValueSet is saved', async({page}) => {
+    const editButton = PWUtils.getTableCell(flContainedTable, 2, 5).locator(editLoc);
+    await editButton.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', {name: 'Contained Resource'});
+    await dialog.getByLabel('Title', {exact: true}).fill('Changed title');
+    await dialog.getByRole('button', {name: 'Save and close'}).click();
+    await expect(dialog).toHaveCount(0);
+
+    await expect(editButton).toBeFocused();
+    expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).contained[1].title).toBe('Changed title');
+  });
+
   test('should validate resource.id', async({page}) => {
     const editCell = PWUtils.getTableCell(flContainedTable, 2, 5).locator(editLoc);
     await expect(editCell).toBeVisible();

@@ -392,6 +392,33 @@ test.describe('Contained Binary resources', () => {
     });
   });
 
+  test('removes the prior absence marker when a missing payload is replaced', async ({page}) => {
+    const note = {url: 'urn:example:note', valueString: 'Retained'};
+    await importQuestionnaire(page, {
+      resourceType: 'Questionnaire', status: 'draft',
+      contained: [{
+        resourceType: 'Binary', id: 'masked-file', contentType: 'text/plain',
+        _data: {extension: [
+          {url: 'http://hl7.org/fhir/StructureDefinition/data-absent-reason', valueCode: 'masked'},
+          note
+        ]}
+      }]
+    });
+    const dialog = page.getByRole('dialog', {name: 'Contained Resource'});
+    await getContainedTable(page).getByRole('button', {name: 'Edit contained binary resource'}).click();
+    const chooser = page.waitForEvent('filechooser');
+    await dialog.getByRole('button', {name: 'Replace', exact: true}).click();
+    await (await chooser).setFiles({name: 'document.txt', mimeType: 'text/plain', buffer: Buffer.from('present')});
+    await dialog.getByRole('button', {name: 'Save and close'}).click();
+    await expect(dialog).toHaveCount(0);
+
+    const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+    expect(questionnaire.contained).toEqual([{
+      resourceType: 'Binary', id: 'masked-file', contentType: 'text/plain',
+      data: 'cHJlc2VudA==', _data: {extension: [note]}
+    }]);
+  });
+
   test('imports an STU3 Binary.content as Binary.data', async ({page}) => {
     await importQuestionnaire(page, {
       resourceType: 'Questionnaire',
@@ -460,16 +487,18 @@ test.describe('Contained Binary resources', () => {
       .toHaveAttribute('src', `data:image/png;base64,${PNG_BASE64}`);
     const chooserPromise = page.waitForEvent('filechooser');
     await resourceDialog.getByRole('button', {name: 'Replace', exact: true}).click();
-    await (await chooserPromise).setFiles({name: 'intro.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from([1, 2, 3])});
+    // Use bytes other than the old content ('AQID'), so that a leftover content field would not
+    // be dropped as a duplicate of the new data.
+    await (await chooserPromise).setFiles({name: 'intro.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from([4, 5, 6])});
     await expect(resourceDialog.locator('.binary-conflict-warning')).toHaveCount(0);
     await resourceDialog.getByRole('button', {name: 'Save and close'}).click();
     await expect(resourceDialog).toHaveCount(0);
 
     expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, 'STU3')).contained).toEqual([
-      {resourceType: 'Binary', id: 'logo', contentType: 'audio/mpeg', content: 'AQID'}
+      {resourceType: 'Binary', id: 'logo', contentType: 'audio/mpeg', content: 'BAUG'}
     ]);
     expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R4')).contained).toEqual([
-      {resourceType: 'Binary', id: 'logo', contentType: 'audio/mpeg', data: 'AQID'}
+      {resourceType: 'Binary', id: 'logo', contentType: 'audio/mpeg', data: 'BAUG'}
     ]);
     // A warning dialog would block the download and fail this wait.
     const exportItem = await PWUtils.getMenuBarDropDownItem(page, 'Export', 'Export to file in FHIR R4 format');
@@ -574,6 +603,39 @@ test.describe('Contained Binary resources', () => {
     await errorDialog.getByRole('button', {name: 'OK'}).click();
     await expect(resourceDialog).toHaveCount(1);
 
+    await resourceDialog.getByRole('button', {name: 'Discard changes'}).click();
+    await page.getByRole('dialog', {name: 'Confirm'}).getByRole('button', {name: 'Discard changes', exact: true}).click();
+    await expect(resourceDialog).toHaveCount(0);
+    await expect(PWUtils.getTableCell(table, 1, 2)).toHaveText('logo');
+  });
+
+  test('blocks changing the id of a Binary that references itself', async ({page}) => {
+    const sourceUrl = 'http://example.org/source';
+    await importQuestionnaire(page, {
+      resourceType: 'Questionnaire',
+      status: 'draft',
+      contained: [{
+        resourceType: 'Binary',
+        id: 'logo',
+        contentType: 'image/png',
+        data: PNG_BASE64,
+        _data: {extension: [{url: sourceUrl, valueReference: {reference: '#logo'}}]}
+      }]
+    });
+    const table = getContainedTable(page);
+    const resourceDialog = page.getByRole('dialog', {name: 'Contained Resource'});
+    await table.getByRole('button', {name: 'Edit contained binary resource'}).click();
+    await resourceDialog.getByRole('button', {name: 'Edit Id'}).click();
+    await page.getByRole('dialog', {name: 'Edit Id'}).getByRole('button', {name: 'Edit Id'}).click();
+    await resourceDialog.getByRole('textbox', {name: 'Id'}).fill('renamed');
+    await resourceDialog.getByRole('button', {name: 'Save and close'}).click();
+
+    const errorDialog = page.getByRole('dialog', {name: 'Fix errors'});
+    await expect(errorDialog).toContainText(
+      `Id cannot be changed because #logo is referenced by Questionnaire.contained.where(id='logo')` +
+      `._data.extension('${sourceUrl}').valueReference.reference. Remove the reference first.`
+    );
+    await errorDialog.getByRole('button', {name: 'OK'}).click();
     await resourceDialog.getByRole('button', {name: 'Discard changes'}).click();
     await page.getByRole('dialog', {name: 'Confirm'}).getByRole('button', {name: 'Discard changes', exact: true}).click();
     await expect(resourceDialog).toHaveCount(0);

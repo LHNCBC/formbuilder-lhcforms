@@ -376,6 +376,24 @@ describe('ResourceDlgComponent', () => {
       expect(dialog.matDialogRef.close).not.toHaveBeenCalled();
     });
 
+    it('should not save a new id while the Binary references its original id', async () => {
+      const {dialog, opened, binary} = createBinaryDialog();
+      Object.assign(binary, {
+        _data: {extension: [{url: 'http://example.org/source', valueReference: {reference: '#logo'}}]}
+      });
+      dialog.binaryIdEditable = true;
+      dialog.onBinaryIdInput('renamed');
+
+      dialog.save();
+      await new Promise(resolve => setTimeout(resolve));
+
+      expect(opened[0].message).toBe(
+        'Id cannot be changed because #logo is referenced by Questionnaire.contained.where(id=&#39;logo&#39;)' +
+        '._data.extension(&#39;http://example.org/source&#39;).valueReference.reference. Remove the reference first.'
+      );
+      expect(dialog.matDialogRef.close).not.toHaveBeenCalled();
+    });
+
     it('should confirm discarding an edited id', async () => {
       const {dialog, opened} = createBinaryDialog([], 'no');
       dialog.binaryIdEditable = true;
@@ -474,6 +492,52 @@ describe('ResourceDlgComponent', () => {
       expect(dialog.matDialogRef.close).toHaveBeenCalledOnceWith({
         ...expected, id: 'logo', contentType: 'image/png', data: 'BA=='
       });
+    });
+
+    it('should wait for a replacement file before saving an edited id', async () => {
+      const {dialog, binary} = createBinaryDialog();
+      dialog.binaryIdEditable = true;
+      dialog.onBinaryIdInput('renamed');
+      const file = new File([new Uint8Array([4])], 'new.png', {type: 'image/png'});
+      let finish: (buffer: ArrayBuffer) => void;
+      spyOn(file, 'arrayBuffer').and.returnValue(new Promise<ArrayBuffer>((resolve) => finish = resolve));
+      const pending = dialog.onReplacementFileSelected({target: {files: [file]}} as unknown as Event);
+
+      expect(dialog.binaryReplacementPending).toBeTrue();
+      dialog.save();
+      expect(dialog.matDialogRef.close).not.toHaveBeenCalled();
+
+      finish(new Uint8Array([4]).buffer);
+      await pending;
+      expect(dialog.binaryReplacementPending).toBeFalse();
+      dialog.save();
+      expect(dialog.matDialogRef.close).toHaveBeenCalledOnceWith({...binary, id: 'renamed', data: 'BA=='});
+    });
+
+    it('should remove absence markers for replaced primitives without mutating other metadata', async () => {
+      const {dialog, binary} = createBinaryDialog();
+      const absence = {url: 'http://hl7.org/fhir/StructureDefinition/data-absent-reason', valueCode: 'masked'};
+      const note = {url: 'urn:example:note', valueString: 'Retained'};
+      const original = Object.assign(binary, {
+        data: undefined,
+        _data: {id: 'payload', extension: [absence, note]},
+        contentType: undefined,
+        _contentType: {extension: [absence]},
+        securityContext: {reference: '#document'}
+      });
+      const input = {files: [new File(['present'], 'document.txt', {type: 'text/plain'})]};
+
+      await dialog.onReplacementFileSelected({target: input} as unknown as Event);
+      dialog.save();
+
+      expect(dialog.matDialogRef.close).toHaveBeenCalledOnceWith({
+        resourceType: 'Binary', id: 'logo', contentType: 'text/plain', data: 'cHJlc2VudA==',
+        _data: {id: 'payload', extension: [note]},
+        securityContext: {reference: '#document'},
+        __$fhirVersionInfo: {version: 'R5'}
+      });
+      expect(original._data.extension).toEqual([absence, note]);
+      expect(original._contentType.extension).toEqual([absence]);
     });
 
     it('should report a rejected replacement file and keep the Binary', async () => {

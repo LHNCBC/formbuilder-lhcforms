@@ -201,7 +201,7 @@ describe('AutosaveStorageService', () => {
     expect(await readDb()).toEqual({fhirQuestionnaire: '{"id":"3"}', state: '"fl-editor"'});
   });
 
-  it('removes the items of a failed write, unless they were changed again', async () => {
+  it('restores the committed draft after a failed write and keeps a newer queued write', async () => {
     const service = createService();
     await service.init();
     await service.setItems({fhirQuestionnaire: {id: 'old'}, state: 'fl-editor'});
@@ -218,10 +218,10 @@ describe('AutosaveStorageService', () => {
 
     await expectAsync(service.setItems({fhirQuestionnaire: {id: 'too-large'}})).toBeRejectedWith(quotaError);
 
-    expect(service.has('fhirQuestionnaire')).toBeFalse();
+    expect(service.get('fhirQuestionnaire')).toEqual({id: 'old'});
     expect(service.get('state')).toBe('fl-editor');
     await service.whenIdle();
-    expect(await readDb()).toEqual({state: '"fl-editor"'});
+    expect(await readDb()).toEqual({fhirQuestionnaire: '{"id":"old"}', state: '"fl-editor"'});
 
     // The value set while the failed write is in progress is kept and written.
     rejectWrite = () => undefined;
@@ -236,10 +236,10 @@ describe('AutosaveStorageService', () => {
     expect((await readDb()).fhirQuestionnaire).toBe('{"id":"newer"}');
   });
 
-  it('removes the stale items loaded on init when a write fails', async () => {
+  it('keeps the draft and its version records loaded on init when a write fails', async () => {
     const previous = createService();
     await previous.init();
-    await previous.setItems({fhirQuestionnaire: {id: 'previous'}});
+    await previous.setItems({fhirQuestionnaire: {id: 'previous'}, containedResourceVersions: [{id: 'old-resource'}]});
     previous.ngOnDestroy();
     const service = createService();
     await service.init();
@@ -248,11 +248,18 @@ describe('AutosaveStorageService', () => {
     spyOn<any>(service, 'writeToIndexedDB').and.callFake((changes: Map<string, string | null>) =>
       changes.get('fhirQuestionnaire')?.includes('too-large') ? Promise.reject(quotaError) : write(changes));
 
-    await expectAsync(service.setItems({fhirQuestionnaire: {id: 'too-large'}})).toBeRejectedWith(quotaError);
+    await expectAsync(service.setItems({
+      fhirQuestionnaire: {id: 'too-large'},
+      containedResourceVersions: [{id: 'new-resource'}]
+    })).toBeRejectedWith(quotaError);
     await service.whenIdle();
 
-    expect(service.has('fhirQuestionnaire')).toBeFalse();
-    expect(await readDb()).toEqual({});
+    expect(service.get('fhirQuestionnaire')).toEqual({id: 'previous'});
+    expect(service.get('containedResourceVersions')).toEqual([{id: 'old-resource'}]);
+    expect(await readDb()).toEqual({
+      fhirQuestionnaire: '{"id":"previous"}',
+      containedResourceVersions: '[{"id":"old-resource"}]'
+    });
   });
 
   it('keeps the item that another tab writes while a write fails, and loads it', async () => {
@@ -278,7 +285,7 @@ describe('AutosaveStorageService', () => {
     expect(service.get('fhirQuestionnaire')).toEqual({id: 'newer'});
   });
 
-  it('notifies the other tabs when it removes the items of a failed write', async () => {
+  it('leaves the committed draft available to other tabs after a failed write', async () => {
     const service = createService();
     await service.init();
     await service.setItems({fhirQuestionnaire: {id: 'old'}});
@@ -291,11 +298,12 @@ describe('AutosaveStorageService', () => {
     await expectAsync(service.setItems({fhirQuestionnaire: {id: 'too-large'}})).toBeRejectedWith(quotaError);
     await service.whenIdle();
 
-    expect(await readDb()).toEqual({});
-    await waitUntil(() => !otherTab.has('fhirQuestionnaire'));
+    expect(await readDb()).toEqual({fhirQuestionnaire: '{"id":"old"}'});
+    await otherTab.reload();
+    expect(otherTab.get('fhirQuestionnaire')).toEqual({id: 'old'});
   });
 
-  it('does not notify the other tabs if the items of a failed write are not removed', async () => {
+  it('does not announce a failed write to other tabs', async () => {
     const service = createService();
     await service.init();
     const otherTab = createService();
@@ -341,6 +349,35 @@ describe('AutosaveStorageService', () => {
     expect(localStorage.getItem('state')).toBe('item-editor');
     expect(service.get('fhirQuestionnaire')).toEqual({id: 'newer'});
     expect(service.get('state')).toBe('item-editor');
+  });
+
+  it('rolls back a localStorage draft when writing its version records fails', async () => {
+    spyOn(console, 'warn');
+    spyOn(indexedDB, 'open').and.throwError(new DOMException('Access is denied', 'SecurityError'));
+    const service = createService();
+    await service.init();
+    await service.setItems({
+      fhirQuestionnaire: {id: 'old'},
+      containedResourceVersions: [{id: 'previous-resource'}]
+    });
+
+    const quotaError = new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    const setItem = Storage.prototype.setItem;
+    spyOn(Storage.prototype, 'setItem').and.callFake(function(key: string, value: string) {
+      if(key === 'containedResourceVersions' && value.includes('new-resource')) {
+        throw quotaError;
+      }
+      setItem.call(this, key, value);
+    });
+    await expectAsync(service.setItems({
+      fhirQuestionnaire: {id: 'new'},
+      containedResourceVersions: [{id: 'new-resource'}]
+    })).toBeRejectedWith(quotaError);
+
+    expect(localStorage.getItem('fhirQuestionnaire')).toBe('{"id":"old"}');
+    expect(localStorage.getItem('containedResourceVersions')).toBe('[{"id":"previous-resource"}]');
+    expect(service.get('fhirQuestionnaire')).toEqual({id: 'old'});
+    expect(service.get('containedResourceVersions')).toEqual([{id: 'previous-resource'}]);
   });
 
   it('moves the items autosaved in localStorage to IndexedDB', async () => {

@@ -6,7 +6,7 @@ import {ContainedComponent} from './contained.component';
 import {getBinaryByteSize, getContainedResourceDisplay} from './contained-resource-display.util';
 import fhir from 'fhir/r4';
 import type fhir5 from 'fhir/r5';
-import {of} from 'rxjs';
+import {of, Subject} from 'rxjs';
 
 describe('ContainedComponent', () => {
   let component: ContainedComponent;
@@ -226,6 +226,47 @@ describe('ContainedComponent', () => {
       );
       expect(reset).not.toHaveBeenCalled();
       expect(addItem).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('editing a resource in its dialog', () => {
+    const existing = [
+      {resourceType: 'ValueSet', id: 'vs1', status: 'active'},
+      {resourceType: 'Binary', id: 'logo', contentType: 'image/png', data: 'AQID', content: 'BAUG'}
+    ];
+    let reset: jasmine.Spy;
+
+    beforeEach(() => {
+      reset = jasmine.createSpy('reset');
+      const properties = existing.map((value) => ({
+        value,
+        getProperty: (name: string) => ({value: value[name]})
+      }));
+      component['formProperty'] = {value: existing, properties, reset} as any;
+      component['elementRef'] = {nativeElement: document.createElement('div')};
+    });
+
+    it('rebuilds the row with the saved resource, removing fields that are absent from it', () => {
+      const saved = {resourceType: 'Binary', id: 'logo', contentType: 'audio/mpeg', data: 'BwgJ'};
+      const closed = new Subject<any>();
+      spyOn(component, 'openDialog').and.returnValue({afterClosed: () => closed} as any);
+
+      component.onEditProperty(1);
+      closed.next(saved);
+
+      expect(component.openDialog).toHaveBeenCalledOnceWith(jasmine.objectContaining(
+        {resourceType: 'Binary', indexInContained: 1}));
+      expect(reset).toHaveBeenCalledOnceWith([existing[0], saved], false);
+    });
+
+    it('keeps the row when the dialog is closed without changes', () => {
+      const closed = new Subject<any>();
+      spyOn(component, 'openDialog').and.returnValue({afterClosed: () => closed} as any);
+
+      component.onEditProperty(1);
+      closed.next(false);
+
+      expect(reset).not.toHaveBeenCalled();
     });
   });
 

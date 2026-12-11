@@ -18,6 +18,8 @@ import {Util} from '../../util';
 import {AttachmentUtil} from '../../attachment-util';
 import {ContainedResourceService} from '../../../services/contained-resource.service';
 
+const DATA_ABSENT_REASON_URL = 'http://hl7.org/fhir/StructureDefinition/data-absent-reason';
+
 /**
  * Define the data structure for the dialog input.
  */
@@ -77,6 +79,9 @@ export class ResourceDlgComponent implements OnDestroy {
   binaryIdError = '';
   /** Whether the Binary's file was replaced in this dialog. */
   binaryReplaced = false;
+  /** Whether a replacement file is still being read. */
+  binaryReplacementPending = false;
+  private destroyed = false;
   /** HTML warning when the Binary has different values in content and data, or ''. */
   binaryConflictWarning = '';
   /** Object URL of the last downloaded FHIR Binary Resource, released on the next download. */
@@ -133,8 +138,9 @@ export class ResourceDlgComponent implements OnDestroy {
     return !this.data?.formProperty && !!this.data?.newResource;
   }
 
-  /** Release the object URL of the last FHIR Binary Resource download. */
+  /** Ignore unfinished file reads and release the last FHIR Binary Resource download URL. */
   ngOnDestroy(): void {
+    this.destroyed = true;
     this.revokeDownloadObjectUrl();
   }
 
@@ -275,6 +281,9 @@ export class ResourceDlgComponent implements OnDestroy {
    * Binary was not changed.
    */
   private saveBinary(): void {
+    if(this.binaryReplacementPending) {
+      return;
+    }
     if(!this.isNewResource && !this.isBinaryIdChanged() && !this.binaryReplaced) {
       this.matDialogRef.close(false);
       return;
@@ -309,41 +318,83 @@ export class ResourceDlgComponent implements OnDestroy {
 
   /**
    * Replace the Binary's content type and data with a selected local file, keeping its id and
-   * other fields, and refresh the preview. The STU3 content field is removed, so a Binary that
-   * had different values in content and data keeps only the new data. The change is kept only
-   * when the dialog is saved. Invalid, empty or too large files are reported and leave the
-   * Binary unchanged.
+   * unrelated fields, and refresh the preview. Remove the STU3 content field and absence
+   * markers on the two primitives that now have values. The change is kept only when the
+   * dialog is saved. Invalid, empty or too large files are reported and leave the Binary unchanged.
    *
    * @param event - Change event emitted by the temporary file input.
    */
   async onReplacementFileSelected(event: Event): Promise<void> {
     const input = event?.target as HTMLInputElement;
     const file = input?.files?.[0];
-    if(!file) {
+    if(!file || this.binaryReplacementPending) {
       return;
     }
 
+    this.binaryReplacementPending = true;
     try {
       const selectedFile = Util.validateFile(file);
       if(!selectedFile) {
         throw new Error(`Invalid file name: ${file.name || ''}`);
       }
       const replacement = await this.containedResourceService.createBinaryResource(selectedFile);
-      const {content: _content, _content: _contentElement, ...binary} = this.input as Record<string, any>;
-      this.input = {...binary, contentType: replacement.contentType, data: replacement.data} as fhir.Binary;
-      this.binaryView = ResourceDlgComponent.createBinaryView(this.input as fhir.Binary);
+      if(this.destroyed) {
+        return;
+      }
+      const {content: _content, _content: _contentElement, ...binary} = this.input as fhir.Binary & {
+        content?: string, _content?: fhir.Element
+      };
+      binary.contentType = replacement.contentType;
+      binary.data = replacement.data;
+      for(const key of ['_data', '_contentType'] as const) {
+        const metadata = ResourceDlgComponent.withoutDataAbsentReason(binary[key]);
+        if(metadata) {
+          binary[key] = metadata;
+        }
+        else {
+          delete binary[key];
+        }
+      }
+      this.input = binary;
+      this.binaryView = ResourceDlgComponent.createBinaryView(binary);
       this.binaryConflictWarning = '';
       this.binaryReplaced = true;
     }
     catch(error) {
-      this.alertErrors(
-        this.containedResourceService.escapeHtml(error instanceof Error ? error.message : String(error)),
-        'Unable to replace file'
-      );
+      if(!this.destroyed) {
+        this.alertErrors(
+          this.containedResourceService.escapeHtml(error instanceof Error ? error.message : String(error)),
+          'Unable to replace file'
+        );
+      }
     }
     finally {
+      this.binaryReplacementPending = false;
       input.value = '';
     }
+  }
+
+  /**
+   * Remove a primitive's absence markers once the primitive has a value.
+   * @param metadata - Existing primitive id and extensions.
+   * @returns The remaining primitive metadata, or undefined when none remains.
+   */
+  private static withoutDataAbsentReason(metadata: fhir.Element | undefined): fhir.Element | undefined {
+    if(!Array.isArray(metadata?.extension)) {
+      return metadata;
+    }
+    const extension = metadata.extension.filter((entry) => entry?.url !== DATA_ABSENT_REASON_URL);
+    if(extension.length === metadata.extension.length) {
+      return metadata;
+    }
+    const remaining = {...metadata};
+    if(extension.length) {
+      remaining.extension = extension;
+    }
+    else {
+      delete remaining.extension;
+    }
+    return Object.keys(remaining).length ? remaining : undefined;
   }
 
   /**
@@ -380,7 +431,8 @@ export class ResourceDlgComponent implements OnDestroy {
   }
 
   /**
-   * Find a reference to the Binary's original id, using the same checks as deleting it.
+   * Find a reference to the Binary's original id, using the same checks as deleting it, and also
+   * searching the Binary itself, since a reference in it would no longer resolve to it.
    *
    * @returns Description of the first referencing location, or '' when there is none.
    */
@@ -396,7 +448,8 @@ export class ResourceDlgComponent implements OnDestroy {
     }
     return this.containedResourceService.findLocalReferencePath(
       this.sharedObjectService.composeQuestionnaire(this.data.formProperty.findRoot()?.value),
-      this.originalResourceId
+      this.originalResourceId,
+      false
     );
   }
 
@@ -501,7 +554,7 @@ export class ResourceDlgComponent implements OnDestroy {
    * or file was changed.
    */
   cancel() {
-    const isDirty = this.isBinaryIdChanged() || this.binaryReplaced ||
+    const isDirty = this.isBinaryIdChanged() || this.binaryReplaced || this.binaryReplacementPending ||
       !!this.dlgContent.nativeElement.querySelector('.ng-dirty');
     if (!isDirty) {
       this.matDialogRef.close(false);

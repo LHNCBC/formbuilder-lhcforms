@@ -1,5 +1,6 @@
 import {Injectable} from '@angular/core';
 import fhir from 'fhir/r4';
+import {isEqual} from 'lodash-es';
 import {AttachmentUtil} from '../lib/attachment-util';
 import {EXTENSION_URL_RENDERING_XHTML} from '../lib/constants/constants';
 
@@ -316,8 +317,57 @@ export class ContainedResourceService {
       !this.hasBinaryField(binary, 'content') || !this.hasBinaryField(binary, 'data')) {
       return false;
     }
-    return binary.content !== binary.data ||
-      JSON.stringify(binary._content) !== JSON.stringify(binary._data);
+    if(!isEqual(binary._content, binary._data)) {
+      return true;
+    }
+    if(binary.content === binary.data) {
+      return false;
+    }
+    if(typeof binary.content !== 'string' || typeof binary.data !== 'string') {
+      return true;
+    }
+    const data = binary.data.replace(/\s/g, '');
+    return data !== binary.content.replace(/\s/g, '') || !AttachmentUtil.isValidBase64(data);
+  }
+
+  /**
+   * Warn about Binary fields that cannot be exported cleanly to the requested FHIR version.
+   * @param resources - Contained resources in the internal R5 model.
+   * @param version - Requested export version.
+   * @returns HTML warning fragments, or an empty string when there are no issues.
+   */
+  getBinaryCompatibilityWarning(resources: fhir.Resource[] | null | undefined, version: string): string {
+    const conflicts = this.getConflictingBinaryContentWarning(resources);
+    const missingContent = this.normalizeVersion(version) === 'STU3'
+      ? this.getMissingStu3BinaryContentWarning(resources)
+      : '';
+    return [conflicts, missingContent].filter(Boolean).join('<hr>');
+  }
+
+  /**
+   * Identify contained Binaries that cannot provide the required STU3 content element.
+   * @param resources - Contained resources before STU3 conversion.
+   * @returns HTML warning, or an empty string if every Binary has content.
+   */
+  getMissingStu3BinaryContentWarning(resources: fhir.Resource[] | null | undefined): string {
+    const missingContent = (Array.isArray(resources) ? resources : []).filter((resource) => {
+      if(resource?.resourceType !== 'Binary') {
+        return false;
+      }
+      const {content, _content, data, _data} = resource as fhir.Binary & {
+        content?: string, _content?: fhir.Element
+      };
+      return ![content, data].some((value) => typeof value === 'string' && value.trim()) &&
+        ![_content, _data].some((element) => Array.isArray(element?.extension) && element.extension.length > 0);
+    });
+    if(!missingContent.length) {
+      return '';
+    }
+    const list = missingContent.map((resource) =>
+      `<li>Binary${resource.id ? ` #${this.escapeHtml(String(resource.id))}` : ''}</li>`
+    ).join('');
+    return 'FHIR STU3 requires <code>Binary.content</code>. These contained Binaries have no content:' +
+      `<ul>${list}</ul><p>Replace the file for each Binary to provide its content.</p>`;
   }
 
   /**
@@ -651,19 +701,23 @@ export class ContainedResourceService {
 
   /**
    * Find a local reference to a contained resource anywhere in a Questionnaire, including
-   * its items and the other contained resources. A local reference is a string value '#id'
+   * its items and its contained resources. A local reference is a string value '#id'
    * in a reference or canonical field (see isLocalReferenceField()), such as
    * Reference.reference or answerValueSet, or a decoded src or href attribute value '#id' in XHTML, i.e.
    * in a rendering-xhtml extension or a Narrative div, such as an image of a contained Binary.
-   * The resource itself and form builder fields, whose names start with '__$', are skipped,
-   * except for help text (__$helpText), which is exported as a child display item.
+   * Form builder fields, whose names start with '__$', are skipped, except for help text
+   * (__$helpText), which is exported as a child display item.
    *
    * @param questionnaire - Questionnaire to search, with its items.
    * @param resourceId - Contained resource id.
+   * @param skipOwnResource - Whether to skip the contained resource with the id, e.g. when it is
+   *   deleted, which also removes the references in it. Pass false when its id is changed, since
+   *   the references in it would no longer resolve.
    * @returns FHIRPath-like location of the first reference found, e.g.
    *   "Questionnaire.item.where(linkId='q1').answerValueSet", or '' when there is none.
    */
-  findLocalReferencePath(questionnaire: fhir.Questionnaire | undefined, resourceId: string | undefined): string {
+  findLocalReferencePath(questionnaire: fhir.Questionnaire | undefined, resourceId: string | undefined,
+                         skipOwnResource = true): string {
     if(!resourceId || !questionnaire) {
       return '';
     }
@@ -721,7 +775,7 @@ export class ContainedResourceService {
       if(Array.isArray(node)) {
         for(let index = 0; index < node.length; index++) {
           const element = node[index];
-          if(path === 'Questionnaire.contained' && element?.id === resourceId) {
+          if(skipOwnResource && path === 'Questionnaire.contained' && element?.id === resourceId) {
             continue;
           }
           const found = search(element, getElementPath(path, element, index), field);

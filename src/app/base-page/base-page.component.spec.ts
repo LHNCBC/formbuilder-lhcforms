@@ -244,6 +244,20 @@ describe('BasePageComponent', () => {
     expect(modalRef.componentInstance['options'].message).toContain('Do you want to export anyway?');
   });
 
+  it('should warn before exporting a Binary missing required content to STU3', async () => {
+    component.formValue = {
+      resourceType: 'Questionnaire', status: 'draft',
+      contained: [{resourceType: 'Binary', id: 'empty', contentType: 'text/plain'}]
+    };
+    const modalRef = {componentInstance: {}, result: Promise.resolve('cancel')};
+    const open = spyOn(component['modalService'], 'open').and.returnValue(modalRef as any);
+
+    expect(await component.confirmContainedResourceExport('R4')).toBeTrue();
+    expect(open).not.toHaveBeenCalled();
+    expect(await component.confirmContainedResourceExport('STU3')).toBeFalse();
+    expect(modalRef.componentInstance['options'].message).toContain('<li>Binary #empty</li>');
+  });
+
   it('should warn about Binaries with conflicting content and data after an import only', async () => {
     const showMessage = spyOn(TestBed.inject(FormService), 'showMessage');
     spyOn(TestBed.inject(RestrictionImportService), 'resolve').and.callFake(async (q) => q);

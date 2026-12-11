@@ -399,7 +399,8 @@ export class Util {
   }
 
   /**
-   * See if the guiding step is one of the defined type. The flag is store in localStorage/sessionStorage.
+   * See if the guiding step is one of the defined type. The step is autosaved with the form, in IndexedDB or,
+   * when it is not available, in localStorage.
    * This function is to help sanitize the stored values.
    * @param step - Potentially a defined guiding step.
    */

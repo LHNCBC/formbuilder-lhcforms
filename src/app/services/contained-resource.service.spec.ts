@@ -370,6 +370,40 @@ describe('ContainedResourceService', () => {
       });
     });
 
+    it('deduplicates Binary payloads and metadata with equivalent values', () => {
+      const extension = [{url: 'urn:example:note', valueString: 'Sample'}];
+      const binary: fhir.Binary & {content?: string, _content?: fhir.Element} = {
+        resourceType: 'Binary', contentType: 'text/plain', id: 'b1',
+        data: 'AQIDBAUG', _data: {id: 'metadata', extension},
+        content: 'AQID BAUG', _content: {extension, id: 'metadata'}
+      };
+      const questionnaire = {contained: [binary]};
+
+      expect(service.hasConflictingBinaryContent(binary)).toBeFalse();
+      expect(service.convertContainedBinaries(questionnaire, 'R4').contained).toEqual([{
+        resourceType: 'Binary', contentType: 'text/plain', id: 'b1', data: 'AQIDBAUG', _data: binary._data
+      }]);
+      expect(service.convertContainedBinaries(questionnaire, 'STU3').contained).toEqual([{
+        resourceType: 'Binary', contentType: 'text/plain', id: 'b1', content: 'AQID BAUG', _content: binary._content
+      }]);
+    });
+
+    it('reports Binary content missing from STU3 output only', () => {
+      const resources: fhir.Binary[] = [
+        {resourceType: 'Binary', id: 'empty', contentType: 'text/plain'},
+        {resourceType: 'Binary', id: 'payload', contentType: 'text/plain', data: 'AQID'},
+        {resourceType: 'Binary', id: 'extension', contentType: 'text/plain',
+          _data: {extension: [{url: 'urn:example:reason', valueString: 'Unavailable'}]}}
+      ];
+
+      expect(service.getBinaryCompatibilityWarning(resources, 'R4')).toBe('');
+      const warning = service.getBinaryCompatibilityWarning(resources, 'STU3');
+      expect(warning).toContain('requires <code>Binary.content</code>');
+      expect(warning).toContain('<li>Binary #empty</li>');
+      expect(warning).not.toContain('#payload');
+      expect(warning).not.toContain('#extension');
+    });
+
     it('builds an escaped warning listing Binaries with conflicting content and data', () => {
       expect(service.getConflictingBinaryContentWarning(undefined)).toBe('');
       expect(service.getConflictingBinaryContentWarning([
@@ -472,6 +506,24 @@ describe('ContainedResourceService', () => {
       expect(service.findLocalReferencePath(questionnaire, 'unused')).toBe('');
       expect(service.findLocalReferencePath(questionnaire, undefined)).toBe('');
       expect(service.findLocalReferencePath(undefined, 'logo')).toBe('');
+    });
+
+    it('finds a reference in the resource itself only when it is not skipped', () => {
+      const questionnaire = {
+        resourceType: 'Questionnaire',
+        status: 'draft',
+        contained: [{
+          resourceType: 'Binary',
+          id: 'logo',
+          data: 'AQID',
+          _data: {extension: [{url: 'http://example.org/source', valueReference: {reference: '#logo'}}]}
+        }]
+      } as unknown as fhir.Questionnaire;
+
+      expect(service.findLocalReferencePath(questionnaire, 'logo')).toBe('');
+      expect(service.findLocalReferencePath(questionnaire, 'logo', false)).toBe(
+        `Questionnaire.contained.where(id='logo')._data.extension('http://example.org/source').valueReference.reference`
+      );
     });
 
     it('compares decoded src and href attribute values in XHTML', () => {

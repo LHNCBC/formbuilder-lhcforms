@@ -62,7 +62,7 @@ describe('PreviewDlgComponent', () => {
         }},
         {provide: ContainedResourceService, useValue: {
           getCompatibilityWarning: jasmine.createSpy('containedWarning').and.returnValue(''),
-          getConflictingBinaryContentWarning: jasmine.createSpy('binaryWarning').and.returnValue('')
+          getBinaryCompatibilityWarning: jasmine.createSpy('binaryWarning').and.returnValue('')
         }},
         {provide: MatSnackBar, useValue: snackBar}
       ]
@@ -106,16 +106,16 @@ describe('PreviewDlgComponent', () => {
     expect(component.hasTemplateExtraction).toBeTrue();
   });
 
-  it('combines the conflicting Binary content warning with the other JSON warnings', () => {
+  it('combines the target-specific Binary warning with the other JSON warnings', () => {
     const containedResourceService = TestBed.inject(ContainedResourceService) as any;
     const subjectTypeService = TestBed.inject(SubjectTypeService) as any;
     subjectTypeService.getSubjectTypeCompatibilityWarning.and.returnValue('subject');
-    containedResourceService.getConflictingBinaryContentWarning.and.returnValue('binary');
+    containedResourceService.getBinaryCompatibilityWarning.and.returnValue('binary');
 
     component.onJsonVersionSelected(FHIR_VERSIONS.STU3);
 
-    expect(containedResourceService.getConflictingBinaryContentWarning)
-      .toHaveBeenCalledWith(data.questionnaire.contained);
+    expect(containedResourceService.getBinaryCompatibilityWarning)
+      .toHaveBeenCalledWith(data.questionnaire.contained, 'STU3');
     expect(component.compatibilityWarnings['STU3']).toBe('subject<hr>binary');
   });
 

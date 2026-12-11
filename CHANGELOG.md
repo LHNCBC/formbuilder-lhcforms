@@ -2,15 +2,17 @@
 
 This project follows [Semantic Versioning](http://semver.org/).
 
-## [12.14.0] 2026-12-01
+## [12.14.0] 2026-12-11
 ### Added
 - Contained Binary resources, such as images, audio and video. The Add menu of
   the form-level Contained resources table has an "Upload a binary" choice,
   which adds a local file of up to 10 MB as a contained Binary.
   - The table summary shows the size and content type.
-  - Deleting a resource is blocked while an XHTML `src` or `href` attribute
-    refers to it, e.g. an image in a rendering-xhtml extension, in help text, or
-    in a Narrative.
+  - The Binary view can replace the file, keeping the id, and can edit the id
+    after a warning that references to the old id are not updated.
+  - Deleting a resource, or changing a Binary's id, is blocked while any local
+    reference refers to it, including an XHTML `src` or `href` attribute, e.g.
+    an image in a rendering-xhtml extension, in help text, or in a Narrative.
   - `Binary.content` (STU3) is converted to `Binary.data` (R4 and R5) on import,
     and back on STU3 export. LHC-Forms renders images only from `Binary.data`,
     so contained images are not rendered from STU3 output.
@@ -19,9 +21,11 @@ This project follows [Semantic Versioning](http://semver.org/).
   - A Binary with the same value in `content` and `data` keeps one field. A
     Binary with different values keeps both, which is not valid FHIR, so a
     warning is shown on import, on export, in the Preview JSON, and in the
-    Binary view. Replacing its file keeps only the new value.
+    Binary view. Replacing its file keeps only the new value. STU3 export
+    also warns when a Binary has no content.
 - A warning is shown when the form cannot be saved automatically in the
-  browser's storage, for example when storage is full.
+  browser's storage, for example when storage is full. The last successfully
+  autosaved draft remains available to restore.
 - A warning on the home page while one or more other Form Builder sessions are
   open in the same browser. All sessions save the form automatically to the
   same place, so the saved form comes from whichever session was edited most
@@ -35,7 +39,7 @@ This project follows [Semantic Versioning](http://semver.org/).
   5 MB limit of local storage, can be restored. A form saved in local storage
   by an earlier version is moved to IndexedDB when the form builder loads. If
   IndexedDB is not available, local storage is still used. The accepted terms
-  of use are still kept in local and session storage. 
+  of use are still kept in local and session storage.
   The browser asks for confirmation before the page is left while the form is
   still being saved, except when the form builder is opened or embedded by
   another page through the window-open API, which receives every update.

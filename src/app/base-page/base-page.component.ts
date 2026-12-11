@@ -503,7 +503,8 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Check whether a questionnaire has been autosaved in local storage.
+   * Check whether a questionnaire has been autosaved in the browser's storage (IndexedDB, or
+   * local storage when IndexedDB is not available).
    * @returns True when an autosaved questionnaire exists, or false when absent or storage is unavailable.
    */
   isAutoSaved() {
@@ -954,7 +955,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
 
   /**
    * Ask whether export should continue when contained-resource versions may not match the target,
-   * or when contained Binaries have different values in their content and data fields.
+   * or when contained Binary content is incompatible with the target.
    *
    * @param version - Target FHIR export version.
    * @returns Promise<boolean> - Resolves to true when no warning is needed or the user chooses to export anyway,
@@ -965,7 +966,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
       this.containedResourceService.getVersionRecords(this.formValue);
     const warning = [
       this.containedResourceService.getCompatibilityWarning(records, version),
-      this.containedResourceService.getConflictingBinaryContentWarning(this.formValue?.contained)
+      this.containedResourceService.getBinaryCompatibilityWarning(this.formValue?.contained, version)
     ].filter(Boolean).join('<hr>');
     if(!warning) {
       return true;

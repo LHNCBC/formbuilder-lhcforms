@@ -9,8 +9,7 @@ import {AUTOSAVE_DB_NAME} from './autosave-storage.service';
  * How the other sessions are detected:
  * - 'locks': with the Web Locks API, which requires a secure context (HTTPS or localhost).
  * - 'channel': with BroadcastChannel messages, if Web Locks is not available. A session whose
- *   page is frozen by the browser, e.g. in a hidden tab, may not reply, and a session that
- *   crashed is counted until this page is shown again.
+ *   page is frozen by the browser, e.g. in a hidden tab, may not reply to a presence check.
  * - 'none': not detected, because neither API is available.
  */
 export type SessionDetectionMode = 'locks' | 'channel' | 'none';
@@ -43,6 +42,9 @@ interface SessionMessage {
   providedIn: 'root'
 })
 export class SessionLockService implements OnDestroy {
+  private static readonly REPLY_TIMEOUT_MS = 1000;
+  private static readonly PRESENCE_CHECK_INTERVAL_MS = 15000;
+
   // Prefix of the session lock names and name of the channel, ending with '-', so that it is
   // not a prefix of the lock names of another database, e.g. of another unit test.
   private readonly prefix = `${inject(AUTOSAVE_DB_NAME)}-session-`;
@@ -59,23 +61,46 @@ export class SessionLockService implements OnDestroy {
   private readonly watched = new Set<string>();
   // Ids of the other sessions ('channel' mode).
   private readonly others = new Set<string>();
+  private awaitingPresence: Set<string> | null = null;
+  private replyTimer: ReturnType<typeof setTimeout>;
+  private presenceInterval: ReturnType<typeof setInterval>;
   private refreshRunning = false;
   private refreshAgain = false;
 
+  /**
+   * Handle a message of another session on the BroadcastChannel.
+   *
+   * @param event - Message event.
+   */
   private readonly onMessage = (event: MessageEvent<SessionMessage>) => this.handleMessage(event.data);
+
+  /** Announce this session again when the page becomes visible. */
   private readonly onVisibilityChange = () => {
     if(document.visibilityState === 'visible') {
       this.announce();
     }
   };
+
+  /**
+   * Announce this session again when the page is restored from the back/forward cache.
+   *
+   * @param event - Page show event; persisted is true when the page comes from the cache.
+   */
   private readonly onPageShow = (event: PageTransitionEvent) => {
     if(event.persisted) {
       this.announce();
     }
   };
+
+  /**
+   * Without Web Locks, tell the other sessions that this one is closed or hidden in the
+   * back/forward cache, and forget them; they are counted again if the page is shown.
+   */
   private readonly onPageHide = () => {
     if(this._mode === 'channel') {
       this.post({type: 'bye', from: this.id});
+      clearTimeout(this.replyTimer);
+      this.awaitingPresence = null;
       this.others.clear();
       this._otherSessionCount.set(0);
     }
@@ -114,6 +139,7 @@ export class SessionLockService implements OnDestroy {
    */
   ngOnDestroy(): void {
     this.onPageHide();
+    clearInterval(this.presenceInterval);
     this.abortController.abort();
     this.releaseOwnLock?.();
     this.releaseOwnLock = null;
@@ -144,6 +170,11 @@ export class SessionLockService implements OnDestroy {
     window.addEventListener('pageshow', this.onPageShow);
     if(this._mode === 'channel') {
       window.addEventListener('pagehide', this.onPageHide);
+      this.presenceInterval = setInterval(() => {
+        if(document.visibilityState === 'visible' && this.others.size) {
+          this.announce();
+        }
+      }, SessionLockService.PRESENCE_CHECK_INTERVAL_MS);
     }
     this.post({type: 'hello', from: this.id});
     if(this._mode === 'locks') {
@@ -201,14 +232,23 @@ export class SessionLockService implements OnDestroy {
 
   /**
    * Announce this session again, e.g. after the page was hidden or frozen, when messages of
-   * the other sessions may have been missed. With Web Locks, the locks are also checked again.
+   * the other sessions may have been missed. In channel mode keep peers counted until they
+   * have had time to reply. With Web Locks, check the locks again.
    */
   private announce(): void {
-    if(this._mode === 'locks' || this._mode === 'channel') {
-      this.post({type: 'hello', from: this.id});
-    }
     if(this._mode === 'locks') {
+      this.post({type: 'hello', from: this.id});
       this.refresh();
+    }
+    else if(this._mode === 'channel' && !this.awaitingPresence) {
+      const awaitingPresence = new Set(this.others);
+      this.awaitingPresence = awaitingPresence;
+      this.post({type: 'hello', from: this.id});
+      this.replyTimer = setTimeout(() => {
+        awaitingPresence.forEach((id) => this.others.delete(id));
+        this.awaitingPresence = null;
+        this._otherSessionCount.set(this.others.size);
+      }, SessionLockService.REPLY_TIMEOUT_MS);
     }
   }
 
@@ -288,14 +328,15 @@ export class SessionLockService implements OnDestroy {
       return;
     }
     if(message.type === 'hello') {
-      this.others.add(message.from);
       this.post({type: 'present', from: this.id, to: message.from});
     }
-    else if(message.type === 'present') {
+    if(message.type === 'hello' || message.type === 'present') {
       this.others.add(message.from);
+      this.awaitingPresence?.delete(message.from);
     }
     else if(message.type === 'bye') {
       this.others.delete(message.from);
+      this.awaitingPresence?.delete(message.from);
     }
     this._otherSessionCount.set(this.others.size);
   }

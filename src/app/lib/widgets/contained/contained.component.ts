@@ -106,7 +106,12 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   }
 
   /**
-   * Override the click handler on edit button.
+   * Override the click handler on edit button. Open the row's resource in a dialog and
+   * replace the row with the saved resource, removing fields that the dialog removed, such
+   * as the STU3 content of a Binary whose file was replaced. Rebuilding the rows removes
+   * the row's edit button, to which the dialog returned the focus, so the focus is moved to
+   * the new button.
+   *
    * @param index -  Index of the row in the table.
    */
   override onEditProperty(index: number) {
@@ -120,10 +125,31 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
 
     const sub = matDialogRef.afterClosed().subscribe((resourceValue) => {
       if (resourceValue) {
-        formProperty.setValue(resourceValue, false);
+        const hadFocus = this.elementRef.nativeElement.contains(document.activeElement);
+        // Reset the array so the row is rebuilt; setting the row object would keep fields
+        // that are absent from the saved resource.
+        const resources = [...(this.formProperty.value || [])];
+        resources[index] = resourceValue;
+        this.formProperty.reset(resources, false);
+        if(hadFocus) {
+          // Wait until the rows are rendered again.
+          setTimeout(() => this.focusEditButton(index));
+        }
       }
       sub.unsubscribe();
     });
+  }
+
+  /**
+   * Focus the edit or view button of a row.
+   *
+   * @param index - Index of the row in the table.
+   */
+  private focusEditButton(index: number): void {
+    const label = this.getEditActionLabel(index);
+    const row = this.elementRef.nativeElement.querySelector('tbody')?.querySelectorAll(':scope > tr')[index];
+    const buttons: HTMLElement[] = Array.from(row?.querySelectorAll('td.action-column button') ?? []);
+    buttons.find((button) => button.getAttribute('aria-label') === label)?.focus();
   }
 
   /**

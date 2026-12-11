@@ -304,7 +304,7 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
 
   /**
    * Update format and server based on version tab selected, and build the JSON and the
-   * combined subjectType, contained-resource compatibility, and conflicting Binary content
+   * combined subjectType, contained-resource compatibility, and Binary content
    * warnings for that version.
    * @param ngEvent - Index of the selected version tab (an FHIR_VERSIONS value).
    */
@@ -322,7 +322,7 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
     this.compatibilityWarnings[this.format] = this.combineCompatibilityWarnings([
       this.subjectTypeService.getSubjectTypeCompatibilityWarning(this.data.questionnaire, this.format, 'preview'),
       this.containedResourceService.getCompatibilityWarning(this.data.containedResourceVersionRecords, this.format),
-      this.containedResourceService.getConflictingBinaryContentWarning(this.data.questionnaire?.contained)
+      this.containedResourceService.getBinaryCompatibilityWarning(this.data.questionnaire?.contained, this.format)
     ]);
   }
 
