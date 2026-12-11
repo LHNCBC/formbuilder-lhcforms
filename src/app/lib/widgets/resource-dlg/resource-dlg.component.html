@@ -4,6 +4,14 @@
    </button>
 </h2>
 <mat-dialog-content #dlgContent class="resource-dlg-content">
+  <!-- One header for every resource type keeps its spacing the same for all of them. -->
+  <h4 class="mt-3 resource-type-header">{{input?.resourceType || resourceType}}</h4>
+  @if (resourceType === 'ValueSet') {
+    <p>Enter ValueSet resource fields.</p>
+  } @else if (resourceType !== 'Binary') {
+    <p>This resource type cannot be edited here. Its JSON is preserved unchanged.</p>
+  }
+  <hr/>
   @switch (resourceType) {
     @case ('ValueSet') {
       <lfb-value-set-resource
@@ -16,21 +24,20 @@
     }
     @case ('Binary') {
       @let binary = binaryView!;
-      <h4 class="mt-3">Binary Resource</h4>
-      <hr/>
       @if (binaryConflictWarning) {
         <div class="alert alert-warning binary-conflict-warning" role="alert" [innerHTML]="binaryConflictWarning"></div>
       }
-      <dl class="row mb-3">
+      <!-- Use the label and control columns of the ValueSet form, so both dialogs align. -->
+      <dl class="row mx-0 mb-3">
         <!-- Center the label on the value and button; align it with the input's text when editing. -->
-        <dt class="col-sm-3 mb-2" [class.col-form-label]="binaryIdEditable" [class.align-self-center]="!binaryIdEditable">
+        <dt class="col-sm-2 ps-0 pe-1 mb-2" [class.col-form-label]="binaryIdEditable" [class.align-self-center]="!binaryIdEditable">
           @if (binaryIdEditable) {
             <label for="binary-id-input">Id</label>
           } @else {
             Id
           }
         </dt>
-        <dd class="col-sm-9 mb-2" [class.d-flex]="!binaryIdEditable" [class.align-items-center]="!binaryIdEditable">
+        <dd class="col-sm-10 p-0 mb-2" [class.d-flex]="!binaryIdEditable" [class.align-items-center]="!binaryIdEditable">
           @if (binaryIdEditable) {
             <input id="binary-id-input" type="text" class="form-control binary-id-input"
                    [class.is-invalid]="binaryIdError" [value]="binaryId"
@@ -48,14 +55,14 @@
             </button>
           }
         </dd>
-        <dt class="col-sm-3">Content type</dt>
-        <dd class="col-sm-9 binary-content-type">{{binary.contentType || 'Not specified'}}</dd>
-        <dt class="col-sm-3">Size</dt>
-        <dd class="col-sm-9 binary-size">{{binary.size || 'Unknown'}}</dd>
+        <dt class="col-sm-2 ps-0 pe-1">Content type</dt>
+        <dd class="col-sm-10 p-0 binary-content-type">{{binary.contentType || 'Not specified'}}</dd>
+        <dt class="col-sm-2 ps-0 pe-1">Size</dt>
+        <dd class="col-sm-10 p-0 binary-size">{{binary.size || 'Unknown'}}</dd>
       </dl>
       <!-- Align the preview and download with the values above, not with their labels. -->
-      <div class="row">
-        <div class="col-sm-9 offset-sm-3">
+      <div class="row mx-0">
+        <div class="col-sm-10 offset-sm-2 p-0">
           @switch (binary.previewKind) {
             @case ('image') {
               <img class="binary-preview d-block border" [src]="binary.previewUrl" [alt]="'Preview of ' + (input?.id || 'binary resource')">
@@ -95,7 +102,6 @@
       </div>
     }
     @default {
-      <p>This resource type does not have a Form Builder editor. Its JSON is preserved unchanged.</p>
       <pre class="border rounded bg-light p-3 overflow-auto">{{resourceJson}}</pre>
     }
   }

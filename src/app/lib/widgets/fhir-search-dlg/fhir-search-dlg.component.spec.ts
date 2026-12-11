@@ -1,8 +1,10 @@
+import {ApplicationRef} from '@angular/core';
 import {
   ComponentFixture,
   fakeAsync,
   flush,
-  TestBed
+  TestBed,
+  tick
 } from '@angular/core/testing';
 
 import { FhirSearchDlgComponent } from './fhir-search-dlg.component';
@@ -60,6 +62,51 @@ describe('FhirSearchDlgComponent', () => {
     expect(component.searchFieldList.map((field) => field.field))
       .toEqual(['_content', '_id', 'name']);
     expect(component.searchField.field).toBe('_content');
+  }));
+
+  it('should suggest resource types on focus and while typing, and select a suggestion', fakeAsync(() => {
+    spyOn(component.fhirService, 'getResourceCapabilities').and.returnValue(of(
+      ['Patient', 'ServiceRequest', 'RequestOrchestration'].map((resourceType) => ({
+        resourceType,
+        searchParameters: contentAndIdParameters
+      }))
+    ));
+    component.configureForContainedResourceImport();
+    flush();
+    fixture.detectChanges();
+
+    const typeInput: HTMLInputElement = fixture.nativeElement.querySelector('#fhirResourceType');
+    const suggestions = () => Array.from(
+      document.querySelectorAll('ngb-typeahead-window button.dropdown-item')
+    ).map((button) => button.textContent.trim());
+    // The popup view belongs to the application, not to this fixture.
+    const refresh = () => {
+      fixture.detectChanges();
+      TestBed.inject(ApplicationRef).tick();
+    };
+
+    typeInput.dispatchEvent(new Event('focus'));
+    refresh();
+    expect(suggestions()).toEqual(['Patient', 'ServiceRequest', 'RequestOrchestration']);
+    // The popup is attached to the document body so the scrollable modal cannot clip it.
+    expect(document.querySelector('ngb-typeahead-window').parentElement).toBe(document.body);
+
+    typeInput.value = 'request';
+    typeInput.dispatchEvent(new Event('input'));
+    refresh();
+    expect(component.resourceType).toBe('request');
+    expect(component.canSearch()).toBeFalse();
+    // Wait for the typeahead debounce.
+    tick(150);
+    refresh();
+    expect(suggestions()).toEqual(['RequestOrchestration', 'ServiceRequest']);
+
+    (document.querySelectorAll('ngb-typeahead-window button.dropdown-item')[1] as HTMLButtonElement).click();
+    refresh();
+    expect(document.querySelector('ngb-typeahead-window')).toBeNull();
+    expect(typeInput.value).toBe('ServiceRequest');
+    expect(component.resourceType).toBe('ServiceRequest');
+    expect(component.canSearch()).toBeTrue();
   }));
 
   it('should search and return a type-qualified contained-resource selection', fakeAsync(() => {

@@ -150,7 +150,7 @@ test.describe('Contained Binary resources', () => {
       const resourceDialog = page.getByRole('dialog', {name: 'Contained Resource'});
 
       await editButtons.nth(0).click();
-      await expect(resourceDialog.getByRole('heading', {name: 'Binary Resource', exact: true})).toBeVisible();
+      await expect(resourceDialog.getByRole('heading', {name: 'Binary', exact: true})).toBeVisible();
       await expect(resourceDialog.locator('.binary-id')).toHaveText('logo');
       await expect(resourceDialog.locator('.binary-content-type')).toHaveText('image/png');
       await expect(resourceDialog.locator('.binary-size')).toHaveText(`${PNG_BYTES.length} B`);

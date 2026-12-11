@@ -3,6 +3,22 @@ import {MainPO} from "./po/main-po";
 import {PWUtils} from "./pw-utils";
 import fhir from "fhir/r4";
 
+/**
+ * Check that the resource dialog shows the resource type heading with the 24 px side
+ * padding and the 16 px top margin that every resource type shares.
+ *
+ * @param dialog - Contained resource dialog.
+ * @param resourceType - Expected heading text.
+ */
+async function expectResourceHeading(dialog: Locator, resourceType: string): Promise<void> {
+  const heading = dialog.getByRole('heading', {name: resourceType, exact: true});
+  await expect(heading).toBeVisible();
+  const contentBox = await dialog.locator('mat-dialog-content').boundingBox();
+  const headingBox = await heading.boundingBox();
+  expect(headingBox.x - contentBox.x).toBeCloseTo(24, 0);
+  expect(headingBox.y - contentBox.y).toBeCloseTo(16, 0);
+}
+
 test.describe('Contained resources table in form level page', () => {
   let mainPO: MainPO;
 
@@ -175,6 +191,24 @@ test.describe(() => {
     expect(json.contained).toStrictEqual(fileJson.contained);
   });
 
+  test('aligns the headings, labels and values of the ValueSet and Binary dialogs', async({page}) => {
+    const dialog = page.getByRole('dialog', {name: 'Contained Resource'});
+    await PWUtils.getTableCell(flContainedTable, 1, 5).locator(editLoc).click();
+    await expectResourceHeading(dialog, 'ValueSet');
+    const valueSetLabelBox = await dialog.locator('label').filter({hasText: /^\s*Id\s*$/}).boundingBox();
+    const valueSetInputBox = await dialog.getByLabel('Id', {exact: true}).boundingBox();
+    await dialog.getByRole('button', {name: 'Discard changes'}).click();
+    await expect(dialog).toBeHidden();
+
+    await PWUtils.getTableCell(flContainedTable, 3, 5)
+      .getByRole('button', {name: 'Edit contained binary resource'}).click();
+    await expectResourceHeading(dialog, 'Binary');
+    const binaryLabelBox = await dialog.locator('dt').filter({hasText: /^\s*Id\s*$/}).boundingBox();
+    const binaryValueBox = await dialog.locator('.binary-id').boundingBox();
+    expect(binaryLabelBox.x).toBeCloseTo(valueSetLabelBox.x, 0);
+    expect(binaryValueBox.x).toBeCloseTo(valueSetInputBox.x, 0);
+  });
+
   test('should confirm discarding changes in a dialog with a header', async({page}) => {
     await flContainedTable.locator(editLoc).first().click();
     const dialog = page.locator('lfb-resource-dlg');
@@ -279,6 +313,7 @@ test.describe('Contained resource local-file import', () => {
     await expect(viewButton.locator('svg[data-icon="eye"]')).toBeVisible();
     await viewButton.click();
     const resourceDialog = page.getByRole('dialog', {name: 'Contained Resource'});
+    await expectResourceHeading(resourceDialog, 'Patient');
     await expect(resourceDialog).toContainText('"resourceType": "Patient"');
     await expect(resourceDialog).not.toContainText('__$fhirVersionInfo');
     await resourceDialog.getByRole('button', {name: 'Close', exact: true}).last().click();
@@ -552,6 +587,10 @@ test.describe('Contained resource import from a FHIR server', () => {
             resource: [{
               type: 'Practitioner',
               searchParam: [{name: 'name', type: 'string'}]
+            }, {
+              type: 'PractitionerRole'
+            }, {
+              type: 'Patient'
             }]
           }]
         }
@@ -602,7 +641,21 @@ test.describe('Contained resource import from a FHIR server', () => {
     await expect(searchDialog).toBeVisible();
     const searchButton = searchDialog.getByRole('button', {name: 'Search'});
     await expect(searchButton).toBeDisabled();
-    await searchDialog.getByLabel('Resource type').fill('Practitioner');
+    const resourceTypeInput = searchDialog.getByLabel('Resource type');
+    const resourceTypeOptions = page.locator('ngb-typeahead-window').getByRole('option');
+    await resourceTypeInput.click();
+    await expect(resourceTypeOptions).toHaveText(['Patient', 'Practitioner', 'PractitionerRole']);
+    // The suggestions open below the input, aligned with its left edge.
+    const inputBox = await resourceTypeInput.boundingBox();
+    const popupBox = await page.locator('ngb-typeahead-window').boundingBox();
+    expect(Math.abs(popupBox.x - inputBox.x)).toBeLessThanOrEqual(1);
+    expect(popupBox.y).toBeGreaterThanOrEqual(inputBox.y + inputBox.height);
+    await resourceTypeInput.fill('pract');
+    await expect(resourceTypeOptions).toHaveText(['Practitioner', 'PractitionerRole']);
+    await expect(searchButton).toBeDisabled();
+    await resourceTypeOptions.filter({hasText: /^Practitioner$/}).click();
+    await expect(resourceTypeOptions).toHaveCount(0);
+    await expect(resourceTypeInput).toHaveValue('Practitioner');
     await expect(searchButton).toBeEnabled();
     const searchField = searchDialog.locator('#searchField1');
     await expect(searchField.locator('option')).toHaveText(['Any text field', 'name (string)']);

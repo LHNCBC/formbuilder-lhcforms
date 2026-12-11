@@ -1,15 +1,8 @@
-<!-- Share the form's container padding so the heading and description align with its labels. -->
-<div class="container">
-  <h4>ValueSet</h4>
-  <p>Enter ValueSet resource fields.</p>
-</div>
-<hr/>
-<div class="container">
-  <sf-form [schema]="schema"
-    [model]="model"
-    (onChange)="onValueSetChanged($event)"
-           (onErrorChange)="onErrorsChanged($event)"
-    [validators]="vsValidators"
-  ></sf-form>
-</div>
+<!-- The resource dialog shows the heading and description above this form. -->
+<sf-form [schema]="schema"
+  [model]="model"
+  (onChange)="onValueSetChanged($event)"
+         (onErrorChange)="onErrorsChanged($event)"
+  [validators]="vsValidators"
+></sf-form>
 <hr/>

@@ -27,19 +27,20 @@
             type="search"
             class="form-control form-control-sm"
             id="fhirResourceType"
-            list="fhirResourceTypeOptions"
             autocomplete="off"
             [disabled]="capabilityLoading"
             [ngModel]="resourceType"
             (ngModelChange)="onResourceTypeChange($event)"
             [ngModelOptions]="{standalone: true}"
+            [ngbTypeahead]="searchResourceTypes"
+            [placement]="['bottom-start', 'top-start']"
+            container="body"
+            popupClass="add-scrolling"
+            (focus)="resourceTypeFocus$.next($any($event).target.value)"
+            (click)="resourceTypeClick$.next($any($event).target.value)"
+            #resourceTypeTypeahead="ngbTypeahead"
             placeholder="Search resource types"
             aria-describedby="resourceTypeHelp">
-          <datalist id="fhirResourceTypeOptions">
-            @for (type of resourceTypes; track type) {
-              <option [value]="type"></option>
-            }
-          </datalist>
         </div>
         @if (capabilityLoading) {
           <div class="col-auto text-muted" role="status">

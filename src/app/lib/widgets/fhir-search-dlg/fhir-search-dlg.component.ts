@@ -1,14 +1,24 @@
-import {Component, inject} from '@angular/core';
+import {Component, inject, ViewChild} from '@angular/core';
 import {
   FhirService,
   FHIRResourceCapability,
   FHIRServer
 } from '../../../services/fhir.service';
-import {NgbActiveModal, NgbTooltipModule} from '@ng-bootstrap/ng-bootstrap';
+import {NgbActiveModal, NgbTooltipModule, NgbTypeahead} from '@ng-bootstrap/ng-bootstrap';
 import fhir from 'fhir/r4';
 import {fhirPrimitives} from '../../../fhir';
-import {BehaviorSubject, Observable, ObservableInput, of, Subject} from 'rxjs';
-import {catchError, filter, finalize, map, switchMap, takeUntil, tap} from 'rxjs/operators';
+import {BehaviorSubject, merge, Observable, ObservableInput, of, Subject} from 'rxjs';
+import {
+  catchError,
+  debounceTime,
+  distinctUntilChanged,
+  filter,
+  finalize,
+  map,
+  switchMap,
+  takeUntil,
+  tap
+} from 'rxjs/operators';
 import { faInfoCircle, faExclamationTriangle } from '@fortawesome/free-solid-svg-icons';
 import {FHIR_VERSION_TYPE} from "../../util";
 import {FormsModule} from "@angular/forms";
@@ -41,7 +51,7 @@ export interface FhirResourceSelection {
 export type FhirSearchMode = 'questionnaire' | 'contained-resource';
 @Component({
   selector: 'lfb-fhir-search-dlg',
-  imports: [FormsModule, CommonModule, FontAwesomeModule, NgbTooltipModule],
+  imports: [FormsModule, CommonModule, FontAwesomeModule, NgbTooltipModule, NgbTypeahead],
   styles: [`
     .result-item:hover {
       background-color: lightgrey;
@@ -81,6 +91,47 @@ export class FhirSearchDlgComponent {
   resourceTypes: string[] = [];
   capabilityLoading = false;
   capabilityError = '';
+
+  // The resource type typeahead lists every type on focus or click, not only after typing.
+  @ViewChild('resourceTypeTypeahead') resourceTypeTypeahead: NgbTypeahead;
+  resourceTypeFocus$ = new Subject<string>();
+  resourceTypeClick$ = new Subject<string>();
+
+  /**
+   * Suggest server-advertised resource types for the resource type typeahead. Types that
+   * start with the term come first, followed by other types containing it; both groups keep
+   * the order of `resourceTypes`. An empty term lists every type.
+   *
+   * @param text$ - Text typed into the resource type input.
+   * @returns Matching resource types for each typed term, focus, or click on a closed popup.
+   */
+  searchResourceTypes = (text$: Observable<string>): Observable<string[]> => {
+    const debouncedText$ = text$.pipe(debounceTime(100), distinctUntilChanged());
+    const clicksWithClosedPopup$ = this.resourceTypeClick$.pipe(
+      filter(() => !this.resourceTypeTypeahead?.isPopupOpen())
+    );
+
+    return merge(debouncedText$, this.resourceTypeFocus$, clicksWithClosedPopup$).pipe(
+      map((term) => {
+        const normalizedTerm = (term || '').trim().toLowerCase();
+        if(!normalizedTerm) {
+          return this.resourceTypes;
+        }
+        const prefixMatches: string[] = [];
+        const otherMatches: string[] = [];
+        this.resourceTypes.forEach((type) => {
+          const index = type.toLowerCase().indexOf(normalizedTerm);
+          if(index === 0) {
+            prefixMatches.push(type);
+          }
+          else if(index > 0) {
+            otherMatches.push(type);
+          }
+        });
+        return [...prefixMatches, ...otherMatches];
+      })
+    );
+  };
 
   /**
    * Define a structure to associate fhir search field, its modifiers, display and search input field placeholder.
