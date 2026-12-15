@@ -1,4 +1,5 @@
-import {Component, OnInit} from '@angular/core';
+import {ChangeDetectorRef, Component, DestroyRef, inject, OnInit} from '@angular/core';
+import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {FormProperty, ObjectLayoutWidget} from "@lhncbc/ngx-schema-form";
 import {AppFormElementComponent} from "../form-element/form-element.component";
 import {LabelComponent} from "../label/label.component";
@@ -28,6 +29,8 @@ import {Util} from "../../util";
   `]
 })
 export class LfbObjectComponent extends ObjectLayoutWidget implements OnInit {
+  private readonly changeDetector = inject(ChangeDetectorRef);
+  private readonly destroyRef = inject(DestroyRef);
 
   widgetInfo: any = {};
   objectLabelClasses = '';
@@ -37,6 +40,7 @@ export class LfbObjectComponent extends ObjectLayoutWidget implements OnInit {
   isRequired = false;
 
 
+  /** Set up the object layout and refresh child bindings when its model changes. */
   ngOnInit() {
     this.isRequired = Util.getIsRequired(this.formProperty);
     const schema = this.formProperty.schema;
@@ -73,6 +77,8 @@ export class LfbObjectComponent extends ObjectLayoutWidget implements OnInit {
     }
     // Convert properties to a map for easier access
     this.formProperties = this.formProperty.properties as {[key: string]: FormProperty};
+    this.formProperty.valueChanges.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.changeDetector.markForCheck());
   }
 
   protected readonly Object = Object;

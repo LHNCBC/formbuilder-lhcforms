@@ -2,7 +2,7 @@ import {
   AfterViewInit,
   Component,
   OnInit,
-  ViewChild,
+  ViewChild
 } from '@angular/core';
 import {ExtensionComponent} from "../extension/extension.component";
 import {ArrayProperty} from "@lhncbc/ngx-schema-form";

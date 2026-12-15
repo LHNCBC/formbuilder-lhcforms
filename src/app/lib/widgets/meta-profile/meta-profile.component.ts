@@ -1,10 +1,23 @@
-import { Component, OnInit } from '@angular/core';
+import { NgClass } from '@angular/common';
+import { FaIconComponent } from '@fortawesome/angular-fontawesome';
+import { LabelComponent } from '../label/label.component';
+import { NgbCollapseModule } from '@ng-bootstrap/ng-bootstrap';
+import { AppFormElementComponent } from '../form-element/form-element.component';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { ChangeDetectorRef, Component, inject, OnInit } from '@angular/core';
 import { faPlusCircle, faTrash, faAngleDown, faAngleRight } from '@fortawesome/free-solid-svg-icons';
 import { FormProperty } from '@lhncbc/ngx-schema-form';
 import { LfbArrayWidgetComponent } from '../lfb-array-widget/lfb-array-widget.component';
 
 @Component({
-  standalone: false,
+  imports: [
+    NgClass,
+    FaIconComponent,
+    LabelComponent,
+    NgbCollapseModule,
+    AppFormElementComponent,
+    MatTooltipModule,
+  ],
   selector: 'lfb-meta-profile',
   template: `
     <div class="widget form-group m-0" [ngClass]="{'row': labelPosition === 'left'}">
@@ -54,6 +67,7 @@ import { LfbArrayWidgetComponent } from '../lfb-array-widget/lfb-array-widget.co
   `
 })
 export class MetaProfileComponent extends LfbArrayWidgetComponent implements OnInit {
+  private changeDetector = inject(ChangeDetectorRef);
   static seqNum = 0;
 
   faAdd = faPlusCircle;
@@ -76,6 +90,12 @@ export class MetaProfileComponent extends LfbArrayWidgetComponent implements OnI
     this.addButtonLabel = widget && widget.addButtonLabel ? widget.addButtonLabel : 'Add';
     this.noCollapseButton = !!(widget && widget.noCollapseButton);
     this.noTableLabel = !!(widget && widget.noTableLabel);
+  }
+
+  /** Refresh profile rows when the existing array property changes. */
+  override updateWidget(): void {
+    super.updateWidget();
+    this.changeDetector.markForCheck();
   }
 
   removeProperty(index: number) {

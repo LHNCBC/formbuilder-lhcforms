@@ -76,6 +76,7 @@ export class HelpTextComponent extends LfbControlWidgetComponent implements OnIn
   ngAfterViewInit() {
     super.ngAfterViewInit();
     const sub = this.formProperty.valueChanges.subscribe(() => {
+      this.widgetChangeDetector.markForCheck();
       if(this.formService.loading) {
         return;
       }

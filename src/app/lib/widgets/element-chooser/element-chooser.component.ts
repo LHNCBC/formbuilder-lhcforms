@@ -1,9 +1,11 @@
-import { Component, Input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 import {SchemaFormModule, WidgetChooserComponent} from '@lhncbc/ngx-schema-form';
 
 @Component({
   imports: [SchemaFormModule],
   selector: 'lfb-element-chooser',
+  // eslint-disable-next-line @angular-eslint/prefer-on-push-component-change-detection -- Schema Form assigns properties directly to the widget created in this host.
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `<div #target></div>`,
   styles: []
 })

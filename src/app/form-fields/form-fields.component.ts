@@ -1,6 +1,7 @@
 /**
  * Handles editing of form level fields.
  */
+import { AsyncPipe } from '@angular/common';
 import {
   Component,
   Input,
@@ -15,7 +16,7 @@ import {NgbModal} from '@ng-bootstrap/ng-bootstrap';
 import {FormService} from '../services/form.service';
 import fhir from 'fhir/r4';
 import {GuidingStep, Util} from '../lib/util';
-import {PropertyGroup, ArrayProperty, FormComponent} from '@lhncbc/ngx-schema-form';
+import {PropertyGroup, ArrayProperty, FormComponent, SchemaFormModule} from '@lhncbc/ngx-schema-form';
 import {ExtensionsService} from '../services/extensions.service';
 import { TableService } from '../services/table.service';
 import {ContainedResourceService} from '../services/contained-resource.service';
@@ -33,7 +34,7 @@ function configExtensionsServiceFactory(formService: FormService): ExtensionsSer
   return formService.formLevelExtensionService;
 }
 @Component({
-  standalone: false,
+  imports: [SchemaFormModule, LfbSpinnerComponent, AsyncPipe],
   selector: 'lfb-form-fields',
   template: `
     <div class="card-body content">

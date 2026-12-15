@@ -1,4 +1,4 @@
-import {Injectable} from '@angular/core';
+import {inject, Injectable} from '@angular/core';
 import {FormService} from './form.service';
 import {Util} from '../lib/util';
 
@@ -45,7 +45,7 @@ export class SubjectTypeService {
     R6: 'R6'
   };
 
-  constructor(private formService: FormService) {}
+  private readonly formService = inject(FormService);
 
   /**
    * Normalize external FHIR version labels to schema compatibility versions.

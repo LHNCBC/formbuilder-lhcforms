@@ -10,7 +10,7 @@ describe('ValueMethodComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       providers:[ HttpClient, HttpHandler ],      
-      declarations: [ValueMethodComponent]
+      imports: [ValueMethodComponent]
     })
     .compileComponents();
   });

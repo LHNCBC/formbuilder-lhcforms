@@ -1,9 +1,9 @@
-import {Component, inject, OnInit} from '@angular/core';
-import {MatIconRegistry} from '@angular/material/icon';
+import {Component, inject} from '@angular/core';
+import {MatIconRegistry, MatIconModule} from '@angular/material/icon';
 import {DomSanitizer} from '@angular/platform-browser';
 
 @Component({
-  standalone: false,
+  imports: [MatIconModule],
   selector: 'lfb-footer',
   template: `
     <div role="contentinfo" id="fine-print">

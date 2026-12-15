@@ -82,15 +82,20 @@ export class AnswerOptionMethodsComponent extends LabelRadioComponent implements
     this.subscriptions.push(sub);
 
     sub = this.formProperty.findRoot().getProperty('__$isAnswerList').valueChanges.subscribe((isAnswerList) => {
+      this.widgetChangeDetector.markForCheck();
       if (!isAnswerList) {
         this.tableService.setTableStatusChanged(null);
       }
     });
     this.subscriptions.push(sub);
 
-    this.modelService.modelInitialized$.subscribe(model => {
+    sub = this.formProperty.searchProperty('/type').valueChanges.subscribe(() => this.widgetChangeDetector.markForCheck());
+    this.subscriptions.push(sub);
+
+    sub = this.modelService.modelInitialized$.subscribe(model => {
       this.init();
     });
+    this.subscriptions.push(sub);
   }
 
   /**

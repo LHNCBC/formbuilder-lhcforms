@@ -1,3 +1,4 @@
+import { JsonPipe } from '@angular/common';
 import {Component, inject, Input} from '@angular/core';
 import {FhirService, FHIRServer} from '../../../services/fhir.service';
 import {NgbActiveModal} from '@ng-bootstrap/ng-bootstrap';
@@ -14,7 +15,7 @@ enum ExportType {
 }
 
 @Component({
-  standalone: false,
+  imports: [JsonPipe],
   selector: 'lfb-fhir-export-dlg',
   templateUrl: './fhir-export-dlg.component.html',
   styleUrls: ['./fhir-export-dlg.component.css']

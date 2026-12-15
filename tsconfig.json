@@ -1,7 +1,10 @@
 {
   "compileOnSave": false,
   "compilerOptions": {
-    "baseUrl": "./",
+    "paths": {
+      "src/*": ["./src/*"]
+    },
+    "strict": false,
     "outDir": "./dist/out-tsc",
     "sourceMap": true,
     "declaration": false,
@@ -14,10 +17,6 @@
     "typeRoots": [
       "node_modules/@types"
     ],
-    "lib": [
-      "es2018",
-      "dom"
-    ],
     "esModuleInterop": true,
     "resolveJsonModule": true
   },
@@ -27,6 +26,7 @@
     "cypress/**/*ts"
   ],
   "angularCompilerOptions": {
+    "strictTemplates": false,
     "fullTemplateTypeCheck": true,
     "strictInjectionParameters": true
   },

@@ -7,13 +7,13 @@ import {
   EventEmitter, inject,
   Input, OnChanges,
   Output,
-  SimpleChanges, ViewChild, ViewContainerRef,
+  SimpleChanges, ViewChild, ViewContainerRef
 } from '@angular/core';
 import {SharedObjectService} from '../services/shared-object.service';
 import {SfFormWrapperComponent} from "../sf-form-wrapper/sf-form-wrapper.component";
 
 @Component({
-  standalone: false,
+  imports: [SfFormWrapperComponent],
   selector: 'lfb-ngx-schema-form',
   template: `
     <div class="container">

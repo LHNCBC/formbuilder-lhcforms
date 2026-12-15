@@ -1,6 +1,7 @@
 /**
  * General purpose message dialog box.
  */
+import { NgClass } from '@angular/common';
 import { Component, OnInit, Input, inject } from '@angular/core';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 
@@ -21,7 +22,7 @@ export interface MessageDlgOptions {
 }
 
 @Component({
-  standalone: false,
+  imports: [NgClass],
   selector: 'lfb-message-dlg',
   template: `
     <div role="dialog" aria-labelledby="msgDlgTitle" aria-describedby="msgContent">

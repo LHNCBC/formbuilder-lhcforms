@@ -8,7 +8,7 @@ import {runOnPushChangeDetection} from '../testing/common-testing.module';
 describe('ItemComponent', () => {
   let component: ItemComponent;
   let fixture: ComponentFixture<ItemComponent>;
-  CommonTestingModule.setUpTestBed(ItemComponent);
+  CommonTestingModule.setUpTestBed(ItemComponent, true);
 
   beforeEach(() => {
     fixture = TestBed.createComponent(ItemComponent);

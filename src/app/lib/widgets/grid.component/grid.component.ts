@@ -1,5 +1,5 @@
-import {Component, OnDestroy} from '@angular/core';
-import {ObjectWidget} from '@lhncbc/ngx-schema-form';
+import {ChangeDetectorRef, Component, inject, OnDestroy, OnInit} from '@angular/core';
+import {ObjectWidget, SchemaFormModule} from '@lhncbc/ngx-schema-form';
 import {Util} from '../../util';
 import {Subscription} from "rxjs";
 
@@ -9,7 +9,7 @@ import {Subscription} from "rxjs";
  * A component to layout multiple fields in horizontal layout using bootstrap grid
  */
 @Component({
-  standalone: false,
+  imports: [SchemaFormModule],
   selector: 'lfb-grid',
   template: `
     @for (fieldset of formProperty.schema.fieldsets; track $index) {
@@ -39,9 +39,18 @@ import {Subscription} from "rxjs";
     }
   `]
 })
-export class GridComponent extends ObjectWidget implements OnDestroy {
+export class GridComponent extends ObjectWidget implements OnInit, OnDestroy {
 
+  protected readonly layoutChangeDetector = inject(ChangeDetectorRef);
   subscriptions: Subscription[] = [];
+
+  /**
+   * Refresh the grid when a change to the object alters which fields are visible.
+   */
+  ngOnInit(): void {
+    this.subscriptions.push(this.formProperty.valueChanges.subscribe(() => this.layoutChangeDetector.markForCheck()));
+  }
+
   /**
    * Get formProperty (refer to ngx-schema-form) of a showField (refer to assets/*layout.json).
    *

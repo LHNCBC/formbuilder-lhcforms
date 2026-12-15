@@ -38,4 +38,22 @@ describe('AutoCompleteComponent', () => {
     // @ts-ignore
     expect(component).toBeTruthy();
   });
+
+  it('displays an externally replaced coding and clears the selection when the model is removed', async () => {
+    fixture.componentRef.setInput('model', {code: 'one', display: 'First'});
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    const input: HTMLInputElement = fixture.nativeElement.querySelector('input');
+    expect(input.value).toBe('First');
+
+    fixture.componentRef.setInput('model', {code: 'two'});
+    await fixture.whenStable();
+    expect(input.value).toBe('two');
+    expect(component.autoComp.getSelectedCodes()).toEqual(['two']);
+
+    fixture.componentRef.setInput('model', null);
+    await fixture.whenStable();
+    expect(input.value).toBe('');
+    expect(component.autoComp.getSelectedCodes()).toEqual([]);
+  });
 });

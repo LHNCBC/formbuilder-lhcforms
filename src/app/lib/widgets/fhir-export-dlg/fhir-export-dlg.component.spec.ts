@@ -10,8 +10,7 @@ describe('FhirExportDlgComponent', () => {
 
   beforeEach( () => {
     TestBed.configureTestingModule({
-      declarations: [ FhirExportDlgComponent ],
-      imports: [NgbModule, HttpClientTestingModule],
+      imports: [FhirExportDlgComponent, NgbModule, HttpClientTestingModule],
       providers: [NgbActiveModal]
     })
     .compileComponents();

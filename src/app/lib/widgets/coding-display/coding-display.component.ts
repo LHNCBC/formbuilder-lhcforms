@@ -1,4 +1,4 @@
-import {AfterViewInit, ChangeDetectorRef, Component, inject, OnDestroy, ViewChild, ElementRef} from '@angular/core';
+import {AfterViewInit, ChangeDetectorRef, Component, inject, OnDestroy, OnInit, ViewChild, ElementRef} from '@angular/core';
 import fhir from 'fhir/r4';
 import {ReactiveFormsModule} from "@angular/forms";
 import {FormService} from "../../../services/form.service";
@@ -33,7 +33,7 @@ declare var LForms: any;
   `]
 })
 
-export class CodingDisplayComponent extends LfbControlWidgetComponent implements AfterViewInit, OnDestroy {
+export class CodingDisplayComponent extends LfbControlWidgetComponent implements OnInit, AfterViewInit, OnDestroy {
   @ViewChild('codingDisplay', { static: false }) codingDisplay!: ElementRef;
   @ViewChild('manualInput', { static: false }) manualInput!: ElementRef;
 

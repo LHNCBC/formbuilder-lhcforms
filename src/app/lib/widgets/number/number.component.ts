@@ -1,3 +1,6 @@
+import { ReactiveFormsModule } from '@angular/forms';
+import { NgClass } from '@angular/common';
+import { LabelComponent } from '../label/label.component';
 import { Component } from '@angular/core';
 import {LfbControlWidgetComponent} from '../lfb-control-widget/lfb-control-widget.component';
 
@@ -5,7 +8,7 @@ import {LfbControlWidgetComponent} from '../lfb-control-widget/lfb-control-widge
  * Component to handle number/decimal type.
  */
 @Component({
-  standalone: false,
+  imports: [ReactiveFormsModule, NgClass, LabelComponent],
   selector: 'lfb-number-widget',
   template: `
     @if (schema.widget.id ==='hidden') {

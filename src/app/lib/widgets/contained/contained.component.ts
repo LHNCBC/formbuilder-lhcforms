@@ -141,7 +141,7 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
    * @param index -  Index of the row in the table.
    */
   override onEditProperty(index: number) {
-    const formProperty = this.formProperty.properties[index];
+    const formProperty = this.rowProperties[index];
     const resourceType = formProperty?.getProperty('resourceType')?.value;
     const matDialogRef = this.openDialog({
       formProperty,

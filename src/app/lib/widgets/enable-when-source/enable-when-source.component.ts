@@ -103,6 +103,7 @@ export class EnableWhenSourceComponent extends LfbControlWidgetComponent impleme
     }
     const sub = this.formProperty.valueChanges.subscribe((newValue) => {
       this.syncModelFromValue(newValue);
+      this.widgetChangeDetector.markForCheck();
     });
     this.subscriptions.push(sub);
 

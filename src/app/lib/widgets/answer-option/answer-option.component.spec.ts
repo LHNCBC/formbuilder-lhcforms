@@ -8,7 +8,7 @@ xdescribe('AnswerOptionComponent', () => {
   let component: AnswerOptionComponent;
   let service: TestingService;
 
-  CommonTestingModule.setUpTestBedConfig({declarations: [AnswerOptionComponent]});
+  CommonTestingModule.setUpTestBedConfig({imports: [AnswerOptionComponent]});
   beforeEach(() => {
     service = TestBed.inject(TestingService);
     component = service.createComponent(AnswerOptionComponent) as AnswerOptionComponent;

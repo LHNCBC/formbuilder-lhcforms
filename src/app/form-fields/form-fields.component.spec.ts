@@ -7,7 +7,7 @@ xdescribe('FormFieldsComponent', () => {
   let component: FormFieldsComponent;
   let fixture: ComponentFixture<FormFieldsComponent>;
 
-  CommonTestingModule.setUpTestBed(FormFieldsComponent);
+  CommonTestingModule.setUpTestBed(FormFieldsComponent, true);
 
   beforeEach(() => {
     fixture = TestBed.createComponent(FormFieldsComponent);

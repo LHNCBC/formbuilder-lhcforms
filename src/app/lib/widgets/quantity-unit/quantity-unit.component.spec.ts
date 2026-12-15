@@ -8,7 +8,7 @@ describe('QuantityUnitComponent', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      declarations: [ QuantityUnitComponent ]
+      imports: [QuantityUnitComponent]
     })
     .compileComponents();
   });

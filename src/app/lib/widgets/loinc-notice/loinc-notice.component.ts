@@ -1,8 +1,10 @@
+import { NgTemplateOutlet } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { Component, inject } from '@angular/core';
 import {NgbActiveModal} from '@ng-bootstrap/ng-bootstrap';
 
 @Component({
-  standalone: false,
+  imports: [NgTemplateOutlet, FormsModule],
   selector: 'lfb-loinc-notice',
   templateUrl: './loinc-notice.component.html',
   styleUrls: ['./loinc-notice.component.css']

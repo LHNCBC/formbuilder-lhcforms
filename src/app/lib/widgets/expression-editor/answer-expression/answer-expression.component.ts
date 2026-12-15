@@ -1,3 +1,7 @@
+import { NgClass } from '@angular/common';
+import { LabelComponent } from '../../label/label.component';
+import { FormsModule } from '@angular/forms';
+import { FaIconComponent } from '@fortawesome/angular-fontawesome';
 import { Component, OnInit, AfterViewInit } from '@angular/core';
 import {
   EXTENSION_URL_ANSWER_EXPRESSION,
@@ -6,7 +10,7 @@ import {
 import {ExpressionEditorComponent} from "../expression-editor.component";
 
 @Component({
-  standalone: false,
+  imports: [NgClass, LabelComponent, FormsModule, FaIconComponent],
   selector: 'lfb-expression-editor',
   templateUrl: '../expression-editor.component.html',
   styleUrl: '../answer-expression.component.css'

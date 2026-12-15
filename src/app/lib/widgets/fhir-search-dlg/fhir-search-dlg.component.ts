@@ -1,4 +1,4 @@
-import {Component, inject} from '@angular/core';
+import {ChangeDetectorRef, Component, inject} from '@angular/core';
 import {
   FhirService,
   FHIRResourceCapability,
@@ -58,6 +58,7 @@ export type FhirSearchMode = 'questionnaire' | 'contained-resource';
   templateUrl: 'fhir-search-dlg.component.html'
 })
 export class FhirSearchDlgComponent {
+  private changeDetector = inject(ChangeDetectorRef);
   private activeModal = inject(NgbActiveModal);
 
 
@@ -433,6 +434,7 @@ export class FhirSearchDlgComponent {
         this.resourceCapabilities = capabilities;
         this.resourceTypes = capabilities.map((capability) => capability.resourceType);
         this.capabilityLoading = false;
+        this.changeDetector.markForCheck();
         this.syncSearchField();
         if(!this.resourceTypes.length) {
           this.capabilityError = 'This server did not advertise any searchable resource types.';
@@ -445,6 +447,7 @@ export class FhirSearchDlgComponent {
         this.capabilityLoading = false;
         this.syncSearchField();
         this.capabilityError = 'Unable to load resource types from the selected FHIR server.';
+        this.changeDetector.markForCheck();
         console.error(this.capabilityError, error);
       }
     });

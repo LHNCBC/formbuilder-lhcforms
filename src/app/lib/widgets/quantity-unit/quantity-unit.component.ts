@@ -6,13 +6,13 @@ import { EXTENSION_URL_UCUM_SYSTEM } from '../../constants/constants';
 declare var LForms: any;
 
 @Component({
-  standalone: false,
   selector: 'lfb-quantity-unit',
   templateUrl: './quantity-unit.component.html',
   styleUrls: ['./quantity-unit.component.css']
 })
 export class QuantityUnitComponent extends UnitsDisplayComponent implements AfterViewInit {
 
+  /** Bind the quantity's unit to its autocomplete after the input is available. */
   ngAfterViewInit(): void {
     this.options.toolTip = this.schema.placeholder;
 
@@ -20,7 +20,7 @@ export class QuantityUnitComponent extends UnitsDisplayComponent implements Afte
     this.options.valueCols = [1];
     this.resetAutocomplete();
     const sub = this.formProperty.valueChanges.subscribe((val) => {
-      this.autoComp.element.value = val;
+      this.autoComp.setFieldVal(val ?? '', false);
     });
     this.subscriptions.push(sub);
 

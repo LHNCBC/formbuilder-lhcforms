@@ -199,6 +199,7 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
     if(typeProperty) {
       this.subscriptions.push(typeProperty.valueChanges.subscribe((type) => {
         this.dataType = type;
+        this.widgetChangeDetector.markForCheck();
       }));
     }
 
@@ -248,6 +249,7 @@ export class RestrictionsValueComponent extends LfbControlWidgetComponent implem
    * For `maxSize`, display valid bytes in a friendly unit or restore invalid text and its unit.
    */
   private syncFromModel(): void {
+    this.widgetChangeDetector.markForCheck();
     const value = this.formProperty.value;
     if (this.isMaxSize) {
       if (value === null || value === undefined || value === '') {

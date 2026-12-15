@@ -2,6 +2,10 @@
  * For layout of fields in rows. Field width could be entire 12 columns (bootstrap grid size),
  * in which case next field starts on next line.
  */
+import { NgClass } from '@angular/common';
+import { AppFormElementComponent } from '../form-element/form-element.component';
+import { FaIconComponent } from '@fortawesome/angular-fontawesome';
+import { NgbCollapseModule } from '@ng-bootstrap/ng-bootstrap';
 import {Component, inject, OnInit} from '@angular/core';
 import {GridComponent} from '../grid.component/grid.component';
 import {faAngleDown, faAngleUp} from '@fortawesome/free-solid-svg-icons';
@@ -9,7 +13,7 @@ import {FormService} from '../../../services/form.service';
 import {SharedObjectService} from "../../../services/shared-object.service";
 
 @Component({
-  standalone: false,
+  imports: [NgClass, AppFormElementComponent, FaIconComponent, NgbCollapseModule],
   selector: 'lfb-row-layout',
   template: `
     @for (field of basicVisibleFields; track field.field) {
@@ -96,6 +100,7 @@ export class RowLayoutComponent extends GridComponent implements OnInit {
   init() {
     this.basicVisibleFields = this.getVisibleFields(this.basicRows);
     this.advancedVisibleFields = this.getVisibleFields(this.advancedRows);
+    this.layoutChangeDetector.markForCheck();
   }
 
   /**

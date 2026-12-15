@@ -95,7 +95,7 @@
             </div>
             <ng-container *ngTemplateOutlet="validations"></ng-container>
           }
-          <wc-lhc-form #lhcForm [questionnaire]="data?.questionnaire" [options]="data.lfData?.options"
+          <wc-lhc-form #lhcForm [questionnaire]="$safeNavigationMigration(data?.questionnaire)" [options]="$safeNavigationMigration(data.lfData?.options)"
             [fhirVersion]="extractionFHIRVersion" (onError)="handleLFormsError($event)"
             (onFormReady)="handleFormReady()"></wc-lhc-form>
         </div>

@@ -1,13 +1,14 @@
 /**
  * Dialog to select FHIR server from the list of servers.
  */
-import { Component, Input, inject } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { ChangeDetectorRef, Component, Input, inject } from '@angular/core';
 import {NgbActiveModal, NgbModal} from '@ng-bootstrap/ng-bootstrap';
 import {FHIRServer, FhirService} from '../../../services/fhir.service';
 import { UserSpecifiedServerDlgComponent } from '../user-specified-server-dlg/user-specified-server-dlg.component';
 
 @Component({
-  standalone: false,
+  imports: [FormsModule],
   selector: 'lfb-fhir-servers-dlg',
   template: `
     <div role="dialog" aria-labelledby="serverDlgTitle" aria-describedby="ServerListCaption">
@@ -57,6 +58,7 @@ import { UserSpecifiedServerDlgComponent } from '../user-specified-server-dlg/us
   `]
 })
 export class FhirServersDlgComponent {
+  private changeDetector = inject(ChangeDetectorRef);
   private fhirService = inject(FhirService);
   private modalService = inject(NgbModal);
   private activeModal = inject(NgbActiveModal);
@@ -82,6 +84,7 @@ export class FhirServersDlgComponent {
         this.fhirService.addNewFhirServer(fhirServer);
       }
       this.selectedServer = this.fhirService.getFhirServer();
+      this.changeDetector.markForCheck();
     }, (cancelled) => {});
   }
 

@@ -9,7 +9,7 @@ describe('MessageDlgComponent', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      declarations: [ MessageDlgComponent ],
+      imports: [MessageDlgComponent],
       providers: [NgbActiveModal]
     })
     .compileComponents();
@@ -18,21 +18,20 @@ describe('MessageDlgComponent', () => {
   beforeEach(() => {
     fixture = TestBed.createComponent(MessageDlgComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
   });
 
   it('should create', () => {
+    fixture.detectChanges();
     expect(component).toBeTruthy();
   });
 
   it('should use the message type from options', () => {
-    component.options = {
+    fixture.componentRef.setInput('options', {
       title: 'Compatibility warning',
       message: 'Some subject types are not valid.',
       type: MessageType.WARNING
-    };
+    });
 
-    component.ngOnInit();
     fixture.detectChanges();
 
     const header = fixture.nativeElement.querySelector('.modal-header');

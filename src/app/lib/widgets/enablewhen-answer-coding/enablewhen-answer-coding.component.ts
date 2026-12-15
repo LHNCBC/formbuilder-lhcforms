@@ -2,7 +2,7 @@
  * Answer coding component for enableWhen. The component is used for answer type coding for
  * selecting codes to satisfy a condition.
  */
-import { AfterViewInit, Component, OnDestroy, OnInit, inject } from '@angular/core';
+import { AfterViewInit, ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from '@angular/core';
 import {ObjectWidget} from '@lhncbc/ngx-schema-form';
 import {FormService} from '../../../services/form.service';
 import fhir from 'fhir/r4';
@@ -56,6 +56,7 @@ declare var LForms: any;
 })
 
 export class EnablewhenAnswerCodingComponent extends ObjectWidget implements OnInit, AfterViewInit, OnDestroy {
+  private changeDetector = inject(ChangeDetectorRef);
   private formService = inject(FormService);
   private modelService = inject(SharedObjectService);
   enableWhenAnswerOptionsService = inject(EnableWhenAnswerOptionsService);
@@ -131,6 +132,7 @@ export class EnablewhenAnswerCodingComponent extends ObjectWidget implements OnI
         showEmptyError: !!this.schema.widget.showEmptyError,
         errorFilter: (error: any) => error.code.startsWith('ENABLEWHEN_')
       });
+      this.changeDetector.markForCheck();
     });
     this.subscriptions.push(sub);
   }
@@ -151,14 +153,19 @@ export class EnablewhenAnswerCodingComponent extends ObjectWidget implements OnI
       const answerValueSet = sourceNode?.data?.answerValueSet?.trim();
       this.autoComplete = !!answerValueSet;
       if(answerValueSet) {
-        this.acOptions.fhirOptions.valueSetUri = decodeURI(answerValueSet);
-        this.acOptions.fhirOptions.fhirServer = this.formService.getPreferredTerminologyServer(sourceNode);
+        const valueSetUri = decodeURI(answerValueSet);
+        const fhirServer = this.formService.getPreferredTerminologyServer(sourceNode);
+        const current = this.acOptions.fhirOptions;
+        if (current.valueSetUri !== valueSetUri || current.fhirServer !== fhirServer) {
+          this.acOptions = {...this.acOptions, fhirOptions: {...current, valueSetUri, fhirServer}};
+        }
       }
       else {
         this.answerOptions = this.processSourceAnswers(sourceNode?.data);
       }
     }
     this.model = !this.model && this.answerOptions?.length > 0 ? this.answerOptions[0] : this.model;
+    this.changeDetector.markForCheck();
   }
 
   /**

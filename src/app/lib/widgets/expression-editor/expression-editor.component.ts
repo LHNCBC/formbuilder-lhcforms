@@ -70,7 +70,7 @@ export abstract class ExpressionEditorComponent extends LfbControlWidgetComponen
   };
 
   /**
-   * Initialize
+   * Refresh the displayed expression from the current form property.
    */
   init() {
     this.noTableLabel = !!this.formProperty.schema.widget.noTableLabel;
@@ -84,6 +84,7 @@ export abstract class ExpressionEditorComponent extends LfbControlWidgetComponen
       };
     this.extensionsService.updateExtension(this.extension);
     this.expression = this.extension.valueExpression?.expression || '';
+    this.cdr.markForCheck();
   }
 
   /**

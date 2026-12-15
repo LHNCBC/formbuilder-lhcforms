@@ -1,10 +1,12 @@
 import { createPopper, Instance as PopperInstance } from '@popperjs/core';
 import {
   Directive,
+  inject,
   Input,
   ElementRef,
   ComponentRef,
   ViewContainerRef,
+  OnChanges,
   OnDestroy,
   HostListener
 } from '@angular/core';
@@ -19,17 +21,14 @@ import { LfbPopoverComponent } from '../widgets/lfb-popover/lfb-popover.componen
   selector: '[lfbPopover]',
   exportAs: 'lfbPopover'
 })
-export class LfbPopoverDirective implements OnDestroy {
+export class LfbPopoverDirective implements OnChanges, OnDestroy {
   @Input() lfbPopoverTitle = '';
   @Input() lfbPopoverContent = '';
   private popoverRef?: ComponentRef<LfbPopoverComponent>;
   private popperInstance?: PopperInstance;
 
-  constructor(
-    private hostEl: ElementRef,
-    private vcr: ViewContainerRef
-  ) {
-  }
+  private readonly hostEl = inject(ElementRef);
+  private readonly vcr = inject(ViewContainerRef);
 
   /**
    * Create popper instance
@@ -37,8 +36,7 @@ export class LfbPopoverDirective implements OnDestroy {
    */
   private createPopover() {
     this.popoverRef = this.vcr.createComponent(LfbPopoverComponent);
-    this.popoverRef.instance.title = this.lfbPopoverTitle;
-    this.popoverRef.instance.content = this.lfbPopoverContent;
+    this.updatePopoverInputs();
 
     this.popperInstance = createPopper(
       this.hostEl.nativeElement,
@@ -62,6 +60,17 @@ export class LfbPopoverDirective implements OnDestroy {
         ]
       }
     );
+  }
+
+  /** Forward changed bindings to the open popover. */
+  ngOnChanges(): void {
+    this.updatePopoverInputs();
+  }
+
+  /** Set the dynamically created component's inputs when it exists. */
+  private updatePopoverInputs(): void {
+    this.popoverRef?.setInput('title', this.lfbPopoverTitle);
+    this.popoverRef?.setInput('content', this.lfbPopoverContent);
   }
 
   private destroyPopover() {

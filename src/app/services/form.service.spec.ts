@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { FormService } from './form.service';
 import sampleJson from '../../../tests/fixtures/help-text-sample1.json';
 import traverse from 'traverse';
-import {HttpErrorResponse, HttpHeaders, HttpResponse, provideHttpClient} from '@angular/common/http';
+import {HttpErrorResponse, HttpHeaders, HttpResponse, provideHttpClient, withXhr} from '@angular/common/http';
 import {of, Subject, throwError} from 'rxjs';
 import {NgbModal} from '@ng-bootstrap/ng-bootstrap';
 import {CommonTestingModule} from '../testing/common-testing.module';
@@ -16,7 +16,7 @@ import {Util} from '../lib/util';
 describe('FormService', () => {
   let service: FormService;
 
-  CommonTestingModule.setUpTestBedConfig({providers: [NgbModal, provideHttpClient()]});
+  CommonTestingModule.setUpTestBedConfig({providers: [NgbModal, provideHttpClient(withXhr())]});
 
   beforeEach(async () => {
     service = TestBed.inject(FormService);

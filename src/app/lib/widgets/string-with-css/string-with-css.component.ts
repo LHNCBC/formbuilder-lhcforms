@@ -1,3 +1,8 @@
+import { ReactiveFormsModule } from '@angular/forms';
+import { CommonModule } from '@angular/common';
+import { LabelComponent } from '../label/label.component';
+import { LfbDisableControlDirective } from '../../directives/lfb-disable-control.directive';
+import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
 import {AfterViewInit, Component, OnInit, ViewEncapsulation} from '@angular/core';
 import {StringComponent} from '../string/string.component';
 import fhir from 'fhir/r4';
@@ -7,7 +12,13 @@ import { EXTENSION_URL_RENDERING_STYLE, EXTENSION_URL_RENDERING_XHTML } from '..
 import {After} from "node:v8";
 
 @Component({
-  standalone: false,
+  imports: [
+    ReactiveFormsModule,
+    CommonModule,
+    LabelComponent,
+    LfbDisableControlDirective,
+    NgbDropdownModule,
+  ],
   selector: 'lfb-string-with-css',
   encapsulation: ViewEncapsulation.None,
   templateUrl: './string-with-css.component.html'
@@ -35,26 +46,27 @@ export class StringWithCssComponent extends StringComponent implements OnInit, A
     super.ngOnInit();
     this.name = this.formProperty.canonicalPathNotation;
     this.elName = '_' + this.name.replace(/^.*\./, '');
-    this.elementTypeField = this.formProperty.parent.getProperty(this.elName)?.value;
-    if(this.elementTypeField) {
-      [EXTENSION_URL_RENDERING_STYLE, EXTENSION_URL_RENDERING_XHTML].forEach((url) => {
-        const ext = Util.findExtensionByUrl(this.elementTypeField.extension, url);
-        this.extValObj[url] = ext?.valueString || '';
-      });
+    this.readRenderingExtensions(this.formProperty.parent.getProperty(this.elName)?.value);
+  }
+
+
+  /** Refresh the style editors when the sibling primitive metadata changes. */
+  ngAfterViewInit() {
+    super.ngAfterViewInit();
+    this.subscriptions.push(this.formProperty.parent.getProperty(this.elName).valueChanges.subscribe((value) => {
+      this.readRenderingExtensions(value);
+      this.widgetChangeDetector.markForCheck();
+    }));
+  }
+
+  /** Read the current CSS and XHTML values without writing a model change back to the form. */
+  private readRenderingExtensions(element: fhir.Element): void {
+    this.elementTypeField = element;
+    for (const url of [EXTENSION_URL_RENDERING_STYLE, EXTENSION_URL_RENDERING_XHTML]) {
+      this.extValObj[url] = Util.findExtensionByUrl(element?.extension || [], url)?.valueString || '';
     }
   }
 
-
-  ngAfterViewInit() {
-    super.ngAfterViewInit();
-    this.formProperty.parent.getProperty(this.elName).valueChanges.subscribe((val) => {
-      val?.extension?.forEach((ext) => {
-        if(ext.url === EXTENSION_URL_RENDERING_STYLE || ext.url === EXTENSION_URL_RENDERING_XHTML) {
-          this.extChanged(ext.valueString ?? '', ext.url);
-        }
-      });
-    });
-  }
   /**
    * Handle change of css/xhtml extension value input
    * @param extValue - new extension value

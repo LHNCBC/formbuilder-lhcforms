@@ -8,7 +8,7 @@ xdescribe('LeftLabelFormGroupComponent', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      declarations: [ LeftLabelFormGroupComponent ]
+      imports: [LeftLabelFormGroupComponent]
     })
     .compileComponents();
   });

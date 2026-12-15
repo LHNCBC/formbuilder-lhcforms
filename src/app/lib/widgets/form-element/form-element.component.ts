@@ -1,7 +1,8 @@
 /**
  * Customize layout of form-element from ngx-schema-form
  */
-import {Component, Input, OnChanges, OnInit, SimpleChanges} from '@angular/core';
+import {AsyncPipe} from '@angular/common';
+import {ChangeDetectionStrategy, Component, Input, OnChanges, OnInit, SimpleChanges} from '@angular/core';
 import {FormElementComponent, SchemaFormModule} from '@lhncbc/ngx-schema-form';
 import { Widget } from '@lhncbc/ngx-schema-form';
 import { ElementChooserComponent } from '../element-chooser/element-chooser.component';
@@ -10,14 +11,17 @@ import { ElementChooserComponent } from '../element-chooser/element-chooser.comp
 
 @Component({
   standalone: true,
-  imports: [SchemaFormModule, ElementChooserComponent],
+  imports: [AsyncPipe, SchemaFormModule, ElementChooserComponent],
   selector: 'lfb-form-element',
+  // eslint-disable-next-line @angular-eslint/prefer-on-push-component-change-detection -- Field visibility can change on the same FormProperty instance.
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
+    @let errors = formProperty?.errorsChanges | async;
     @if (formProperty?.visible) {
       <div
         class="lfb-hover-scope"
-        [class.has-error]="!formProperty.valid"
-        [class.has-success]="formProperty.valid">
+        [class.has-error]="errors !== null"
+        [class.has-success]="errors === null">
         <lfb-element-chooser
           [nolabel]="nolabel"
           [layout]="layout"

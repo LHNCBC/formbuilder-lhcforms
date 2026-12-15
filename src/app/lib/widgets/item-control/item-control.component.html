@@ -2,7 +2,7 @@
   @if (!nolabel) {
     <lfb-label [for]="id"
       [title]="schema.title"
-      [helpMessage]="dataType === 'boolean' ? schema.widget?.booleanDescription : schema.description"
+      [helpMessage]="dataType === 'boolean' ? $safeNavigationMigration(schema.widget?.booleanDescription) : schema.description"
       [ngClass]="labelClasses"
       [labelId]="'label_'+id">
     </lfb-label>

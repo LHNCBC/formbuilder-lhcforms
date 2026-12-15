@@ -1,7 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { FooterComponent } from './footer.component';
-import {MatIconModule} from '@angular/material/icon';
 import {MatIconTestingModule} from '@angular/material/icon/testing';
 
 describe('FooterComponent', () => {
@@ -10,11 +9,7 @@ describe('FooterComponent', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      declarations: [ FooterComponent ],
-      imports: [
-        MatIconModule,
-        MatIconTestingModule,
-      ],
+      imports: [FooterComponent, MatIconTestingModule],
     })
     .compileComponents();
   });

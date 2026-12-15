@@ -7,7 +7,7 @@ xdescribe('CheckboxComponent', () => {
   let component: CheckboxComponent;
   let fixture: ComponentFixture<CheckboxComponent>;
 
-  CommonTestingModule.setUpTestBed(CheckboxComponent);
+  CommonTestingModule.setUpTestBed(CheckboxComponent, true);
 
   beforeEach(() => {
     fixture = TestBed.createComponent(CheckboxComponent);

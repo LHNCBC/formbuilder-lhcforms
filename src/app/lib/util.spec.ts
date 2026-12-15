@@ -1,6 +1,6 @@
 import {Util} from './util';
 import {TestBed} from "@angular/core/testing";
-import {HttpClient, provideHttpClient} from "@angular/common/http";
+import {HttpClient, provideHttpClient, withXhr} from "@angular/common/http";
 
 declare var LForms: any;
 
@@ -365,7 +365,7 @@ describe('Util', () => {
   });
 
   it('should load JSON5 files', async () => {
-    TestBed.configureTestingModule({providers: [provideHttpClient()]});
+    TestBed.configureTestingModule({providers: [provideHttpClient(withXhr())]});
     const httpClient = TestBed.inject(HttpClient);
     const json5Files = ['assets/ngx-item.schema.json5', 'assets/ngx-fl.schema.json5'];
 
