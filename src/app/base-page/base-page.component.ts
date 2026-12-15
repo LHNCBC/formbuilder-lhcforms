@@ -12,13 +12,13 @@ import {
 } from '@angular/core';
 import {FormService} from '../services/form.service';
 import fhir from 'fhir/r4';
-import {firstValueFrom, from, Observable, of, Subject} from 'rxjs';
-import {catchError, debounceTime, distinctUntilChanged, finalize, switchMap, takeUntil} from 'rxjs/operators';
+import {firstValueFrom, from, Observable, of, Subject, timeout, TimeoutError} from 'rxjs';
+import {debounceTime, distinctUntilChanged, switchMap, takeUntil} from 'rxjs/operators';
 import {MessageDlgComponent, MessageType} from '../lib/widgets/message-dlg/message-dlg.component';
 import {NgbActiveModal, NgbModal} from '@ng-bootstrap/ng-bootstrap';
 import {AutoCompleteResult} from '../lib/widgets/auto-complete/auto-complete.component';
 import {FetchService} from '../services/fetch.service';
-import {FhirService} from '../services/fhir.service';
+import {FHIRServer, FhirService} from '../services/fhir.service';
 import {FhirServersDlgComponent} from '../lib/widgets/fhir-servers-dlg/fhir-servers-dlg.component';
 import {FhirSearchDlgComponent} from '../lib/widgets/fhir-search-dlg/fhir-search-dlg.component';
 import {PreviewDlgComponent} from '../lib/widgets/preview-dlg/preview-dlg.component';
@@ -33,12 +33,10 @@ import {ExtensionCardinalityService} from '../services/extension-cardinality.ser
 import {RestrictionImportService} from '../services/restriction-import.service';
 import {RestrictionValidationService} from '../services/restriction-validation.service';
 import {RestrictionConflictDlgComponent} from '../lib/widgets/restriction-conflicts/restriction-conflicts.component';
-import {
-  ContainedResourceService,
-  ContainedResourceVersionRecord
-} from '../services/contained-resource.service';
+import {ContainedResourceService} from '../services/contained-resource.service';
 
 type ExportType = 'CREATE' | 'UPDATE';
+const FHIR_SAVE_TIMEOUT_SECONDS = 60;
 type SubjectTypeExportChoice = 'cancel' | 'export' | 'drop';
 type SubjectTypeImportChoice = 'cancel' | 'keep' | 'drop';
 
@@ -78,6 +76,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
   editMenuTargetStep = 'item-editor';
   formFieldsRefreshToken = 0;
   private pauseFormFieldChanges = false;
+  private exportingToServer = false;
 
   private formService = inject(FormService);
   private modelService = inject(SharedObjectService);
@@ -854,47 +853,37 @@ export class BasePageComponent implements OnInit, OnDestroy {
 
   /**
    * Create or update a Questionnaire on a FHIR server after reviewing restriction issues,
-   * confirming contained-resource compatibility, and resolving subjectType compatibility.
+   * resolving subjectType compatibility, and confirming contained-resource compatibility.
    * @param type - CREATE to choose a server and create a resource, or UPDATE to update on the current server.
    */
   async exportToServer(type: ExportType) {
-    if (!await this.confirmRestrictionConflicts(Util.convertToQuestionnaireJSON(this.formValue))) return;
-    let observer: Observable<any>;
-    if(type === 'CREATE') {
-      this.modalService.open(FhirServersDlgComponent, {size: 'lg'}).result.then(async (result) => {
-        if (result) { // Server picked, invoke search dialog.
-          if(!await this.confirmContainedResourceExport(this.fhirService.getFhirServer().version)) {
-            return;
-          }
-          const exportQuestionnaire = await this.resolveSubjectTypeExportQuestionnaire(
-            Util.convertToQuestionnaireJSON(this.formValue),
-            this.fhirService.getFhirServer().version
-          );
-          if(!exportQuestionnaire) {
-            return;
-          }
-          observer = this.fhirService.create(exportQuestionnaire, null);
-          this.handleServerResponse(observer);
-        }
-      }, (reason) => {
-        console.error(reason);
-      });
+    if (this.exportingToServer) return;
+    this.exportingToServer = true;
+    try {
+      let server = this.fhirService.getFhirServer();
+      if (type === 'CREATE') {
+        const picker = this.modalService.open(FhirServersDlgComponent, {size: 'lg'});
+        picker.componentInstance.applySelection = false;
+        const selected: FHIRServer | false = await picker.result.catch(() => false);
+        if (!selected) return;
+        server = selected;
+      }
+      const questionnaire = Util.convertToQuestionnaireJSON(this.formValue);
+      if (!await this.confirmRestrictionConflicts(questionnaire)) return;
+      const invalidTypes = this.subjectTypeService.getInvalidSubjectTypesForVersion(questionnaire, server.version);
+      const choice = invalidTypes.length ? await this.confirmSubjectTypeExport(server.version, invalidTypes) : 'export';
+      if (choice === 'cancel') return;
+
+      // A pending import can change contained resources during any of the warnings.
+      if (!await this.confirmContainedResourceExport(server.version)) return;
+      const currentQuestionnaire = Util.convertToQuestionnaireJSON(this.formValue);
+      const exportQuestionnaire = choice === 'drop'
+        ? this.subjectTypeService.removeInvalidSubjectTypesForVersion(currentQuestionnaire, server.version)
+        : currentQuestionnaire;
+      await this.saveQuestionnaireToServer(type, exportQuestionnaire, server);
     }
-    else if(type === 'UPDATE') {
-      this.confirmContainedResourceExport(this.fhirService.getFhirServer().version).then((proceed) => {
-        return proceed
-          ? this.resolveSubjectTypeExportQuestionnaire(
-            Util.convertToQuestionnaireJSON(this.formValue),
-            this.fhirService.getFhirServer().version
-          )
-          : null;
-      }).then((exportQuestionnaire) => {
-        if(!exportQuestionnaire) {
-          return;
-        }
-        observer = this.fhirService.update(exportQuestionnaire, null);
-        this.handleServerResponse(observer);
-      });
+    finally {
+      this.exportingToServer = false;
     }
   }
 
@@ -927,23 +916,29 @@ export class BasePageComponent implements OnInit, OnDestroy {
    *   false when the user cancels the export.
    */
   async confirmContainedResourceExport(version: string): Promise<boolean> {
-    const records: ContainedResourceVersionRecord[] =
-      this.containedResourceService.getVersionRecords(this.formValue);
-    const warning = this.containedResourceService.getCompatibilityWarning(records, version);
-    if(!warning) {
-      return true;
+    const getWarning = () => this.containedResourceService.getCompatibilityWarning(
+      this.containedResourceService.getVersionRecords(this.formValue), version
+    );
+    let warning = getWarning();
+    while (warning) {
+      const modalRef = this.modalService.open(MessageDlgComponent, {scrollable: true, size: 'lg'});
+      modalRef.componentInstance.options = {
+        title: 'Contained resource compatibility',
+        type: MessageType.WARNING,
+        message: warning + '<p>Do you want to export anyway?</p>',
+        buttons: [
+          {label: 'Cancel', value: 'cancel'},
+          {label: 'Export anyway', value: 'export'}
+        ]
+      };
+      const proceed = await modalRef.result.catch(() => 'cancel');
+      if (proceed !== 'export') return false;
+
+      const currentWarning = getWarning();
+      if (currentWarning === warning) return true;
+      warning = currentWarning;
     }
-    const modalRef = this.modalService.open(MessageDlgComponent, {scrollable: true, size: 'lg'});
-    modalRef.componentInstance.options = {
-      title: 'Contained resource compatibility',
-      type: MessageType.WARNING,
-      message: warning + '<p>Do you want to export anyway?</p>',
-      buttons: [
-        {label: 'Cancel', value: 'cancel'},
-        {label: 'Export anyway', value: 'export'}
-      ]
-    };
-    return modalRef.result.then((result) => result === 'export').catch(() => false);
+    return true;
   }
 
   /**
@@ -1023,31 +1018,44 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Handle FHIR server response after create/update.
-   * @param serverResponse - An observable yielding fhir resource.
+   * Save to the selected server and show the result or timeout in the same dialog.
+   * @param type - Whether to create or update the resource.
+   * @param questionnaire - The prepared questionnaire to send.
+   * @param server - Destination chosen for this request.
    */
-  handleServerResponse(serverResponse: Observable<fhir.Resource>) {
-    serverResponse.pipe(
-      catchError((err) => {
-        console.error(err.message);
-        return of(err);
-      }),
-      finalize(() => {
-      })
-    )
-      .subscribe((response) => {
-        const modalRef = this.modalService.open(FhirExportDlgComponent, {size: 'lg', scrollable: true});
-        if(response instanceof Error) {
-          modalRef.componentInstance.error = response;
-          modalRef.componentInstance.serverResponse = null;
-        }
-        else {
-          const fields = this.getServerAssignedFields(response as fhir.Questionnaire);
-          this.setFieldsAndInvokeChangeDetection(fields);
-          modalRef.componentInstance.error = null;
-          modalRef.componentInstance.serverResponse = response;
-        }
-      });
+  private async saveQuestionnaireToServer(type: ExportType, questionnaire: fhir.Questionnaire, server: FHIRServer) {
+    const modalRef = this.modalService.open(FhirExportDlgComponent, {
+      size: 'lg', scrollable: true, ariaLabelledBy: 'replyTitle',
+      beforeDismiss: () => !dialog.saving
+    });
+    const dialog: FhirExportDlgComponent = modalRef.componentInstance;
+    const controller = new AbortController();
+    try {
+      const options = {server, signal: controller.signal};
+      const request = type === 'CREATE'
+        ? this.fhirService.create(questionnaire, null, options)
+        : this.fhirService.update(questionnaire, null, options);
+      const response = await firstValueFrom(request.pipe(timeout(FHIR_SAVE_TIMEOUT_SECONDS * 1000)));
+      const fields = this.getServerAssignedFields(response as fhir.Questionnaire);
+      if (type === 'CREATE' && this.fhirService.getFhirServer() !== server) {
+        this.fhirService.setFhirServer(server);
+      }
+      this.setFieldsAndInvokeChangeDetection(fields);
+      dialog.serverResponse = response;
+    }
+    catch (error) {
+      console.error(error);
+      if (error instanceof TimeoutError) {
+        controller.abort();
+        dialog.error = `The FHIR server did not respond within ${FHIR_SAVE_TIMEOUT_SECONDS} seconds. `
+          + 'The save may have completed on the server. Check before retrying.';
+      } else {
+        dialog.error = error?.message || String(error);
+      }
+    }
+    finally {
+      dialog.saving = false;
+    }
   }
 
   /**

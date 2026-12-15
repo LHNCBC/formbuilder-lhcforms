@@ -1,7 +1,6 @@
 import {Component, inject, Input} from '@angular/core';
 import {FhirService, FHIRServer} from '../../../services/fhir.service';
 import {NgbActiveModal} from '@ng-bootstrap/ng-bootstrap';
-import {BehaviorSubject} from 'rxjs';
 
 // Search related inputs on the page.
 interface State {
@@ -23,9 +22,9 @@ export class FhirExportDlgComponent {
   private activeModal = inject(NgbActiveModal);
 
 
-  private _loading$ = new BehaviorSubject<boolean>(false);
+  saving = true;
   serverResponse: any;
-  error: any;
+  error: string;
   @Input()
   questionnaire: any;
 
@@ -36,7 +35,6 @@ export class FhirExportDlgComponent {
   };
 
   // Getters and setters
-  get loading$() { return this._loading$.asObservable(); }
   get selectedFHIRServer() {return this._state.fhirServer;}
   set selectedFHIRServer(fhirServer: FHIRServer) {
     this.fhirService.setFhirServer(fhirServer);
