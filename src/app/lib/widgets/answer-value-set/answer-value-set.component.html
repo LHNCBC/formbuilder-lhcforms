@@ -36,6 +36,7 @@
              [name]="name+'_ecl'"
              [ngModel]="snomedFhirVS"
              (ngModelChange)="onEclUpdate($event)"
+             [ngModelOptions]="{standalone: true}"
              (change)="onEclChange($event)"
              class="col form-control form-control-sm"
              [attr.id]="id+'_ecl'"

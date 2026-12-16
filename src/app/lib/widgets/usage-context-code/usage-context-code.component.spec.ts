@@ -1,3 +1,4 @@
+import {TestBed} from '@angular/core/testing';
 import type {FormProperty} from '@lhncbc/ngx-schema-form';
 import {BehaviorSubject} from 'rxjs';
 import {
@@ -16,8 +17,9 @@ type FormPropertyStub = {
 };
 
 describe('UsageContextCodeComponent', () => {
+  /** Construct the widget in Angular's injection context and initialize its field stub. */
   const createComponent = (value: unknown) => {
-    const component = new UsageContextCodeComponent();
+    const component = TestBed.runInInjectionContext(() => new UsageContextCodeComponent());
     const formProperty: FormPropertyStub = {
       value,
       schema: {widget: {}},
