@@ -1286,11 +1286,35 @@ describe('FormService', () => {
 
     it('should neither autosave nor restore the form', () => {
       spyOn(service, 'notifyWindowOpener').and.returnValue(false);
+      spyOn(service, 'showMessage');
 
       service.autoSaveForm({resourceType: 'Questionnaire', status: 'draft', title: 'Unsaved'} as fhir.Questionnaire);
 
       expect(TestBed.inject(AutosaveStorageService).backend).toBe('none');
       expect(service.isAutoSaved()).toBeFalse();
+    });
+
+    it('should warn once that the form is not saved automatically', () => {
+      const showMessage = spyOn(service, 'showMessage');
+
+      service.autoSave('state', 'fl-editor');
+      service.autoSave('fhirQuestionnaire', {resourceType: 'Questionnaire', id: 'unsaved'});
+
+      expect(showMessage).toHaveBeenCalledOnceWith(
+        'Form not saved automatically',
+        jasmine.stringContaining('storage is not accessible'),
+        MessageType.WARNING
+      );
+    });
+
+    it('should not warn while a window-open host receives the changes', () => {
+      const showMessage = spyOn(service, 'showMessage');
+      spyOn(service, 'getHostWindow').and.returnValue(window);
+      service.windowOpenerUrl = 'https://parent.example.com/app';
+
+      service.autoSave('fhirQuestionnaire', {resourceType: 'Questionnaire', id: 'unsaved'});
+
+      expect(showMessage).not.toHaveBeenCalled();
     });
 
     it('should clear the tree node status map', () => {

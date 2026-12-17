@@ -105,6 +105,8 @@ export class FormService {
 
   // Whether the user was warned that autosave failed; see reportAutoSaveError().
   private autoSaveErrorReported = false;
+  // Whether the user was warned that no browser storage is accessible; see reportStorageUnavailable().
+  private storageUnavailableReported = false;
   treeModel: TreeModel;
   itemSchema: any = {properties: {}};
   flSchema: any = {properties: {}};
@@ -180,7 +182,16 @@ export class FormService {
    * A prompt that lets the user stay could otherwise follow a "closed" notification.
    */
   constructor() {
-    this.autosaveStorage.isUnloadGuardEnabled = () => !(this.windowOpenerOrigin && this.getHostWindow());
+    this.autosaveStorage.isUnloadGuardEnabled = () => !this.hasWindowOpenerHost();
+  }
+
+  /**
+   * Check whether a window-open host page receives the changes of the form.
+   *
+   * @returns True when the form builder was opened by a host page that is still available.
+   */
+  private hasWindowOpenerHost(): boolean {
+    return !!(this.windowOpenerOrigin && this.getHostWindow());
   }
 
   /**
@@ -1835,9 +1846,15 @@ export class FormService {
    * background; until then, autoLoad() returns the new values.
    * If a write fails, the last committed draft remains available for recovery.
    * The user is warned once until a later save of the questionnaire succeeds.
+   * If no browser storage is accessible, nothing is stored, and the user is warned once
+   * (see reportStorageUnavailable()).
    * @param items - Objects or strings to store, by key. A falsy value removes the item.
    */
   autoSaveItems(items: {[key: string]: any}) {
+    if(this.autosaveStorage.backend === 'none') {
+      this.reportStorageUnavailable();
+      return;
+    }
     const changes: {[key: string]: any} = {};
     Object.entries(items).forEach(([key, value]) => changes[key] = value || null);
     this.autosaveStorage.setItems(changes).then(() => {
@@ -1871,6 +1888,26 @@ export class FormService {
       'Form not saved automatically',
       `<p>${reason}</p><p>The last successfully autosaved draft, if present, can still be restored. ` +
       'Export the current form to save your latest changes.</p>',
+      MessageType.WARNING
+    );
+  }
+
+
+  /**
+   * Warn the user, once, that the form cannot be autosaved because no browser storage is
+   * accessible, e.g. when the browser blocks storage for the page. No warning is shown while
+   * a window-open host page receives the changes of the form.
+   */
+  private reportStorageUnavailable(): void {
+    if(this.storageUnavailableReported || this.hasWindowOpenerHost()) {
+      return;
+    }
+    this.storageUnavailableReported = true;
+    this.showMessage(
+      'Form not saved automatically',
+      '<p>The browser\'s storage is not accessible, for example because the browser blocks storage ' +
+      'for this page, so the form is not saved automatically and cannot be restored later.</p>' +
+      '<p>Export the current form to save your changes.</p>',
       MessageType.WARNING
     );
   }

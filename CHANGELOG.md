@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](http://semver.org/).
 
-## [12.14.0] 2026-12-11
+## [12.14.0] 2026-12-17
 ### Added
 - Contained Binary resources, such as images, audio and video. The Add menu of
   the form-level Contained resources table has an "Upload a binary" choice,
@@ -25,7 +25,10 @@ This project follows [Semantic Versioning](http://semver.org/).
     also warns when a Binary has no content.
 - A warning is shown when the form cannot be saved automatically in the
   browser's storage, for example when storage is full. The last successfully
-  autosaved draft remains available to restore.
+  autosaved draft remains available to restore. A warning is also shown, once,
+  when the browser's storage is not accessible at all, e.g. when the browser
+  blocks it, unless a page that opened the form builder through the
+  window-open API receives the changes.
 - A warning on the home page while one or more other Form Builder sessions are
   open in the same browser. All sessions save the form automatically to the
   same place, so the saved form comes from whichever session was edited most
