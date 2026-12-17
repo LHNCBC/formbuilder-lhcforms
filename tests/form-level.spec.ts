@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import { format, parseISO } from 'date-fns';
 import { MainPO } from './po/main-po';
 import { PWUtils } from './pw-utils';
+import r4Patient from './fixtures/contained-patient-r4.json';
 import { PREFERRED_TERMINOLOGY_SERVER_URI } from '../src/app/lib/constants/constants';
 
 const termsAcceptedKey = 'acceptedTermsOfUse';
@@ -679,6 +680,250 @@ test.describe('Home page', () => {
     });
 
     test.describe('Upload questionnaires to FHIR server', () => {
+      const r4Binary = {
+        resourceType: 'Binary', id: 'attachment', contentType: 'text/plain', data: 'ZmlsZQ==',
+        meta: {profile: ['http://hl7.org/fhir/4.0/StructureDefinition/Binary']}
+      };
+
+      /**
+       * Start a contained resource import and pause its file read until the export dialog is open.
+       * @param page - The form editor page.
+       * @param resource - The FHIR resource to upload as JSON.
+       * @returns A function that releases the pending file read.
+       */
+      async function startContainedImport(page: Page, resource: Record<string, unknown>) {
+        await PWUtils.expandAdvancedFields(page);
+        await page.getByRole('button', {name: 'Add contained resource'}).click();
+        const [chooser] = await Promise.all([
+          page.waitForEvent('filechooser'),
+          page.getByRole('button', {name: 'Upload any FHIR Resource from a local file...', exact: true}).click()
+        ]);
+        const releaseFileRead = await page.evaluateHandle(() => {
+          let release: () => void;
+          const pending = new Promise<void>(resolve => release = resolve);
+          const read = File.prototype.text;
+          File.prototype.text = async function () {
+            if (this.name === 'contained.json') await pending;
+            return read.call(this);
+          };
+          return release;
+        });
+        await chooser.setFiles({
+          name: 'contained.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(resource))
+        });
+        return () => releaseFileRead.evaluate(release => release());
+      }
+
+      for (const importDuring of ['server chooser', 'compatibility warning']) {
+        test(`should POST a Binary whose import finishes during the ${importDuring}`, async ({ page }) => {
+          const existingForm = importDuring === 'compatibility warning'
+            ? await PWUtils.uploadFile(page, 'contained-unprofiled-r4-questionnaire.json')
+            : null;
+          if (existingForm) {
+            await expect(mainPO.titleLocator).toHaveValue(existingForm.title);
+          }
+          const serverUrl = 'https://lforms-fhir.nlm.nih.gov/baseR5';
+          const endpoint = `${serverUrl}/Questionnaire`;
+          await page.route(endpoint, route => route.fulfill({
+            status: 201, json: {resourceType: 'Questionnaire', status: 'draft', id: 'created'}
+          }));
+
+          const finishImport = await startContainedImport(page, r4Binary);
+          await PWUtils.clickMenuBarDropdownItem(page, 'Export', 'Create a new questionnaire on a FHIR server...');
+          const serverPicker = page.locator('lfb-fhir-servers-dlg');
+          await serverPicker.locator(PWUtils.escapeIdForPlaywright(serverUrl)).check();
+          let confirm = serverPicker.getByRole('button', {name: 'Continue'});
+          if (existingForm) {
+            await confirm.click();
+            const warning = page.getByRole('dialog', {name: 'Contained resource compatibility'});
+            await expect(warning).toContainText('Patient #patient-1');
+            confirm = warning.getByRole('button', {name: 'Export anyway'});
+          }
+          const contained = [...(existingForm?.contained ?? []), r4Binary];
+          await finishImport();
+          await expect.poll(async () => (await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).contained)
+            .toEqual(contained);
+
+          const post = page.waitForRequest(request => request.url() === endpoint && request.method() === 'POST');
+          await confirm.click();
+          expect((await post).postDataJSON().contained).toEqual(contained);
+        });
+      }
+
+      const r5Binary = {...r4Binary, meta: {profile: ['http://hl7.org/fhir/5.0/StructureDefinition/Binary']}};
+      const importCases = [
+        {version: 'R5', resource: r5Binary},
+        {version: 'R4', resource: r4Binary},
+        {version: 'R4', resource: r4Patient}
+      ];
+
+      for (const method of ['POST', 'PUT']) {
+        for (const {version, resource} of importCases) {
+          test(`should review compatibility and ${method} an ${version} ${resource.resourceType} imported during the subject-type warning`, async ({ page }) => {
+            const create = method === 'POST';
+            const form = await PWUtils.readJSONFile('subject-type-r4-only.json');
+            if (!create) form.id = 'existing';
+            await page.locator('input[type="file"]').setInputFiles({
+              name: 'form.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(form))
+            });
+            const subjectWarning = page.getByRole('dialog', {name: 'Subject type compatibility'});
+            await subjectWarning.getByRole('button', {name: 'Keep and continue'}).click();
+            await expect(mainPO.titleLocator).toHaveValue(form.title);
+
+            const server = 'https://lforms-fhir.nlm.nih.gov/baseR5';
+            const endpoint = create ? `${server}/Questionnaire` : `${server}/Questionnaire/${form.id}`;
+            const writes = [];
+            await page.route(endpoint, route => {
+              const request = route.request();
+              const body = request.postDataJSON();
+              writes.push({method: request.method(), body});
+              return route.fulfill({status: create ? 201 : 200, json: {...body, id: form.id || 'created'}});
+            });
+            const finishImport = await startContainedImport(page, resource);
+            if (create) {
+              await PWUtils.clickMenuBarDropdownItem(page, 'Export', 'Create a new questionnaire on a FHIR server...');
+              const picker = page.locator('lfb-fhir-servers-dlg');
+              await picker.locator(PWUtils.escapeIdForPlaywright(server)).check();
+              await picker.getByRole('button', {name: 'Continue'}).click();
+            } else {
+              await PWUtils.clickMenuBarDropdownItem(page, 'Export', `Update the questionnaire on the server (${server})`);
+            }
+            await expect(subjectWarning).toContainText('CatalogEntry');
+            await finishImport();
+            const editor = () => PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+            await expect.poll(async () => (await editor()).contained).toEqual([resource]);
+            await subjectWarning.getByRole('button', {
+              name: create ? 'Export anyway' : 'Remove incompatible types and export'
+            }).click();
+
+            if (resource.resourceType === 'Patient') {
+              const containedWarning = page.getByRole('dialog', {name: 'Contained resource compatibility'});
+              await expect(containedWarning).toContainText(`Patient #${resource.id} was imported as FHIR R4`);
+              expect(writes).toHaveLength(0);
+              await containedWarning.getByRole('button', {name: 'Export anyway'}).click();
+            }
+            await expect(page.locator('lfb-fhir-export-dlg .fhir-response')).toContainText(form.id || 'created');
+            expect(writes).toEqual([{method, body: expect.objectContaining({
+              contained: [resource], subjectType: create ? form.subjectType : ['Patient']
+            })}]);
+            expect((await editor()).subjectType).toEqual(form.subjectType);
+          });
+        }
+      }
+
+      test('should keep the Update server when Create is canceled at the restriction warning', async ({ page }) => {
+        const url = 'http://hl7.org/fhir/StructureDefinition/';
+        const questionnaire = {
+          resourceType: 'Questionnaire', id: 'existing', status: 'draft', title: 'Conflicting restrictions',
+          item: [{linkId: 'score', text: 'Score', type: 'integer', extension: [
+            {url: url + 'minValue', valueInteger: 20}, {url: url + 'maxValue', valueInteger: 10}
+          ]}]
+        };
+        await page.locator('input[type="file"]').setInputFiles({
+          name: 'conflicts.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(questionnaire))
+        });
+        await page.getByRole('dialog', {name: 'Review restriction issues'})
+          .getByRole('button', {name: 'Continue import'}).click();
+        await expect(mainPO.titleLocator).toHaveValue(questionnaire.title);
+
+        const r5Server = 'https://lforms-fhir.nlm.nih.gov/baseR5';
+        const r4Server = 'https://lforms-fhir.nlm.nih.gov/baseR4';
+        await page.route('**/Questionnaire/existing', route => route.fulfill({json: questionnaire}));
+        let postCount = 0;
+        await page.route(`${r4Server}/Questionnaire`, route => {
+          postCount++;
+          return route.fulfill({status: 201, json: questionnaire});
+        });
+        await PWUtils.clickMenuBarDropdownItem(page, 'Export', 'Create a new questionnaire on a FHIR server...');
+        const serverPicker = page.locator('lfb-fhir-servers-dlg');
+        await serverPicker.locator(PWUtils.escapeIdForPlaywright(r4Server)).check();
+        await serverPicker.getByRole('button', {name: 'Continue'}).click();
+        const warning = page.getByRole('dialog', {name: 'Conflicting restrictions'});
+        await warning.getByRole('button', {name: 'Cancel', exact: true}).click();
+        await expect(warning).toBeHidden();
+        expect(postCount).toBe(0);
+
+        const update = await PWUtils.getMenuBarDropdownItem(page, 'Export', `Update the questionnaire on the server (${r5Server})`);
+        await expect(update).toBeVisible();
+        await update.click();
+        const put = page.waitForRequest(request => request.method() === 'PUT');
+        await warning.getByRole('button', {name: 'Export anyway'}).click();
+        expect((await put).url()).toBe(`${r5Server}/Questionnaire/existing`);
+      });
+
+      test('should block interaction until a delayed save returns an error', async ({ page }) => {
+        const questionnaire = await PWUtils.uploadFile(page, 'contained-value-set-sample.json');
+        await expect(mainPO.titleLocator).toHaveValue(questionnaire.title);
+        const serverUrl = 'https://lforms-fhir.nlm.nih.gov/baseR5';
+        let releaseResponse: () => void;
+        const responseGate = new Promise<void>(resolve => releaseResponse = resolve);
+        await page.route(`${serverUrl}/Questionnaire`, async route => {
+          await responseGate;
+          await route.fulfill({status: 503, contentType: 'text/plain', body: 'Server unavailable'});
+        });
+
+        await PWUtils.clickMenuBarDropdownItem(page, 'Export', 'Create a new questionnaire on a FHIR server...');
+        const serverPicker = page.locator('lfb-fhir-servers-dlg');
+        await serverPicker.locator(PWUtils.escapeIdForPlaywright(serverUrl)).check();
+        await serverPicker.getByRole('button', {name: 'Continue'}).click();
+
+        const dialog = page.getByRole('dialog', {name: 'FHIR Server Reply'});
+        const closeButton = dialog.locator('.modal-footer').getByRole('button', {name: 'Close'});
+        try {
+          await expect(dialog.locator('.spinner-border')).toBeVisible();
+          await expect(dialog.getByRole('status')).toContainText('Saving questionnaire');
+          await expect(closeButton).toBeDisabled();
+          await expect(dialog.locator('.btn-close')).toBeDisabled();
+          await page.keyboard.press('Escape');
+          await page.mouse.click(5, 5);
+          await expect(dialog).toBeVisible();
+        } finally {
+          releaseResponse();
+        }
+        await expect(dialog.getByRole('alert')).toContainText('503');
+        await expect(dialog.locator('.spinner-border')).toBeHidden();
+        await closeButton.click();
+        await expect(dialog).toBeHidden();
+      });
+
+      test('should let the user resume after a stalled FHIR save times out', async ({ page }) => {
+        const serverUrl = 'https://lforms-fhir.nlm.nih.gov/baseR5';
+        const endpoint = `${serverUrl}/Questionnaire`;
+        let releaseResponse: () => void;
+        const responseGate = new Promise<void>(resolve => releaseResponse = resolve);
+        const lateReply = {resourceType: 'Questionnaire', status: 'draft', id: 'late'};
+        await page.route(endpoint, async route => {
+          await responseGate;
+          await route.fulfill({status: 201, json: lateReply});
+        }, {times: 1});
+        await page.clock.install();
+
+        await PWUtils.clickMenuBarDropdownItem(page, 'Export', 'Create a new questionnaire on a FHIR server...');
+        const serverPicker = page.locator('lfb-fhir-servers-dlg');
+        const firstPost = page.waitForRequest(request => request.url() === endpoint && request.method() === 'POST');
+        await serverPicker.getByRole('button', {name: 'Continue'}).click();
+        const request = await firstPost;
+        const dialog = page.getByRole('dialog', {name: 'FHIR Server Reply'});
+        try {
+          await expect(dialog.locator('.spinner-border')).toBeVisible();
+          await page.clock.fastForward(60000);
+          await expect(dialog.getByRole('alert')).toContainText('The save may have completed on the server');
+          await expect.poll(() => request.failure()?.errorText).toBe('net::ERR_ABORTED');
+          await expect(dialog.locator('.spinner-border')).toBeHidden();
+          await dialog.locator('.modal-footer').getByRole('button', {name: 'Close'}).click();
+          await expect(dialog).toBeHidden();
+        } finally {
+          releaseResponse();
+        }
+
+        const created = {...lateReply, id: 'created'};
+        await page.route(endpoint, route => route.fulfill({status: 201, json: created}));
+        await expect(mainPO.titleLocator).toBeEditable();
+        expect(await PWUtils.getFHIRServerResponse(page, 'Create a new questionnaire on a FHIR server...', serverUrl))
+          .toEqual(created);
+        expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).id).toBe(created.id);
+      });
+
       const testConfigs = [
         {
           fixtureFile: 'initial-sample.R5.json',

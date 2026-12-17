@@ -48,6 +48,17 @@ This project follows [Semantic Versioning](http://semver.org/).
 - The unused Cypress test suite and its configuration. End-to-end tests use
   Playwright.
 
+## [12.13.2] 2026-12-14
+### Fixed
+- Creating or updating a questionnaire on a FHIR server shows a spinner and
+  blocks further clicks while the save is pending. The reply dialog displays
+  server errors as text. After 60 seconds without a response, it advises
+  checking the server before retrying.
+- Create asks for the destination before reviewing restrictions. That server
+  becomes the destination for Update once Create succeeds.
+- Both Create and Update check contained-resource compatibility after the
+  subject-type warning and include imports completed during either warning.
+
 ## [12.13.1] 2026-12-09
 ### Changed
 - Simplified README by removing detailed restriction validation and Boolean
