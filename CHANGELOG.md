@@ -2,6 +2,23 @@
 
 This project follows [Semantic Versioning](http://semver.org/).
 
+## [13.0.0] 2026-12-16
+### Changed
+- Upgraded to Angular 22 and TypeScript 6. Local builds use Node.js 24.18.
+- Switched the production build to Angular's esbuild-based application builder.
+- Updated the expression editor to 6.0.0 and schema-form to an Angular 22-compatible build.
+
+## [12.13.2] 2026-12-14
+### Fixed
+- Creating or updating a questionnaire on a FHIR server shows a spinner and
+  blocks further clicks while the save is pending. The reply dialog displays
+  server errors as text. After 60 seconds without a response, it advises
+  checking the server before retrying.
+- Create asks for the destination before reviewing restrictions. That server
+  becomes the destination for Update once Create succeeds.
+- Both Create and Update check contained-resource compatibility after the
+  subject-type warning and include imports completed during either warning.
+
 ## [12.13.1] 2026-12-09
 ### Changed
 - Simplified README by removing detailed restriction validation and Boolean

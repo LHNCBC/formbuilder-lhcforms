@@ -21,6 +21,11 @@ export interface FHIRServer {
   version?: FHIR_VERSION_TYPE;
 }
 
+interface FhirWriteOptions {
+  server?: FHIRServer;
+  signal?: AbortSignal;
+}
+
 /**
  * Specifies metadata response from a FHIR server.
  */
@@ -111,9 +116,10 @@ export class FhirService {
      *
      * @param resource - A string representation of fhir resource or fhir resource object.
      * @param userProfile - User's login profile.
+     * @param options - Optional server and abort signal for this request.
      * @returns - An http promise
      */
-    create(resource: string | fhir.Resource, userProfile): Observable<fhir.Resource> {
+    create(resource: string | fhir.Resource, userProfile, options: FhirWriteOptions = {}): Observable<fhir.Resource> {
       return defer(() => {
         // There is no equivalent field to identify the author/publisher in lforms.
         // This field could be handy to retrieve user's resources from fhir server.
@@ -121,9 +127,11 @@ export class FhirService {
         let res = typeof resource === 'string' ? JSON.parse(resource) : resource;
         this.assignPublisher(res, userProfile);
 
-        res = this.formService.convertFromR5(res, this.getFhirServer().version);
+        const server = options.server ?? this.currentServer;
+        const client = server === this.currentServer ? this.smartClient : fhirClient.client(server.endpoint);
+        res = this.formService.convertFromR5(res, server.version);
         return this.promiseToObservable(
-          this.smartClient.create(res) as unknown as Promise<fhir.Resource>
+          client.create(res, {signal: options.signal}) as unknown as Promise<fhir.Resource>
         );
       });
     };
@@ -134,15 +142,18 @@ export class FhirService {
      *
      * @param resource - A string representation of fhir resource or fhir resource object.
      * @param userProfile - User's login profile.
+     * @param options - Optional server and abort signal for this request.
      * @returns - An http promise
      */
-    update(resource: string | fhir.Resource, userProfile): Observable<fhir.Resource> {
+    update(resource: string | fhir.Resource, userProfile, options: FhirWriteOptions = {}): Observable<fhir.Resource> {
       return defer(() => {
         let res = typeof resource === 'string' ? JSON.parse(resource) : resource;
         this.assignPublisher(res, userProfile);
-        res = this.formService.convertFromR5(res, this.getFhirServer().version);
+        const server = options.server ?? this.currentServer;
+        const client = server === this.currentServer ? this.smartClient : fhirClient.client(server.endpoint);
+        res = this.formService.convertFromR5(res, server.version);
         return this.promiseToObservable(
-          this.smartClient.update(res) as unknown as Promise<fhir.Resource>
+          client.update(res, {signal: options.signal}) as unknown as Promise<fhir.Resource>
         );
       });
     };
@@ -421,11 +432,14 @@ export class FhirService {
 
   /**
    * Add new FHIR server to the list.
-   * @param newFHIRServer - New server objecy
+   * @param newFHIRServer - Server to add.
+   * @param select - Whether to make the new server current.
    */
-  addNewFhirServer(newFHIRServer: FHIRServer) {
+  addNewFhirServer(newFHIRServer: FHIRServer, select = true) {
     this.fhirServerList.unshift(newFHIRServer);
-    this.setFhirServer(newFHIRServer);
+    if(select) {
+      this.setFhirServer(newFHIRServer);
+    }
   }
 
 

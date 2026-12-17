@@ -1,8 +1,7 @@
 import { JsonPipe } from '@angular/common';
-import {Component, inject, Input} from '@angular/core';
+import {ChangeDetectorRef, Component, inject, Input} from '@angular/core';
 import {FhirService, FHIRServer} from '../../../services/fhir.service';
 import {NgbActiveModal} from '@ng-bootstrap/ng-bootstrap';
-import {BehaviorSubject} from 'rxjs';
 
 // Search related inputs on the page.
 interface State {
@@ -22,11 +21,12 @@ enum ExportType {
 })
 export class FhirExportDlgComponent {
   private activeModal = inject(NgbActiveModal);
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
 
-  private _loading$ = new BehaviorSubject<boolean>(false);
+  saving = true;
   serverResponse: any;
-  error: any;
+  error: string;
   @Input()
   questionnaire: any;
 
@@ -37,7 +37,6 @@ export class FhirExportDlgComponent {
   };
 
   // Getters and setters
-  get loading$() { return this._loading$.asObservable(); }
   get selectedFHIRServer() {return this._state.fhirServer;}
   set selectedFHIRServer(fhirServer: FHIRServer) {
     this.fhirService.setFhirServer(fhirServer);
@@ -51,6 +50,12 @@ export class FhirExportDlgComponent {
    */
   private _set(patch: Partial<State>) {
     Object.assign(this._state, patch);
+  }
+
+  /** Finish saving and refresh the dialog after the asynchronous request. */
+  finishSaving(): void {
+    this.saving = false;
+    this.changeDetector.markForCheck();
   }
 
   /**

@@ -38,7 +38,7 @@ for (const explicitConstraint of [false, true]) {
       const expected = [{url: extension.url, valueInteger: 1, _valueInteger: extension._valueInteger}, unrelated];
       await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue(questionnaire.title);
       const draftExtensions = () => page.evaluate(() =>
-        JSON.parse(localStorage.getItem('fhirQuestionnaire') || 'null')?.item[0].extension);
+        JSON.parse(localStorage.getItem('fhirQuestionnaire') || 'null')?.item?.[0]?.extension);
       await expect.poll(draftExtensions).toEqual(expected);
       await PWUtils.clickMenuBarButton(page, 'Edit questions');
       await PWUtils.clickTreeNode(page, item.text);

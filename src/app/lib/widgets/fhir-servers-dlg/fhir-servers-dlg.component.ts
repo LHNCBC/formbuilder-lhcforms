@@ -65,8 +65,10 @@ export class FhirServersDlgComponent {
 
 
   @Input()
-  fhirServerList: any [];
-  selectedServer: any;
+  fhirServerList: FHIRServer[];
+  @Input()
+  applySelection = true;
+  selectedServer: FHIRServer;
 
   constructor() {
     this.fhirServerList = this.fhirService.fhirServerList;
@@ -81,9 +83,11 @@ export class FhirServersDlgComponent {
     const modalRef = this.modalService.open(UserSpecifiedServerDlgComponent);
     modalRef.result.then((fhirServer: FHIRServer) => {
       if(!this.fhirService.hasFhirServer(fhirServer.endpoint)) {
-        this.fhirService.addNewFhirServer(fhirServer);
+        this.fhirService.addNewFhirServer(fhirServer, this.applySelection);
       }
-      this.selectedServer = this.fhirService.getFhirServer();
+      this.selectedServer = this.applySelection
+        ? this.fhirService.getFhirServer()
+        : this.fhirServerList.find(server => server.endpoint === fhirServer.endpoint);
       this.changeDetector.markForCheck();
     }, (cancelled) => {});
   }
@@ -93,8 +97,10 @@ export class FhirServersDlgComponent {
    * Handler for continue button
    */
   continue() {
-    this.fhirService.setFhirServer(this.selectedServer);
-    this.activeModal.close(true);
+    if(this.applySelection) {
+      this.fhirService.setFhirServer(this.selectedServer);
+    }
+    this.activeModal.close(this.selectedServer);
   }
 
   /**
