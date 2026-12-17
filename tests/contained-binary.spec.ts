@@ -272,12 +272,21 @@ test.describe('Contained Binary resources', () => {
 
       const idInput = resourceDialog.getByRole('textbox', {name: 'Id'});
       await expect(idInput).toHaveValue('logo');
+      const save = resourceDialog.getByRole('button', {name: 'Save and close'});
+      await expect(idInput).toHaveClass(/\bpx-1\b/);
+      await idInput.clear();
+      await expect(save).toBeDisabled();
       await idInput.fill('icon');
       await expect(resourceDialog.locator('.binary-id-error')).toHaveText('Id must be unique.');
+      await idInput.press('Tab');
+      await expect(idInput).toHaveCSS('outline-style', 'solid');
+      await expect(idInput).toHaveCSS('outline-color', 'rgb(255, 0, 0)');
+      await expect(save).toBeDisabled();
       await idInput.fill('company-logo');
       await expect(resourceDialog.locator('.binary-id-error')).toHaveCount(0);
+      await expect(save).toBeEnabled();
       await expect(resourceDialog.getByRole('link', {name: 'Download', exact: true})).toHaveAttribute('download', 'company-logo.png');
-      await resourceDialog.getByRole('button', {name: 'Save and close'}).click();
+      await save.click();
 
       await expect(resourceDialog).toHaveCount(0);
       await expect(PWUtils.getTableCell(table, 1, 2)).toHaveText('company-logo');
@@ -299,10 +308,11 @@ test.describe('Contained Binary resources', () => {
         .toHaveText(['Download as FHIR Binary Resource']);
       await idInput.fill('logo');
       await expect(reviewDialog.locator('.binary-id-error')).toHaveText('Id must be unique.');
-      await reviewDialog.getByRole('button', {name: 'Add', exact: true}).click();
-      await page.getByRole('dialog', {name: 'Fix errors'}).getByRole('button', {name: 'OK'}).click();
+      const add = reviewDialog.getByRole('button', {name: 'Add', exact: true});
+      await expect(add).toBeDisabled();
       await idInput.fill('company-logo');
-      await reviewDialog.getByRole('button', {name: 'Add', exact: true}).click();
+      await expect(add).toBeEnabled();
+      await add.click();
       await expect(reviewDialog).toHaveCount(0);
 
       await chooseBinaryFile(page, 'other.png', 'image/png', PNG_BYTES);

@@ -46,8 +46,18 @@ test.describe('Contained resources table in form level page', () => {
     expect((await dialog.getByRole('heading', {name: 'ValueSet', exact: true}).boundingBox())!.x).toBeCloseTo(labelLeft, 0);
     expect((await dialog.getByText('Enter ValueSet resource fields.').boundingBox())!.x).toBeCloseTo(labelLeft, 0);
 
-    await dialog.getByLabel('Id', {exact: true}).fill('vs1');
-    await dialog.getByLabel('Title', {exact: true}).fill('A title');
+    const idInput = dialog.getByLabel('Id', {exact: true});
+    const save = dialog.getByRole('button', {name: 'Save and close'});
+    await expect(save).toBeDisabled();
+    await idInput.focus();
+    await idInput.press('Tab');
+    await expect(idInput).toHaveCSS('outline-color', 'rgb(255, 0, 0)');
+    const title = dialog.getByLabel('Title', {exact: true});
+    await title.press('Tab');
+    await expect(title).not.toHaveAttribute('aria-invalid', 'true');
+    await idInput.fill('vs1');
+    await expect(save).toBeEnabled();
+    await title.fill('A title');
     const status = dialog.getByLabel('Status', {exact: true});
     await expect(status.getByRole('radio', {name: 'draft'})).toBeChecked(); // default
     await status.locator('label:has-text("active")').click();
@@ -75,6 +85,7 @@ test.describe('Contained resources table in form level page', () => {
     await expect(purposeField).toHaveJSProperty('tagName', 'TEXTAREA');
     await expect(descriptionField).toHaveAttribute('rows', '1');
     await expect(purposeField).toHaveAttribute('rows', '1');
+    await expect(descriptionField).toHaveClass(/\bpx-1\b/);
     await descriptionField.fill('A description\nwith a second line');
     await purposeField.fill('A purpose\nwith a second line');
 
@@ -274,29 +285,47 @@ test.describe(() => {
 
     const idInput = dialog.getByLabel('Id', { exact: true });
     await expect(idInput).toBeVisible();
+    const save = dialog.getByRole('button', {name: 'Save and close'});
+    await expect(save).toBeEnabled();
+    await expect(idInput).toHaveCSS('padding-left', '4px');
+    await expect(idInput).toHaveCSS('padding-right', '4px');
     const idParent = idInput.locator('..');
     await expect(idParent.filter({hasNot: page.locator('small.text-danger')})).toBeVisible();
     await expect(idInput).toHaveValue('vs2');
     await idInput.clear();
     await expect(idParent.filter({has: page.getByText('This field is required.')})).toBeVisible();
+    await expect(save).toBeDisabled();
 
     await idInput.fill('vs1'); // Duplicate id
     await expect(idParent.filter({has: page.getByText('Id must be unique.')})).toBeVisible();
+    await idInput.press('Tab');
+    await expect(idInput).toHaveCSS('outline-style', 'solid');
+    await expect(idInput).toHaveCSS('outline-color', 'rgb(255, 0, 0)');
+    await expect(save).toBeDisabled();
     await idInput.fill('#'); // Invalid id
     await expect(idParent.filter({
       has: page.getByText('Only alphanumeric, hyphen and period characters are allowed in this field.')
     })).toBeVisible();
 
-    await dialog.getByRole('button', {name: 'Save and close'}).click();
-    const alertDialog = page.getByRole('dialog', {name: 'Fix errors'});
-    await expect(alertDialog).toBeVisible();
-    await expect(alertDialog.getByText(/There are errors in the form./)).toBeVisible();
-    await alertDialog.getByRole('button', {name: 'OK'}).click();
-    await expect(alertDialog).not.toBeVisible();
+    await expect(save).toBeDisabled();
 
     await idInput.clear();
     await idInput.fill('vs2-modified'); // Valid id
-    await dialog.getByRole('button', {name: 'Save and close'}).click();
+    await idInput.press('Tab');
+    await expect(idInput).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(idInput).not.toHaveCSS('outline-style', 'solid');
+    await expect(save).toBeEnabled();
+
+    const code = PWUtils.getTableCellInput(PWUtils.getTableByFieldLabel(dialog, 'Contains'), 1, 2);
+    await expect(code).toHaveClass(/\bpx-1\b/);
+    await code.fill('invalid ');
+    await code.press('Tab');
+    await expect(code).toHaveCSS('outline-style', 'solid');
+    await expect(code).toHaveCSS('outline-color', 'rgb(255, 0, 0)');
+    await expect(save).toBeDisabled();
+    await code.fill('code21');
+    await expect(save).toBeEnabled();
+    await save.click();
     await expect(dialog).not.toBeVisible();
     await expect(flContainedTable.locator('tbody > tr')).toHaveCount(3);
     await expect(PWUtils.getTableCell(flContainedTable, 2, 2)).toHaveText('vs2-modified');

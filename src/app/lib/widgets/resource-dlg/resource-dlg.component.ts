@@ -77,6 +77,7 @@ export class ResourceDlgComponent implements OnDestroy {
   binaryId = '';
   /** Validation error of the edited Binary id, or ''. */
   binaryIdError = '';
+  binaryIdTouched = false;
   /** Whether the Binary's file was replaced in this dialog. */
   binaryReplaced = false;
   /** Whether a replacement file is still being read. */
@@ -123,7 +124,7 @@ export class ResourceDlgComponent implements OnDestroy {
           'The preview uses <code>data</code>. Use Replace to keep only the selected file.'
         : '';
       if(this.isNewResource) {
-        this.binaryId = this.originalResourceId ?? '';
+        this.onBinaryIdInput(this.originalResourceId ?? '');
         this.binaryIdEditable = true;
       }
     }
@@ -136,6 +137,14 @@ export class ResourceDlgComponent implements OnDestroy {
    */
   get isNewResource(): boolean {
     return !this.data?.formProperty && !!this.data?.newResource;
+  }
+
+  /** Whether validation or a pending Binary replacement prevents saving the edited resource. */
+  get saveDisabled(): boolean {
+    if(this.resourceType === 'ValueSet') {
+      return this.vsForm ? this.vsForm.emptyId || this.vsForm.hasErrors() : !this.input?.id;
+    }
+    return this.binaryReplacementPending || !!this.binaryIdError;
   }
 
   /** Ignore unfinished file reads and release the last FHIR Binary Resource download URL. */
@@ -243,8 +252,7 @@ export class ResourceDlgComponent implements OnDestroy {
     modalRef.componentInstance.options = options;
     modalRef.closed.subscribe((result) => {
       if(result === 'edit') {
-        this.binaryId = this.originalResourceId ?? '';
-        this.binaryIdError = '';
+        this.onBinaryIdInput(this.originalResourceId ?? '');
         this.binaryIdEditable = true;
       }
     });

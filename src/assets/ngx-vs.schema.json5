@@ -233,7 +233,8 @@
   },
   "additionalProperties": true,
   "required": [
-    "resourceType"
+    "resourceType",
+    "id"
   ],
   "type": "object",
   "widget": {
