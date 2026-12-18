@@ -47,6 +47,10 @@ export class AutosaveStorageService implements OnDestroy {
   static readonly STORE_NAME = 'autosave';
   // Keys of the items that were autosaved in localStorage before IndexedDB was used.
   static readonly LEGACY_KEYS = ['fhirQuestionnaire', 'containedResourceVersions', 'state'];
+  // A fallback save changes this token even when it deletes or re-saves the same draft.
+  static readonly FALLBACK_REVISION_KEY = 'formbuilder-fallback-draft-revision';
+  // Numeric IndexedDB keys are metadata. Application items have string keys.
+  private static readonly OBSERVED_FALLBACK_KEY = 0;
   static readonly OPEN_TIMEOUT_MS = 3000;
 
   private readonly dbName = inject(AUTOSAVE_DB_NAME);
@@ -70,6 +74,8 @@ export class AutosaveStorageService implements OnDestroy {
   private reloadAgain = false;
   // Number of queued batches whose write has not finished.
   private pendingWrites = 0;
+  // Identifies the most recent editor change, including the interval before it is queued.
+  private unsavedEdit: symbol | null = null;
   /**
    * Check whether leaving the page should be confirmed while a write is pending. FormService
    * disables it for the window-open API, where the host page receives the changes.
@@ -107,7 +113,7 @@ export class AutosaveStorageService implements OnDestroy {
    * @param event - Event of the page being unloaded.
    */
   private readonly onBeforeUnload = (event: BeforeUnloadEvent) => {
-    if(this.hasPendingWrites && this.isUnloadGuardEnabled()) {
+    if((this.unsavedEdit || this.hasPendingWrites) && this.isUnloadGuardEnabled()) {
       event.preventDefault();
       // Older browsers show the dialog only when returnValue is set.
       event.returnValue = true;
@@ -183,8 +189,15 @@ export class AutosaveStorageService implements OnDestroy {
   }
 
 
+  /** Protect an editor change from unload until its questionnaire write succeeds. */
+  markFormChanged(): void {
+    this.unsavedEdit = Symbol();
+  }
+
+
   /**
-   * Set or remove items, in one transaction in IndexedDB.
+   * Set or remove items, in one transaction in IndexedDB. A successful questionnaire save
+   * clears the unload guard for the edit it saved, including after a previous failed write.
    *
    * @param changes - Items to set, by key. An item whose value is null or undefined is removed.
    * @returns Promise resolved when the items are written, or rejected with the storage error if
@@ -203,7 +216,16 @@ export class AutosaveStorageService implements OnDestroy {
     if(this._backend === 'memory') {
       return Promise.resolve();
     }
-    return this.enqueue(serialized);
+    const write = this.enqueue(serialized);
+    if(!this.unsavedEdit || !serialized.has('fhirQuestionnaire')) {
+      return write;
+    }
+    const edit = this.unsavedEdit;
+    return write.then(() => {
+      if(this.unsavedEdit === edit) {
+        this.unsavedEdit = null;
+      }
+    });
   }
 
 
@@ -328,11 +350,13 @@ export class AutosaveStorageService implements OnDestroy {
   private async doInit(): Promise<void> {
     try {
       const db = await this.openWithTimeout();
-      const loaded = await this.readAll(db);
-      this.replaceItems(loaded);
-      this.replaceStored(loaded);
       this._backend = 'indexedDB';
       await this.migrateFromLocalStorage();
+      if(this._backend === 'indexedDB') {
+        const loaded = await this.readAll(db);
+        this.replaceItems(loaded);
+        this.replaceStored(loaded);
+      }
       return;
     }
     catch(error) {
@@ -505,42 +529,73 @@ export class AutosaveStorageService implements OnDestroy {
 
 
   /**
-   * Move the items autosaved in localStorage to IndexedDB. Items are removed from localStorage
-   * once moved, so items found there were saved later, e.g. by an earlier version of the app,
-   * and replace the items in IndexedDB. If the questionnaire is found, all the legacy keys
-   * are replaced, so that version records of another form are not kept with it.
-   * If the items cannot be written to IndexedDB, localStorage is used instead, so that they
-   * are neither lost nor restored over newer items later.
+   * Reconcile the fallback draft with the committed IndexedDB draft. Only remove the
+   * localStorage snapshot handled by the transaction. Concurrent saves stay recoverable.
    */
   private async migrateFromLocalStorage(): Promise<void> {
-    let legacyItems: Map<string, string>;
-    try {
-      if(!AutosaveStorageService.LEGACY_KEYS.some((key) => window.localStorage.getItem(key) !== null)) {
+    for(;;) {
+      let legacyItems: Map<string, string>;
+      let revision: string | null;
+      let snapshot: (string | null)[];
+      let hasDraft: boolean;
+      try {
+        revision = this.fallbackRevision();
+        snapshot = AutosaveStorageService.LEGACY_KEYS.map(key => localStorage.getItem(key));
+        if(revision === null && snapshot.every(value => value === null)) {
+          return;
+        }
+        legacyItems = this.readLocalStorage();
+        hasDraft = legacyItems.has('fhirQuestionnaire') || localStorage.getItem(AutosaveStorageService.FALLBACK_REVISION_KEY) !== null;
+      }
+      catch {
+        // localStorage is inaccessible. The IndexedDB draft is still available.
         return;
       }
-      legacyItems = this.readLocalStorage();
-    }
-    catch {
-      // localStorage is not accessible, so nothing can be migrated.
+      const keys = hasDraft ? AutosaveStorageService.LEGACY_KEYS : [...legacyItems.keys()];
+      const changes = new Map<string, string | null>(keys.map((key) => [key, legacyItems.get(key) ?? null]));
+      let handled: boolean;
+      try {
+        handled = await this.writeToIndexedDB(changes, {revision});
+      }
+      catch(error) {
+        console.error('Unable to move the autosaved form from localStorage to IndexedDB; ' +
+          'it is autosaved in localStorage instead.', error);
+        this.close();
+        this._backend = 'localStorage';
+        this.replaceItems(legacyItems);
+        this.replaceStored(legacyItems);
+        return;
+      }
+      try {
+        if(this.fallbackRevision() !== revision ||
+          AutosaveStorageService.LEGACY_KEYS.some((key, index) => localStorage.getItem(key) !== snapshot[index])) {
+          // Reconcile a save that committed while the IndexedDB transaction was pending.
+          continue;
+        }
+        if(handled) {
+          [...AutosaveStorageService.LEGACY_KEYS, AutosaveStorageService.FALLBACK_REVISION_KEY]
+            .forEach(key => localStorage.removeItem(key));
+        }
+      }
+      catch(error) {
+        console.warn('Unable to clean up the autosave fallback after migration.', error);
+      }
       return;
     }
-    const keys = legacyItems.has('fhirQuestionnaire') ? AutosaveStorageService.LEGACY_KEYS : [...legacyItems.keys()];
-    const changes = new Map<string, string | null>(keys.map((key) => [key, legacyItems.get(key) ?? null]));
-    try {
-      await this.writeToIndexedDB(changes);
-    }
-    catch(error) {
-      console.error('Unable to move the autosaved form from localStorage to IndexedDB; ' +
-        'it is autosaved in localStorage instead.', error);
-      this.close();
-      this._backend = 'localStorage';
-      this.replaceItems(legacyItems);
-      this.replaceStored(legacyItems);
-      return;
-    }
-    this.applyToMemory(changes);
-    this.updateStored(changes);
-    AutosaveStorageService.LEGACY_KEYS.forEach((key) => window.localStorage.removeItem(key));
+  }
+
+
+  /**
+   * Identify the current fallback draft. Compare the questionnaire and provenance even
+   * when a token exists: an older editor can update either key without changing the token.
+   * The token distinguishes repeated saves of the same draft and records a deletion.
+   * @returns The fallback revision, or null when localStorage contains no draft.
+   */
+  private fallbackRevision(): string | null {
+    const token = localStorage.getItem(AutosaveStorageService.FALLBACK_REVISION_KEY);
+    const draft = localStorage.getItem('fhirQuestionnaire');
+    return token === null && draft === null ? null :
+      JSON.stringify([token, draft, localStorage.getItem('containedResourceVersions')]);
   }
 
 
@@ -685,19 +740,23 @@ export class AutosaveStorageService implements OnDestroy {
 
 
   /**
-   * Write changes to IndexedDB in one transaction.
+   * Write changes and the identity of the fallback draft they supersede in one transaction.
+   * A migration skips a fallback already observed by the last IndexedDB writer. If neither
+   * draft has ordering information, retain both and continue using the IndexedDB draft.
    *
    * @param changes - JSON text of the items, by key. A null value removes the key.
-   * @returns Promise resolved when the transaction completes, or rejected with its error.
+   * @param migration - Fallback revision read during migration, omitted for ordinary saves.
+   * @returns True if the transaction handled the snapshot, false if it must be retained.
    */
-  private async writeToIndexedDB(changes: Map<string, string | null>): Promise<void> {
+  private async writeToIndexedDB(changes: Map<string, string | null>, migration?: {revision: string | null}): Promise<boolean> {
     const db = await this.getDb();
-    await new Promise<void>((resolve, reject) => {
+    return new Promise<boolean>((resolve, reject) => {
       const transaction = db.transaction(AutosaveStorageService.STORE_NAME, 'readwrite');
       const store = transaction.objectStore(AutosaveStorageService.STORE_NAME);
-      transaction.oncomplete = () => resolve();
+      let handled = true;
+      transaction.oncomplete = () => resolve(handled);
       transaction.onabort = () => reject(transaction.error ?? new DOMException('The write was aborted.', 'AbortError'));
-      changes.forEach((json, key) => {
+      const writeChanges = () => changes.forEach((json, key) => {
         if(json === null) {
           store.delete(key);
         }
@@ -705,6 +764,47 @@ export class AutosaveStorageService implements OnDestroy {
           store.put(json, key);
         }
       });
+      if(!changes.has('fhirQuestionnaire') && !migration) {
+        writeChanges();
+        return;
+      }
+      // Sampling localStorage after acquiring the write transaction orders concurrent
+      // IndexedDB saves and recoveries, even when the tabs have different clocks.
+      const existingDraft = migration ? store.getKey('fhirQuestionnaire') : null;
+      const observed = store.get(AutosaveStorageService.OBSERVED_FALLBACK_KEY);
+      observed.onsuccess = () => {
+        let revision: string | null;
+        try {
+          revision = this.fallbackRevision();
+        }
+        catch {
+          // IndexedDB can still accept ordinary saves when localStorage is inaccessible.
+          if(migration) {
+            handled = false;
+            return;
+          }
+          store.delete(AutosaveStorageService.OBSERVED_FALLBACK_KEY);
+          writeChanges();
+          return;
+        }
+        if(migration && revision !== migration.revision) {
+          handled = false;
+          return;
+        }
+        if(!changes.has('fhirQuestionnaire')) {
+          writeChanges();
+          return;
+        }
+        if(migration && observed.result?.revision === revision) {
+          return;
+        }
+        if(migration && observed.result === undefined && existingDraft.result !== undefined) {
+          handled = false;
+          return;
+        }
+        store.put({revision}, AutosaveStorageService.OBSERVED_FALLBACK_KEY);
+        writeChanges();
+      };
     });
   }
 
@@ -718,9 +818,13 @@ export class AutosaveStorageService implements OnDestroy {
    */
   private writeToLocalStorage(changes: Map<string, string | null>): void {
     const storage = window.localStorage;
+    const entries = new Map(changes);
+    if(entries.has('fhirQuestionnaire')) {
+      entries.set(AutosaveStorageService.FALLBACK_REVISION_KEY, crypto.getRandomValues(new Uint32Array(4)).join('-'));
+    }
     const applied: {key: string, previous: string | null, value: string | null}[] = [];
     try {
-      for(const [key, json] of changes) {
+      for(const [key, json] of entries) {
         const previous = storage.getItem(key);
         const value = json !== null && key === 'state' ? JSON.parse(json) : json;
         this.writeLocalStorageItem(storage, key, value);

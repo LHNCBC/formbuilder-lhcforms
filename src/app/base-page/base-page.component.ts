@@ -12,10 +12,10 @@ import {
 } from '@angular/core';
 import {FormService} from '../services/form.service';
 import fhir from 'fhir/r4';
-import {firstValueFrom, from, Observable, of, Subject, timeout, TimeoutError} from 'rxjs';
+import {firstValueFrom, from, merge, Observable, of, Subject, take, timeout, TimeoutError} from 'rxjs';
 import {catchError, debounceTime, distinctUntilChanged, finalize, switchMap, takeUntil} from 'rxjs/operators';
 import {MessageDlgComponent, MessageType} from '../lib/widgets/message-dlg/message-dlg.component';
-import {NgbActiveModal, NgbModal} from '@ng-bootstrap/ng-bootstrap';
+import {NgbActiveModal, NgbModal, NgbModalRef} from '@ng-bootstrap/ng-bootstrap';
 import {AutoCompleteResult} from '../lib/widgets/auto-complete/auto-complete.component';
 import {FetchService} from '../services/fetch.service';
 import {FHIRServer, FhirService} from '../services/fhir.service';
@@ -38,11 +38,16 @@ import {
   ContainedResourceVersionRecord
 } from '../services/contained-resource.service';
 import {SessionLockService} from '../services/session-lock.service';
+import {AutosaveStorageService} from '../services/autosave-storage.service';
 
 type ExportType = 'CREATE' | 'UPDATE';
 const FHIR_SAVE_TIMEOUT_SECONDS = 60;
 type SubjectTypeExportChoice = 'cancel' | 'export' | 'drop';
 type SubjectTypeImportChoice = 'cancel' | 'keep' | 'drop';
+interface HostSave {
+  questionnaire: fhir.Questionnaire;
+  warning?: NgbModalRef;
+}
 
 @Component({
   standalone: false,
@@ -81,11 +86,14 @@ export class BasePageComponent implements OnInit, OnDestroy {
   formFieldsRefreshToken = 0;
   private pauseFormFieldChanges = false;
   private exportingToServer = false;
+  private pendingHostSave?: HostSave;
+  private binaryImportWarning?: NgbModalRef;
   // Cached result of hasRestorableForm(), and the autosave revision it was computed for.
   private restorableForm = false;
   private restorableFormRevision = -1;
 
   private formService = inject(FormService);
+  private autosaveStorage = inject(AutosaveStorageService);
   private modelService = inject(SharedObjectService);
   private modalService = inject(NgbModal);
   private dataSrv = inject(FetchService);
@@ -343,8 +351,10 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * End the window-open API session. Save & Close first asks the user to confirm any restriction issues.
-   * The host window is then notified. If the notification fails, for
+   * End the window-open API session. Save & Close first asks the user to confirm any restriction issues,
+   * and then, as an export does, any contained-resource incompatibilities with the requested FHIR version.
+   * Loading a replacement questionnaire cancels a pending save so its warnings are reviewed
+   * on the next Save & Close. The host window is then notified. If the notification fails, for
    * example because the questionnaire cannot be converted to the requested FHIR version, an error dialog is
    * shown and the form builder stays open. Otherwise, the session ends, so that nothing more is sent, such as
    * a pending update of the last edit. A window opened with window.open() is closed. An embedded form builder
@@ -353,8 +363,19 @@ export class BasePageComponent implements OnInit, OnDestroy {
    * @param canceled - True for "Cancel", false for "Save & Close".
    */
   private async closeHostSession(canceled: boolean) {
-    if(!canceled && !await this.confirmRestrictionConflicts(Util.convertToQuestionnaireJSON(this.formValue))) {
-      return;
+    if(!canceled) {
+      if(this.pendingHostSave) return;
+      const save: HostSave = {questionnaire: this.formValue};
+      this.pendingHostSave = save;
+      try {
+        if(!await this.confirmRestrictionConflicts(Util.convertToQuestionnaireJSON(save.questionnaire), save) ||
+          this.pendingHostSave !== save) return;
+        if(!await this.confirmContainedResourceExport(this.formService.windowOpenerFhirVersion, save) ||
+          this.pendingHostSave !== save) return;
+      }
+      finally {
+        if(this.pendingHostSave === save) this.pendingHostSave = undefined;
+      }
     }
     this.canceledEvent = canceled;
     if(!this.notifyHostClosing(true)) {
@@ -367,10 +388,11 @@ export class BasePageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Notify changes to form.
+   * Guard the edit immediately and schedule its debounced autosave.
    * @param form - form object, a.k.a. questionnaire
    */
   notifyChange(form) {
+    this.autosaveStorage.markFormChanged();
     this.formSubject.next(form);
   }
 
@@ -410,7 +432,8 @@ export class BasePageComponent implements OnInit, OnDestroy {
    * Converts the input to internal R5. The conversion records the FHIR version each
    * contained resource came from, so later exports can warn about version mismatches.
    * After an import (confirmRestrictionImport is true), a warning is shown when contained
-   * Binaries have different values in their content and data fields.
+   * Binaries have different values in their content and data fields. A successful load
+   * invalidates any pending Save & Close for the previous questionnaire.
    * @param questionnaire - Input FHIR questionnaire to convert and load.
    * @param confirmSubjectTypeImport - Whether to ask how to handle imported subjectType values invalid in internal R5.
    * @param clearCardinalitySelections - Whether to clear choices associated with the previous Questionnaire.
@@ -445,6 +468,9 @@ export class BasePageComponent implements OnInit, OnDestroy {
     this.questionnaire = this.formService.updateFhirQuestionnaire(q);
     this.modelService.questionnaire = this.questionnaire;
     this.formValue = Object.assign({}, this.questionnaire);
+    this.pendingHostSave?.warning?.dismiss();
+    this.pendingHostSave = undefined;
+    this.binaryImportWarning?.dismiss();
     // formValue is updated in place from here on, so form-level editors can reach current items.
     this.modelService.currentQuestionnaire = this.formValue;
     this.refreshFormFields();
@@ -452,7 +478,11 @@ export class BasePageComponent implements OnInit, OnDestroy {
     if(confirmRestrictionImport === true) {
       const binaryWarning = this.containedResourceService.getConflictingBinaryContentWarning(q.contained);
       if(binaryWarning) {
-        this.formService.showMessage('Conflicting Binary content', binaryWarning, MessageType.WARNING);
+        const modal = this.formService.showMessage('Conflicting Binary content', binaryWarning, MessageType.WARNING);
+        this.binaryImportWarning = modal;
+        merge(modal.closed, modal.dismissed).pipe(take(1)).subscribe(() => {
+          this.binaryImportWarning = undefined;
+        });
       }
     }
     return true;
@@ -928,19 +958,22 @@ export class BasePageComponent implements OnInit, OnDestroy {
    * Validate restrictions throughout the questionnaire and ask whether export should
    * continue when invalid or conflicting restrictions are found, even in unopened questions.
    * @param questionnaire - Questionnaire whose restrictions are checked before export.
+   * @param hostSave - Pending Save & Close that owns this warning, when applicable.
    * @returns Promise resolving to true when no issues are found or the user chooses to export anyway,
    *   or false when the user cancels or dismisses the warning. Resolves after the warning is hidden.
    */
-  async confirmRestrictionConflicts(questionnaire: fhir.Questionnaire): Promise<boolean> {
+  async confirmRestrictionConflicts(questionnaire: fhir.Questionnaire, hostSave?: HostSave): Promise<boolean> {
     const conflicts = this.restrictionValidationService.findAllInQuestionnaire(questionnaire);
     if (!conflicts.length) return true;
     const modal = this.modalService.open(RestrictionConflictDlgComponent, {
       size: 'lg', scrollable: true, backdrop: 'static', ariaLabelledBy: 'restrictionConflictTitle'
     });
     modal.componentInstance.conflicts = conflicts;
+    if(hostSave) hostSave.warning = modal;
     // Finish removing the modal before continuing the export.
     const hidden = firstValueFrom(modal.hidden);
     const proceed = await modal.result.catch(() => false);
+    if(hostSave) hostSave.warning = undefined;
     await hidden;
     return proceed === true;
   }
@@ -950,21 +983,25 @@ export class BasePageComponent implements OnInit, OnDestroy {
    * or when contained Binary content is incompatible with the target.
    *
    * @param version - Target FHIR export version.
+   * @param hostSave - Pending Save & Close that owns this warning, when applicable. STU3
+   *   Binaries without content are then not included, because notifyWindowOpener() reports them as an error.
    * @returns Promise<boolean> - Resolves to true when no warning is needed or the user chooses to export anyway,
    *   false when the user cancels the export.
    */
-  async confirmContainedResourceExport(version: string): Promise<boolean> {
+  async confirmContainedResourceExport(version: string, hostSave?: HostSave): Promise<boolean> {
     const getWarning = () => {
       const records: ContainedResourceVersionRecord[] =
         this.containedResourceService.getVersionRecords(this.formValue);
+      const contained = this.formValue?.contained;
       return [
         this.containedResourceService.getCompatibilityWarning(records, version),
-        this.containedResourceService.getBinaryCompatibilityWarning(this.formValue?.contained, version)
+        this.containedResourceService.getBinaryCompatibilityWarning(contained, version, !hostSave)
       ].filter(Boolean).join('<hr>');
     };
     let warning = getWarning();
     while (warning) {
       const modalRef = this.modalService.open(MessageDlgComponent, {scrollable: true, size: 'lg'});
+      if(hostSave) hostSave.warning = modalRef;
       modalRef.componentInstance.options = {
         title: 'Contained resource compatibility',
         type: MessageType.WARNING,
@@ -975,7 +1012,8 @@ export class BasePageComponent implements OnInit, OnDestroy {
         ]
       };
       const proceed = await modalRef.result.catch(() => 'cancel');
-      if (proceed !== 'export') return false;
+      if(hostSave) hostSave.warning = undefined;
+      if (proceed !== 'export' || (hostSave && this.pendingHostSave !== hostSave)) return false;
 
       const currentWarning = getWarning();
       if (currentWarning === warning) return true;

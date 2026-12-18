@@ -3,7 +3,7 @@ import { SharedObjectService } from '../../../services/shared-object.service';
 import { ContainedResourceService } from '../../../services/contained-resource.service';
 import { MessageDlgOptions, MessageType } from '../message-dlg/message-dlg.component';
 import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { Subject } from 'rxjs';
+import { EMPTY, firstValueFrom, Subject } from 'rxjs';
 import type fhir from 'fhir/r4';
 
 type ResourceDialogInternals = {
@@ -192,7 +192,7 @@ describe('ResourceDlgComponent', () => {
       modalService.open.and.callFake(() => {
         const componentInstance: {options?: MessageDlgOptions} = {};
         setTimeout(() => opened.push(componentInstance.options));
-        return {componentInstance, closed: new Subject<string>()} as unknown as NgbModalRef;
+        return {componentInstance, closed: new Subject<string>(), dismissed: EMPTY} as unknown as NgbModalRef;
       });
       dialog.ngbModalService = modalService;
       dialog.matDialogRef = jasmine.createSpyObj('matDialogRef', ['close']);
@@ -220,6 +220,21 @@ describe('ResourceDlgComponent', () => {
 
       expect(opened[0].title).toBe('Fix errors');
       expect(opened[0].type).toBe(MessageType.DANGER);
+    });
+
+    it('dismisses the discard confirmation before closing the resource editor on refresh', () => {
+      const {dialog} = createDialog(true);
+      const confirmation = {componentInstance: {}, closed: new Subject(), dismissed: new Subject(), hidden: new Subject(),
+        dismiss: jasmine.createSpy('dismiss')};
+      (dialog.ngbModalService.open as jasmine.Spy).and.returnValue(confirmation);
+
+      dialog.cancel();
+      dialog.closeForRefresh();
+
+      expect(confirmation.dismiss).toHaveBeenCalledTimes(1);
+      expect(dialog.matDialogRef.close).not.toHaveBeenCalled();
+      confirmation.hidden.next(undefined);
+      expect(dialog.matDialogRef.close).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -250,7 +265,7 @@ describe('ResourceDlgComponent', () => {
           opened.push(componentInstance.options);
           closed.next(messageResult);
         });
-        return {componentInstance, closed} as unknown as NgbModalRef;
+        return {componentInstance, closed, dismissed: EMPTY, result: firstValueFrom(closed)} as unknown as NgbModalRef;
       });
       Object.assign(internals, {
         input: binary,
@@ -421,7 +436,7 @@ describe('ResourceDlgComponent', () => {
         binaryId: binary.id,
         data: {
           newResource: binary,
-          containedResources: [{resourceType: 'ValueSet', id: 'vs1'}],
+          getContainedResources: () => [{resourceType: 'ValueSet', id: 'vs1'}],
           indexInContained: -1
         }
       });
@@ -452,6 +467,22 @@ describe('ResourceDlgComponent', () => {
 
       expect(opened[0].message).toBe('Id must be unique.');
       expect(dialog.matDialogRef.close).not.toHaveBeenCalled();
+    });
+
+    it('keeps the dialog open when an id is taken after the input was validated', () => {
+      const {dialog: created} = createBinaryDialog();
+      const dialog = asNewBinaryDialog(created, {resourceType: 'Binary', id: 'photo'} as fhir.Binary);
+      let resources: fhir.Resource[] = [];
+      dialog.data.getContainedResources = () => resources;
+      dialog.onBinaryIdInput('photo');
+      expect(dialog.binaryIdError).toBe('');
+      resources = [{resourceType: 'Patient', id: 'photo'}];
+      dialog.save();
+      expect(dialog.binaryIdError).toBe('Id must be unique.');
+      expect(dialog.matDialogRef.close).not.toHaveBeenCalled();
+      dialog.onBinaryIdInput('photo-2');
+      dialog.save();
+      expect(dialog.matDialogRef.close).toHaveBeenCalledOnceWith({resourceType: 'Binary', id: 'photo-2'});
     });
 
     it('should replace the file in place, keeping the id', async () => {
@@ -514,6 +545,32 @@ describe('ResourceDlgComponent', () => {
       expect(dialog.matDialogRef.close).toHaveBeenCalledOnceWith({...binary, id: 'renamed', data: 'BA=='});
     });
 
+    it('should block an R5 download and its compatibility warning until the replacement is ready', async () => {
+      const {dialog, binary} = createBinaryDialog();
+      Object.assign(binary, {content: 'BAUG'});
+      const createUrl = spyOn(URL, 'createObjectURL').and.returnValue('blob:binary');
+      const dispatch = spyOn(HTMLAnchorElement.prototype, 'dispatchEvent').and.returnValue(true);
+      const file = new File(['new'], 'new.txt', {type: 'text/plain'});
+      let finish: (buffer: ArrayBuffer) => void;
+      spyOn(file, 'arrayBuffer').and.returnValue(new Promise<ArrayBuffer>(resolve => finish = resolve));
+      const pending = dialog.onReplacementFileSelected({target: {files: [file]}} as unknown as Event);
+
+      await dialog.downloadBinaryResource();
+      expect(dialog.ngbModalService.open).not.toHaveBeenCalled();
+      expect(createUrl).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalled();
+
+      finish(new TextEncoder().encode('new').buffer);
+      await pending;
+      await dialog.downloadBinaryResource();
+      expect(dialog.ngbModalService.open).not.toHaveBeenCalled();
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      const blob = createUrl.calls.mostRecent().args[0] as Blob;
+      expect(JSON.parse(await blob.text())).toEqual({
+        resourceType: 'Binary', id: 'logo', contentType: 'text/plain', data: btoa('new')
+      });
+    });
+
     it('should remove absence markers for replaced primitives without mutating other metadata', async () => {
       const {dialog, binary} = createBinaryDialog();
       const absence = {url: 'http://hl7.org/fhir/StructureDefinition/data-absent-reason', valueCode: 'masked'};
@@ -565,27 +622,67 @@ describe('ResourceDlgComponent', () => {
       expect(dialog.matDialogRef.close).not.toHaveBeenCalled();
     });
 
-    it('should download a FHIR Binary Resource without internal fields', async () => {
-      const {dialog} = createBinaryDialog();
+    it('should download a compatible R5 Binary without a warning or internal fields', async () => {
+      const {dialog, binary} = createBinaryDialog();
+      const metadata = {extension: [{url: 'urn:example:attachment', valueAttachment: {size: '3'}}]};
+      Object.assign(binary, {_data: metadata});
       const createUrl = spyOn(URL, 'createObjectURL').and.returnValue('blob:binary');
       const revokeUrl = spyOn(URL, 'revokeObjectURL');
       const dispatch = spyOn(HTMLAnchorElement.prototype, 'dispatchEvent').and.returnValue(true);
       dialog.binaryIdEditable = true;
       dialog.onBinaryIdInput('new-logo');
 
-      dialog.downloadBinaryResource();
+      await dialog.downloadBinaryResource();
 
+      expect(dialog.ngbModalService.open).not.toHaveBeenCalled();
       const blob = createUrl.calls.mostRecent().args[0] as Blob;
       expect(JSON.parse(await blob.text())).toEqual({
-        resourceType: 'Binary', id: 'new-logo', contentType: 'image/png', data: 'AQID'
+        resourceType: 'Binary', id: 'new-logo', contentType: 'image/png', data: 'AQID', _data: metadata
       });
       const anchor = dispatch.calls.mostRecent().object as HTMLAnchorElement;
       expect(anchor.download).toBe('new-logo.json');
       expect(anchor.href).toBe('blob:binary');
-      dialog.downloadBinaryResource();
+      await dialog.downloadBinaryResource();
       expect(revokeUrl).toHaveBeenCalledOnceWith('blob:binary');
       dialog.ngOnDestroy();
       expect(revokeUrl).toHaveBeenCalledTimes(2);
+    });
+
+    it('should cancel an R5 download after identifying STU3 signature metadata on the edited Binary', async () => {
+      const {dialog, binary, opened} = createBinaryDialog([], 'cancel');
+      Object.assign(binary, {_data: {extension: [
+        {url: 'urn:example:signature', valueSignature: {whoUri: 'urn:example:signer'}}
+      ]}});
+      dialog.binaryIdEditable = true;
+      dialog.onBinaryIdInput('new-logo');
+      const createUrl = spyOn(URL, 'createObjectURL');
+
+      await dialog.downloadBinaryResource();
+
+      expect(opened[0].type).toBe(MessageType.WARNING);
+      expect(opened[0].message).toContain('incompatible with FHIR R5');
+      expect(opened[0].message).toContain('Binary #new-logo');
+      expect(opened[0].message).toContain('_data.extension.valueSignature.whoUri');
+      expect(createUrl).not.toHaveBeenCalled();
+      expect(dialog.matDialogRef.close).not.toHaveBeenCalled();
+    });
+
+    it('should preserve conflicting Binary fields only after confirming the R5 download', async () => {
+      const {dialog, binary, opened} = createBinaryDialog([], 'download');
+      Object.assign(binary, {content: 'BAUG'});
+      const createUrl = spyOn(URL, 'createObjectURL').and.returnValue('blob:binary');
+      const dispatch = spyOn(HTMLAnchorElement.prototype, 'dispatchEvent').and.returnValue(true);
+
+      const download = dialog.downloadBinaryResource();
+      expect(createUrl).not.toHaveBeenCalled();
+      await download;
+
+      expect(opened[0].message).toContain('different values');
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      const blob = createUrl.calls.mostRecent().args[0] as Blob;
+      expect(JSON.parse(await blob.text())).toEqual({
+        resourceType: 'Binary', id: 'logo', contentType: 'image/png', data: 'AQID', content: 'BAUG'
+      });
     });
   });
 });

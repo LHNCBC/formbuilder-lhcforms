@@ -94,13 +94,16 @@
                 <span role="status">Reading replacement file...</span>
               }
               @if (binary.downloadUrl) {
-                <a class="btn btn-outline-primary binary-download" [href]="binary.downloadUrl" [attr.download]="binaryFileDownloadName"
+                <a class="btn btn-outline-primary binary-download" role="link"
+                   [class.disabled]="binaryReplacementPending" [attr.aria-disabled]="binaryReplacementPending"
+                   [attr.href]="binaryReplacementPending ? null : binary.downloadUrl" [attr.download]="binaryFileDownloadName"
                    matTooltip="Download the file in its original format.">Download</a>
               }
             }
             <button type="button" class="btn btn-outline-primary binary-resource-download"
-                    matTooltip="Download this Binary Resource as a FHIR JSON file."
-                    (click)="downloadBinaryResource()">Download as FHIR Binary Resource</button>
+                    [disabled]="binaryReplacementPending"
+                    matTooltip="Download this Binary as a FHIR R5 JSON file."
+                    (click)="downloadBinaryResource()">Download as FHIR R5 Binary</button>
           </div>
         </div>
       </div>

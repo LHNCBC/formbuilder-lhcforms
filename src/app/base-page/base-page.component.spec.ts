@@ -259,7 +259,7 @@ describe('BasePageComponent', () => {
   });
 
   it('should warn about Binaries with conflicting content and data after an import only', async () => {
-    const showMessage = spyOn(TestBed.inject(FormService), 'showMessage');
+    const showMessage = spyOn(TestBed.inject(FormService), 'showMessage').and.callThrough();
     spyOn(TestBed.inject(RestrictionImportService), 'resolve').and.callFake(async (q) => q);
     const questionnaire = {
       resourceType: 'Questionnaire', status: 'draft',
@@ -273,6 +273,27 @@ describe('BasePageComponent', () => {
     expect(showMessage).toHaveBeenCalledOnceWith(
       'Conflicting Binary content', jasmine.stringContaining('<li>Binary #b1</li>'), MessageType.WARNING
     );
+  });
+
+  it('keeps the Binary import warning on canceled refresh and dismisses it on successful refresh', async () => {
+    const show = spyOn(TestBed.inject(FormService), 'showMessage').and.callThrough();
+    const review = spyOn(TestBed.inject(RestrictionImportService), 'resolve').and.callFake(async q => q);
+    await component.setQuestionnaire({
+      resourceType: 'Questionnaire', status: 'draft',
+      contained: [{resourceType: 'Binary', id: 'asset', content: 'QQ==', data: 'Qg=='} as any]
+    });
+    const modal = show.calls.mostRecent().returnValue;
+    const dismiss = spyOn(modal, 'dismiss').and.callThrough();
+    const corrected = {resourceType: 'Questionnaire', status: 'draft', title: 'Corrected'} as const;
+
+    review.and.resolveTo(null);
+    expect(await component.setQuestionnaire(corrected)).toBeFalse();
+    expect(dismiss).not.toHaveBeenCalled();
+
+    review.and.callFake(async q => q);
+    expect(await component.setQuestionnaire(corrected)).toBeTrue();
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(show).toHaveBeenCalledTimes(1);
   });
 
   it('should clear extension cardinality selections when loading a Questionnaire', async () => {
@@ -448,7 +469,7 @@ describe('BasePageComponent', () => {
 
           const closing = component.close();
 
-          expect(confirm).toHaveBeenCalledOnceWith(conflicting);
+          expect(confirm).toHaveBeenCalledOnceWith(conflicting, jasmine.objectContaining({questionnaire: component.formValue}));
           expect(notify).not.toHaveBeenCalled();
           expect(endSession).not.toHaveBeenCalled();
           expect(closeWindow).not.toHaveBeenCalled();
@@ -479,6 +500,44 @@ describe('BasePageComponent', () => {
 
       expect(endSession).not.toHaveBeenCalled();
       expect(closeWindow).not.toHaveBeenCalled();
+    });
+
+    for (const proceed of [true, false]) {
+      it(`should ${proceed ? 'send' : 'not send'} conflicting Binaries to the host after the Save & Close warning`, async () => {
+        const binary = {resourceType: 'Binary', id: 'b1', data: 'AQID', content: 'AQIE'};
+        component.formValue = {resourceType: 'Questionnaire', status: 'draft', contained: [binary as any]};
+        spyOnProperty(component, 'openerUrl').and.returnValue('https://host.example.test');
+        const formService = TestBed.inject(FormService);
+        formService.windowOpenerFhirVersion = 'R4';
+        const notify = spyOn(formService, 'notifyWindowOpener').and.returnValue(true);
+        const endSession = spyOn(formService, 'endWindowOpenerSession');
+        spyOn(formService, 'isEmbedded').and.returnValue(true);
+        const modalRef = {componentInstance: {}, result: Promise.resolve(proceed ? 'export' : 'cancel')};
+        const open = spyOn(component['modalService'], 'open').and.returnValue(modalRef as any);
+
+        await component.close();
+
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(modalRef.componentInstance['options'].message).toContain('<li>Binary #b1</li>');
+        expect(notify.calls.count()).toBe(proceed ? 1 : 0);
+        expect(endSession.calls.count()).toBe(proceed ? 1 : 0);
+      });
+    }
+
+    it('should leave a Binary missing STU3 content to the host notification error on Save & Close', async () => {
+      component.formValue = {resourceType: 'Questionnaire', status: 'draft',
+        contained: [{resourceType: 'Binary', id: 'empty', contentType: 'text/plain'}]};
+      spyOnProperty(component, 'openerUrl').and.returnValue('https://host.example.test');
+      const formService = TestBed.inject(FormService);
+      formService.windowOpenerFhirVersion = 'STU3';
+      const notify = spyOn(formService, 'notifyWindowOpener').and.returnValue(false);
+      spyOn(formService, 'isEmbedded').and.returnValue(true);
+      const open = spyOn(component['modalService'], 'open');
+
+      await component.close();
+
+      expect(open).not.toHaveBeenCalled();
+      expect(notify).toHaveBeenCalledTimes(1);
     });
 
     it('should cancel the host session without restriction confirmation', async () => {
@@ -692,6 +751,43 @@ describe('BasePageComponent', () => {
       expect(closeSpy).not.toHaveBeenCalled();
       expect(formService.isWindowOpenerSessionEnded()).toBeTrue();
     });
+
+    for (const acceptRefresh of [true, false]) {
+      it(`should ${acceptRefresh ? 'invalidate' : 'retain'} a pending Save & Close when a host refresh is ${acceptRefresh ? 'accepted' : 'declined'}`, async () => {
+        component.formValue.contained = [{resourceType: 'Binary', id: 'asset', content: 'QQ==', data: 'Qg=='} as any];
+        formService.windowOpenerFhirVersion = 'R4';
+        spyOn(formService, 'isEmbedded').and.returnValue(true);
+        const incoming = {resourceType: 'Questionnaire', status: 'draft', title: 'Replacement'} as const;
+        spyOn(TestBed.inject(RestrictionImportService), 'resolve').and.resolveTo(acceptRefresh ? incoming : null);
+        let confirm: (choice: string) => void;
+        const warning = {
+          componentInstance: {}, result: new Promise<string>(resolve => confirm = resolve),
+          dismiss: jasmine.createSpy('dismiss')
+        };
+        const open = spyOn(component['modalService'], 'open').and.returnValue(warning as any);
+        const closing = component.close();
+        await waitForCondition(() => open.calls.any());
+
+        expect(await component.setQuestionnaire(incoming, true)).toBe(acceptRefresh);
+        // Even a confirmation already in flight must apply only to the original questionnaire.
+        confirm('export');
+        await closing;
+
+        if(acceptRefresh) {
+          expect(warning.dismiss).toHaveBeenCalledTimes(1);
+          expect(notifySpy).not.toHaveBeenCalled();
+          expect(formService.isWindowOpenerSessionEnded()).toBeFalse();
+          await component.close();
+          expect(notifySpy).toHaveBeenCalledOnceWith({type: 'closed',
+            questionnaire: jasmine.objectContaining({title: 'Replacement'})}, true);
+        }
+        else {
+          expect(warning.dismiss).not.toHaveBeenCalled();
+          expect(notifySpy).toHaveBeenCalledOnceWith({type: 'closed',
+            questionnaire: jasmine.objectContaining({title: 'Edited'})}, true);
+        }
+      });
+    }
 
     it('should send canceled to the embedding page when embedded in an iframe', async () => {
       spyOn(formService, 'isEmbedded').and.returnValue(true);

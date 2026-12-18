@@ -1,4 +1,5 @@
 import {test, expect, Page, FrameLocator} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
 
 import {MainPO} from "./po/main-po";
 import {PWUtils} from "./pw-utils";
@@ -139,6 +140,89 @@ test.describe('Embed form builder in an iframe', () => {
     await expect(page.locator('#fbFrame')).not.toBeAttached();
   });
 
+  test('should discard an open Binary edit when the host replaces the questionnaire', async ({page}) => {
+    const binary = {resourceType: 'Binary', id: 'asset', contentType: 'text/plain', data: 'QQ=='};
+    const original = {resourceType: 'Questionnaire', status: 'draft', title: 'Original form', contained: [binary]};
+    await postHostQuestionnaire(page, original);
+    await expect(titleLocator(frame)).toHaveValue(original.title);
+    await frame.getByRole('button', {name: 'Advanced fields', exact: true}).click();
+    await frame.getByRole('button', {name: 'Edit contained binary resource'}).click();
+    const editor = frame.getByRole('dialog', {name: 'Contained Resource', exact: true});
+    const fileChooser = page.waitForEvent('filechooser');
+    await editor.getByRole('button', {name: 'Replace', exact: true}).click();
+    await (await fileChooser).setFiles({name: 'replacement.txt', mimeType: 'text/plain', buffer: Buffer.from('B')});
+    await expect(editor.locator('a.binary-download')).toHaveAttribute('href', /Qg==$/);
+
+    const replacement = {...original, title: 'Refreshed form'};
+    await postHostQuestionnaire(page, replacement);
+    const notice = frame.getByRole('dialog', {name: 'Binary changes discarded'});
+    await expect(notice).toContainText('To reapply them');
+    await notice.getByRole('button', {name: 'Close', exact: true}).last().click();
+    await expect(editor).not.toBeAttached();
+    await expect(titleLocator(frame)).toHaveValue(replacement.title);
+    await expect(page.locator('#updateQ')).toContainText(replacement.title);
+
+    await frame.getByRole('button', {name: 'Export', exact: true}).click();
+    const downloading = page.waitForEvent('download');
+    await frame.getByRole('button', {name: 'Export to file in FHIR R5 format'}).click();
+    const download = await downloading;
+    const exported = JSON.parse(await readFile(await download.path(), 'utf8'));
+    expect(exported.title).toBe(replacement.title);
+    expect(exported.contained).toEqual([binary]);
+  });
+
+  test('should dismiss an obsolete Binary import warning when the host loads a corrected form', async ({page}) => {
+    const binary = {resourceType: 'Binary', id: 'asset', contentType: 'text/plain', data: 'Qg=='};
+    const original = {resourceType: 'Questionnaire', status: 'draft', title: 'Original',
+      contained: [{...binary, content: 'QQ=='}]};
+    await postHostQuestionnaire(page, original);
+    const warning = frame.getByRole('dialog', {name: 'Conflicting Binary content'});
+    await expect(warning).toContainText('Binary #asset');
+
+    await postHostQuestionnaire(page, {...original, title: 'Corrected', contained: [binary]});
+    await expect(titleLocator(frame)).toHaveValue('Corrected');
+    await expect(warning).not.toBeAttached();
+    await frame.getByRole('button', {name: 'Save & Close'}).click();
+    const {questionnaire} = await getMessage(page, 'closed');
+    expect(questionnaire.title).toBe('Corrected');
+    expect(questionnaire.contained).toEqual([binary]);
+  });
+
+  test('should require a new Save & Close when the host replaces a questionnaire during its Binary warning', async ({page}) => {
+    const original = {
+      resourceType: 'Questionnaire', status: 'draft', title: 'Original with Binary conflict',
+      meta: {profile: ['http://hl7.org/fhir/4.0/StructureDefinition/Questionnaire']},
+      contained: [{resourceType: 'Binary', id: 'asset', contentType: 'text/plain', content: 'QQ==', data: 'Qg=='}]
+    };
+    await postHostQuestionnaire(page, original);
+    const importWarning = frame.getByRole('dialog', {name: 'Conflicting Binary content'});
+    await importWarning.getByRole('button', {name: 'Close', exact: true}).last().click();
+    const save = frame.getByRole('button', {name: 'Save & Close'});
+    await save.click();
+    const binaryWarning = frame.getByRole('dialog', {name: 'Contained resource compatibility'});
+    await expect(binaryWarning).toContainText('Binary #asset');
+
+    const replacement = await PWUtils.readJSONFile('restriction-host-save-conflicts.json');
+    replacement.item[0].answerConstraint = 'optionsOrType';
+    await postHostQuestionnaire(page, replacement);
+    const review = frame.getByRole('dialog', {name: 'Review restriction issues'});
+    await review.getByRole('button', {name: 'Continue import'}).click();
+    await expect(binaryWarning).not.toBeAttached();
+    await expect(titleLocator(frame)).toHaveValue(replacement.title);
+    await expect(page.locator('#updateQ')).toContainText(replacement.title);
+    await expect(page.locator('#closedQ')).toBeEmpty();
+
+    await save.click();
+    const restrictions = frame.getByRole('dialog', {name: 'Conflicting restrictions'});
+    await expect(restrictions.locator('tbody tr')).toHaveCount(2);
+    await expect(page.locator('#closedQ')).toBeEmpty();
+    await restrictions.getByRole('button', {name: 'Export anyway'}).click();
+    const {questionnaire} = await getMessage(page, 'closed');
+    expect(questionnaire.title).toBe(replacement.title);
+    expect(questionnaire.item[0].extension).toEqual(expect.arrayContaining(replacement.item[0].extension));
+    await expect(page.locator('#fbFrame')).not.toBeAttached();
+  });
+
   for (const proceed of [false, true]) {
     test(`should ${proceed ? 'send closed only after confirming' : 'keep the host session open after canceling'} restriction warnings on Save & Close`, async ({page}) => {
       const questionnaire = await PWUtils.readJSONFile('restriction-host-save-conflicts.json');
@@ -267,6 +351,18 @@ async function messagesAfter(page: Page, type: string): Promise<string[]> {
 }
 
 /**
+ * Send a questionnaire from the test host to its current form builder through the window-open API.
+ * @param page - Host page that opened or embedded the form builder.
+ * @param questionnaire - Questionnaire offered to the active session.
+ */
+async function postHostQuestionnaire(page: Page, questionnaire: object): Promise<void> {
+  await page.evaluate(q => {
+    // @ts-ignore - fbWindow and originUrl are globals of window-open-test.html.
+    fbWindow.postMessage({type: 'initialQuestionnaire', questionnaire: q}, originUrl);
+  }, questionnaire);
+}
+
+/**
  * Get the Title field of the form builder in the given frame.
  *
  * @param frame - Frame locator of the embedded form builder.
@@ -367,6 +463,33 @@ test.describe('Open form builder in a new window', () => {
       expect(messageData.data.questionnaire.title).toBe('yyyy');
       expect(messageData.data.questionnaire.meta.profile[0]).toBe(expectedProfile);
     });
+  });
+
+  test('should continue STU3 draft updates and confirm unsupported Binary fields on Save & Close', async ({page}) => {
+    await page.getByLabel('FHIR version').selectOption('STU3');
+    const popupPromise = page.waitForEvent('popup');
+    await page.getByRole('button', {name: 'Open form builder'}).click();
+    const popup = await popupPromise;
+    const editor = new MainPO(popup);
+    await editor.loadHomePage();
+    await expect(editor.titleLocator).toHaveValue('Form loaded from window-open-test.html');
+    const securityContext = {reference: 'Patient/123', type: 'Patient'};
+    await postHostQuestionnaire(page, {
+      resourceType: 'Questionnaire', status: 'draft', title: 'Typed reference',
+      contained: [{resourceType: 'Binary', id: 'asset', data: 'QQ==', contentType: 'text/plain', securityContext}]
+    });
+    await expect(page.locator('#updateQ')).toContainText('Typed reference');
+    const save = popup.getByRole('button', {name: 'Save & Close'});
+    const warning = popup.getByRole('dialog', {name: 'Contained resource compatibility'});
+    await save.click();
+    await expect(warning).toContainText('securityContext.type');
+    await warning.getByRole('button', {name: 'Cancel'}).click();
+    await expect(page.locator('#closedQ')).toBeEmpty();
+    await save.click();
+    await warning.getByRole('button', {name: 'Export anyway'}).click().catch(PWUtils.ignorePageCloseError);
+    const {questionnaire} = await getMessage(page, 'closed');
+    expect(questionnaire.contained).toEqual([{resourceType: 'Binary', id: 'asset', content: 'QQ==',
+      contentType: 'text/plain', securityContext}]);
   });
 
   test('should send aborted if the window is closed when the questionnaire cannot be sent', async ({page}) => {

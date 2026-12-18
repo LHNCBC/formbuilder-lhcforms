@@ -43,6 +43,40 @@ describe('ContainedComponent', () => {
     expect(input.value).toBe('');
   });
 
+  for (const removedWhile of ['reading the file', 'confirming normalization']) {
+    it(`reports a resource file imported after the table was removed while ${removedWhile}`, async () => {
+      const destroy = () => {
+        component['subscriptions'] = [];
+        component.ngOnDestroy();
+      };
+      const resource = removedWhile === 'reading the file'
+        ? {resourceType: 'Patient', id: 'patient-1'}
+        : {resourceType: 'Observation', meta: {versionId: '3'}};
+      const file = new File([JSON.stringify(resource)], 'resource.json', {type: 'application/json'});
+      if (removedWhile === 'reading the file') {
+        spyOn(file, 'text').and.callFake(async () => {
+          destroy();
+          return JSON.stringify(resource);
+        });
+      }
+      else {
+        showDialog.and.callFake(() => {
+          destroy();
+          return {result: Promise.resolve('import')};
+        });
+      }
+      const input = {files: [file], value: 'resource.json'};
+
+      await component.onResourceFileSelected({target: input} as unknown as Event);
+
+      expect(addItem).not.toHaveBeenCalled();
+      expect(showDialog).toHaveBeenCalledWith(
+        jasmine.anything(), jasmine.any(String), jasmine.stringContaining('Add it again.')
+      );
+      expect(input.value).toBe('');
+    });
+  }
+
   it('asks before adding a resource that requires contained-resource normalization', async () => {
     showDialog.and.returnValue({result: Promise.resolve('import')});
     const input = {
@@ -268,6 +302,33 @@ describe('ContainedComponent', () => {
 
       expect(reset).not.toHaveBeenCalled();
     });
+
+    for(const dirty of [true, false]) {
+      it(`closes a ${dirty ? 'dirty' : 'clean'} Binary editor and rejects late saves when its table is removed`, () => {
+        const closed = new Subject<fhir.Binary>();
+        const dialog = {
+          componentInstance: {hasUnsavedBinaryChanges: dirty, closeForRefresh: jasmine.createSpy('closeForRefresh')},
+          afterClosed: () => closed
+        };
+        spyOn(component, 'openDialog').and.returnValue(dialog as any);
+        component['subscriptions'] = [];
+        component.onEditProperty(1);
+
+        component.ngOnDestroy();
+        expect(showDialog).not.toHaveBeenCalled();
+        closed.next({resourceType: 'Binary', id: 'logo', contentType: 'text/plain', data: 'QQ=='});
+
+        expect(dialog.componentInstance.closeForRefresh).toHaveBeenCalledTimes(1);
+        expect(reset).not.toHaveBeenCalled();
+        if(dirty) {
+          expect(showDialog).toHaveBeenCalledOnceWith(jasmine.anything(), 'Binary changes discarded',
+            jasmine.stringContaining('To reapply them'));
+        }
+        else {
+          expect(showDialog).not.toHaveBeenCalled();
+        }
+      });
+    }
   });
 
   it('routes Add menu actions to ValueSet creation and file upload', () => {
@@ -292,7 +353,7 @@ describe('ContainedComponent', () => {
       const existing = [{resourceType: 'Binary', id: 'logo'}];
       component['formProperty'] = {value: existing, addItem} as any;
       const openDialog = spyOn(component, 'openDialog').and.callFake((data) => ({
-        afterClosed: () => of({...data.newResource, id: 'company-logo'})
+        beforeClosed: () => of({...data.newResource, id: 'company-logo'})
       }) as any);
       const input = {
         files: [new File([new Uint8Array([1, 2, 3])], 'logo.png', {type: 'image/png'})],
@@ -306,7 +367,7 @@ describe('ContainedComponent', () => {
         newResource: jasmine.objectContaining({
           resourceType: 'Binary', id: 'logo-2', contentType: 'image/png', data: 'AQID'
         }),
-        containedResources: existing,
+        getContainedResources: jasmine.any(Function),
         indexInContained: -1
       } as any);
       expect(addItem).toHaveBeenCalledOnceWith(jasmine.objectContaining({
@@ -317,7 +378,7 @@ describe('ContainedComponent', () => {
     });
 
     it('does not add a reviewed file when the dialog is canceled', async () => {
-      spyOn(component, 'openDialog').and.returnValue({afterClosed: () => of(false)} as any);
+      spyOn(component, 'openDialog').and.returnValue({beforeClosed: () => of(false)} as any);
       const input = {
         files: [new File([new Uint8Array([1])], 'logo.png', {type: 'image/png'})],
         value: 'logo.png'
@@ -359,6 +420,45 @@ describe('ContainedComponent', () => {
         jasmine.anything(), 'Unable to add binary file', 'Invalid file name: ~logo.png'
       );
       expect(input.value).toBe('');
+    });
+
+    it('reports a file read after the table was removed and does not add it', async () => {
+      const file = new File([new Uint8Array([1])], 'logo.png', {type: 'image/png'});
+      spyOn(file, 'arrayBuffer').and.callFake(async () => {
+        component['subscriptions'] = [];
+        component.ngOnDestroy();
+        return new Uint8Array([1]).buffer;
+      });
+      const openDialog = spyOn(component, 'openDialog');
+      const input = {files: [file], value: 'logo.png'};
+
+      await component.onBinaryFileSelected({target: input} as unknown as Event);
+
+      expect(openDialog).not.toHaveBeenCalled();
+      expect(addItem).not.toHaveBeenCalled();
+      expect(showDialog).toHaveBeenCalledOnceWith(
+        jasmine.anything(), 'Unable to add binary file', jasmine.stringContaining('Add it again.')
+      );
+      expect(input.value).toBe('');
+    });
+
+    it('reports a reviewed file added after the table was removed and does not add it', async () => {
+      const closed = new Subject<any>();
+      spyOn(component, 'openDialog').and.returnValue({beforeClosed: () => closed} as any);
+      const input = {
+        files: [new File([new Uint8Array([1])], 'logo.png', {type: 'image/png'})],
+        value: 'logo.png'
+      };
+      await component.onBinaryFileSelected({target: input} as unknown as Event);
+
+      component['subscriptions'] = [];
+      component.ngOnDestroy();
+      closed.next({resourceType: 'Binary', id: 'logo', contentType: 'image/png', data: 'AQ=='});
+
+      expect(addItem).not.toHaveBeenCalled();
+      expect(showDialog).toHaveBeenCalledOnceWith(
+        jasmine.anything(), 'Unable to add binary file', jasmine.stringContaining('Add it again.')
+      );
     });
 
     it('labels the row action of a Binary as an edit action with the edit icon', () => {

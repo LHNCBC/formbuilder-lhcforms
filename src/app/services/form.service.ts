@@ -4,7 +4,7 @@
 import {DOCUMENT, inject, Injectable, SimpleChange} from '@angular/core';
 import {TreeModel, TreeNode} from '@bugsplat/angular-tree-component';
 import fhir from 'fhir/r4';
-import {NgbModal} from '@ng-bootstrap/ng-bootstrap';
+import {NgbModal, NgbModalRef} from '@ng-bootstrap/ng-bootstrap';
 import {MessageDlgComponent, MessageDlgOptions, MessageType} from '../lib/widgets/message-dlg/message-dlg.component';
 import {Observable, Subject, firstValueFrom} from 'rxjs';
 import {HttpClient, HttpErrorResponse} from '@angular/common/http';
@@ -819,6 +819,15 @@ export class FormService {
   }
 
   /**
+   * FHIR version of the questionnaires sent to the application using the window-open API.
+   *
+   * @returns The requested version, or R4 if none was requested.
+   */
+  get windowOpenerFhirVersion(): FHIR_VERSION_TYPE {
+    return this._windowOpenerFhirVersion;
+  }
+
+  /**
    * Setter
    * Set if the input is a valid version, otherwise ignore.
    */
@@ -1597,14 +1606,17 @@ export class FormService {
    * @param title - Title of dialog
    * @param message - Message to display
    * @param type - INFO | WARNING | DANGER
+   * @param options - Optional button and message settings.
+   * @returns The modal reference for callers that own the message lifetime.
    */
-  showMessage(title: string, message: string, type: MessageType = MessageType.INFO, options?: MessageDlgOptions) {
+  showMessage(title: string, message: string, type: MessageType = MessageType.INFO, options?: MessageDlgOptions): NgbModalRef {
     options = options || {};
     options.title = title || options.title;
     options.message = message || options.message;
     options.type = type || options.type;
     const modalRef = this.modalService.open(MessageDlgComponent, {scrollable: true});
     modalRef.componentInstance.options = options;
+    return modalRef;
   }
 
 

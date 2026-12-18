@@ -37,6 +37,112 @@ function isLocalReferenceField(field: string): boolean {
   return LOCAL_REFERENCE_FIELDS.has(field) || field.endsWith('Canonical');
 }
 
+/**
+ * Find known release differences in Binary metadata, including nested extensions.
+ * Only the payload is converted during export. Leave the metadata intact so the
+ * user can decide whether to export it to the requested release.
+ *
+ * @param binary - Binary in the editor's R5 representation.
+ * @param target - Requested export release.
+ * @returns Incompatible field paths and reasons, once per path across repeated elements.
+ */
+function getBinaryMetadataIssues(binary: fhir.Resource, target: 'STU3' | 'R4' | 'R5'): Map<string, string> {
+  const issues = new Map<string, string>();
+  const stu3 = target === 'STU3';
+  const r5 = target === 'R5';
+
+  /**
+   * Inspect a metadata object and its children, skipping editor state and primitive values.
+   * @param node - Current object or array.
+   * @param field - Name of the field containing the object.
+   * @param path - Path from the Binary, omitting array indices.
+   */
+  function visit(node: Record<string, any>, field: string, path: string): void {
+    if(Array.isArray(node)) {
+      node.forEach(item => visit(item, field, path));
+      return;
+    }
+    if(!node || typeof node !== 'object') return;
+
+    /**
+     * Report fields unavailable in the target, including their primitive metadata.
+     * @param names - Field names without the optional underscore prefix.
+     */
+    function unsupported(...names: string[]): void {
+      for(const key of Object.keys(node)) {
+        if(names.includes(key.replace(/^_/, ''))) issues.set(path + '.' + key, 'unsupported field');
+      }
+    }
+
+    if(stu3) {
+      if(field === 'meta' || field === 'valueMeta') unsupported('source');
+      // Limit the type check to references. Identifier.type and Signature.type are valid in STU3.
+      if(['securityContext', 'assigner', 'valueReference', 'authorReference', 'whoReference', 'onBehalfOfReference']
+        .includes(field)) {
+        unsupported('type');
+      }
+    }
+
+    if(field === 'extension') {
+      if(stu3) unsupported('valueCanonical', 'valueUrl', 'valueUuid', 'valueExpression', 'valueDosage');
+      if(!r5) unsupported('valueInteger64', 'valueCodeableReference', 'valueRatioRange', 'valueAvailability', 'valueExtendedContactDetail');
+    }
+    else if(field === 'valueSignature') {
+      if(stu3) {
+        unsupported('who', 'onBehalfOf', 'data', 'sigFormat', 'targetFormat');
+        if(!node.whoReference && !node.whoUri && !node._whoUri?.extension?.length) {
+          issues.set(path + '.whoReference or whoUri', 'required');
+        }
+      }
+      else {
+        unsupported('whoUri', 'whoReference', 'onBehalfOfUri', 'onBehalfOfReference', 'blob', 'contentType');
+        if(target === 'R4' && !node.who) issues.set(path + '.who', 'required');
+      }
+      if(!r5) {
+        if(!node.type?.length) issues.set(path + '.type', 'required');
+        if(!node.when && !node._when?.extension?.length) issues.set(path + '.when', 'required');
+      }
+    }
+    else if(field === 'valueAttachment') {
+      if(!r5) unsupported('duration', 'frames', 'height', 'pages', 'width');
+      if(node.size != null && typeof node.size !== (r5 ? 'string' : 'number')) {
+        issues.set(path + '.size', r5 ? 'expected integer64' : 'expected unsignedInt');
+      }
+    }
+    else if(field === 'valueDosage' && !stu3 && node.maxDosePerPeriod != null) {
+      if(Array.isArray(node.maxDosePerPeriod) !== r5) {
+        issues.set(path + '.maxDosePerPeriod', r5 ? 'expected an array' : 'expected a single value');
+      }
+    }
+    else if(field === 'valueExpression' && target === 'R4') {
+      if(typeof node.name === 'string' && !ContainedResourceService.ID_PATTERN.test(node.name)) {
+        issues.set(path + '.name', 'expected id');
+      }
+      if(!node.language && !node._language?.extension?.length) issues.set(path + '.language', 'required');
+    }
+
+    if(!r5 && node.comparator === 'ad') {
+      issues.set(path + '.comparator', 'code outside the quantity-comparator value set');
+    }
+    if(!r5 && field === 'repeat' && Array.isArray(node.when)) {
+      const modernTiming = stu3 && node.when.some(code =>
+        typeof code === 'string' && /^(NOON|(MORN|AFT|EVE)\.(early|late))$/.test(code));
+      if(node.when.includes('IMD') || modernTiming) {
+        issues.set(path + '.when', 'code outside the event-timing value set');
+      }
+    }
+
+    for(const [key, child] of Object.entries(node)) {
+      if(!key.startsWith('__$') && child && typeof child === 'object') {
+        visit(child, key, path ? path + '.' + key : key);
+      }
+    }
+  }
+
+  visit(binary, 'Binary', '');
+  return issues;
+}
+
 export type ContainedResourceFHIRVersion = 'STU3' | 'R4' | 'R4B' | 'R5' | 'R6';
 export type ContainedResourceVersionConfidence = 'authoritative' | 'inferred' | 'ambiguous' | 'unknown';
 
@@ -195,11 +301,11 @@ export class ContainedResourceService {
    * The id is derived from the file name and made unique among the existing resources.
    *
    * @param file - File selected by the user.
-   * @param existingResources - Resources already present in Questionnaire.contained.
+   * @param getContainedResources - Read the current resources after the file read completes.
    * @returns Binary resource with base64 data, marked as an internal R5 resource.
    * @throws Error when the file is empty or larger than MAX_BINARY_FILE_SIZE.
    */
-  async createBinaryResource(file: File, existingResources: fhir.Resource[] = []): Promise<fhir.Binary> {
+  async createBinaryResource(file: File, getContainedResources: () => fhir.Resource[] = () => []): Promise<fhir.Binary> {
     if(!file.size) {
       throw new Error(`The file "${file.name}" is empty.`);
     }
@@ -215,7 +321,7 @@ export class ContainedResourceService {
     const stem = file.name.replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9\-.]+/g, '-').slice(0, 55) || 'Binary';
     const resource: fhir.Binary = {
       resourceType: 'Binary',
-      id: this.generateUniqueId(stem, existingResources, false),
+      id: this.generateUniqueId(stem, getContainedResources(), false),
       contentType: file.type || 'application/octet-stream',
       data: AttachmentUtil.bytesToBase64(bytes)
     };
@@ -331,17 +437,34 @@ export class ContainedResourceService {
   }
 
   /**
-   * Warn about Binary fields that cannot be exported cleanly to the requested FHIR version.
+   * Warn about conflicting payloads, missing STU3 content and known metadata differences
+   * between releases. This check does not validate arbitrary extension datatypes or codes.
    * @param resources - Contained resources in the internal R5 model.
    * @param version - Requested export version.
+   * @param includeMissingContent - Include the missing-content warning for STU3. Host delivery
+   *   handles missing content as a conversion error separately.
    * @returns HTML warning fragments, or an empty string when there are no issues.
    */
-  getBinaryCompatibilityWarning(resources: fhir.Resource[] | null | undefined, version: string): string {
+  getBinaryCompatibilityWarning(resources: fhir.Resource[] | null | undefined, version: string, includeMissingContent = true): string {
     const conflicts = this.getConflictingBinaryContentWarning(resources);
-    const missingContent = this.normalizeVersion(version) === 'STU3'
-      ? this.getMissingStu3BinaryContentWarning(resources)
-      : '';
-    return [conflicts, missingContent].filter(Boolean).join('<hr>');
+    const target = this.normalizeVersion(version);
+    if(target !== 'STU3' && target !== 'R4' && target !== 'R5') return conflicts;
+
+    const issues: string[] = [];
+    for(const binary of Array.isArray(resources) ? resources : []) {
+      if(binary?.resourceType !== 'Binary') continue;
+      const paths = getBinaryMetadataIssues(binary, target);
+      if(paths.size) {
+        const id = binary.id ? ' #' + this.escapeHtml(binary.id) : '';
+        const names = Array.from(paths, ([field, reason]) => '<code>' + this.escapeHtml(field) + '</code> (' + reason + ')');
+        issues.push('<li>Binary' + id + ': ' + names.join(', ') + '</li>');
+      }
+    }
+    const unsupported = issues.length ? 'These contained Binary fields are incompatible with FHIR ' + target + '. ' +
+      'The output keeps these fields, so the receiver may reject it.<ul>' +
+      issues.join('') + '</ul>' : '';
+    const missingContent = target === 'STU3' && includeMissingContent ? this.getMissingStu3BinaryContentWarning(resources) : '';
+    return [conflicts, missingContent, unsupported].filter(Boolean).join('<hr>');
   }
 
   /**
@@ -504,7 +627,7 @@ export class ContainedResourceService {
    * ValueSets and Binaries are skipped: the answer-list ValueSets that Form Builder creates
    * and edits have the same structure in STU3, R4, and R5, and Binaries are converted to the
    * output version (see convertContainedBinaries()), so a warning would not be actionable.
-   * Binaries that cannot be converted are reported by getConflictingBinaryContentWarning().
+   * Binary field incompatibilities are reported by getBinaryCompatibilityWarning().
    *
    * @param records - Contained-resource version records.
    * @param targetVersion - Preview or export FHIR version.

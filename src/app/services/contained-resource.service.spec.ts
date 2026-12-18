@@ -279,9 +279,9 @@ describe('ContainedResourceService', () => {
         {resourceType: 'Binary', id: 'logo-2'}
       ] as fhir.Resource[];
 
-      expect((await service.createBinaryResource(makeFile('logo.svg', 'image/svg+xml', [1]), existing)).id)
+      expect((await service.createBinaryResource(makeFile('logo.svg', 'image/svg+xml', [1]), () => existing)).id)
         .toBe('logo-3');
-      const unnamed = await service.createBinaryResource(makeFile('.bin', '', [1]), existing);
+      const unnamed = await service.createBinaryResource(makeFile('.bin', '', [1]), () => existing);
       expect(unnamed.id).toBe('Binary');
       expect(unnamed.contentType).toBe('application/octet-stream');
       expect((await service.createBinaryResource(makeFile(`${'a'.repeat(80)}.mp3`, 'audio/mpeg', [1]))).id)
@@ -402,6 +402,164 @@ describe('ContainedResourceService', () => {
       expect(warning).toContain('<li>Binary #empty</li>');
       expect(warning).not.toContain('#payload');
       expect(warning).not.toContain('#extension');
+    });
+
+    it('names unsupported STU3 Binary fields including nested references and primitive metadata', () => {
+      const binary = {
+        resourceType: 'Binary', id: 'asset', contentType: 'text/plain', data: 'QQ==',
+        meta: {source: 'urn:example:source'},
+        securityContext: {reference: 'Patient/123', type: 'Patient', identifier: {
+          assigner: {reference: 'Organization/1', _type: {id: 'type-note'}}
+        }},
+        _data: {extension: [{url: 'urn:example:profile', valueCanonical: 'urn:example:definition'}]}
+      } as fhir.Binary;
+      const warning = service.getBinaryCompatibilityWarning([binary], 'STU3');
+      for(const path of ['meta.source', 'securityContext.type', 'securityContext.identifier.assigner._type',
+        '_data.extension.valueCanonical']) {
+        expect(warning).toContain('<code>' + path + '</code>');
+      }
+      expect(warning).toContain('Binary #asset');
+      for(const version of ['R4', 'R5']) {
+        expect(service.getBinaryCompatibilityWarning([binary], version)).toBe('');
+      }
+    });
+
+    it('accepts compatible references, array values and primitive extensions in STU3 Binaries', () => {
+      const binary = {
+        resourceType: 'Binary', id: 'asset', contentType: 'text/plain', data: 'QQ==',
+        meta: {profile: ['urn:example:profile'], security: [{system: 'urn:example:codes', code: 'S'}]},
+        securityContext: {reference: 'Patient/123', identifier: {type: {text: 'Record number'}}},
+        _data: {extension: [{url: 'urn:example:timing', valueTiming: {repeat: {when: ['MORN']}}}]},
+        __$fhirVersionInfo: {version: 'R4'}
+      } as fhir.Binary;
+      expect(service.getBinaryCompatibilityWarning([binary], 'STU3')).toBe('');
+    });
+
+    it('checks Attachment field support and the JSON type of size in each target release', () => {
+      const binary = (attachment: object) => ({
+        resourceType: 'Binary', id: 'asset', data: 'QQ==', contentType: 'text/plain',
+        _data: {extension: [{url: 'urn:example:recording', valueAttachment: attachment}]}
+      } as fhir.Binary);
+      const modern = binary({size: '1024', duration: 1.5});
+      const legacy = binary({size: 1024});
+      for(const version of ['R4', 'STU3']) {
+        const warning = service.getBinaryCompatibilityWarning([modern], version);
+        expect(warning).toContain('<code>_data.extension.valueAttachment.size</code>');
+        expect(warning).toContain('<code>_data.extension.valueAttachment.duration</code>');
+        expect(service.getBinaryCompatibilityWarning([legacy], version)).toBe('');
+      }
+      expect(service.getBinaryCompatibilityWarning([modern], 'R5')).toBe('');
+      expect(service.getBinaryCompatibilityWarning([legacy], 'R5')).toContain('_data.extension.valueAttachment.size');
+    });
+
+    it('checks scalar and repeating dosage fields in both directions', () => {
+      const ratio = {numerator: {value: 2}, denominator: {value: 1}};
+      const binary = (limit: object) => ({
+        resourceType: 'Binary', contentType: 'text/plain', data: 'QQ==', securityContext: {
+          reference: 'Patient/123', extension: [{url: 'urn:example:dose', valueDosage: {maxDosePerPeriod: limit}}]
+        }
+      } as fhir.Binary);
+      expect(service.getBinaryCompatibilityWarning([binary(ratio)], 'R4')).toBe('');
+      expect(service.getBinaryCompatibilityWarning([binary([ratio])], 'R5')).toBe('');
+      expect(service.getBinaryCompatibilityWarning([binary([ratio])], 'R4')).toContain('expected a single value');
+      expect(service.getBinaryCompatibilityWarning([binary(ratio)], 'R5')).toContain('expected an array');
+    });
+
+    it('checks release-specific identifiers and bound codes inside Binary extensions', () => {
+      const binary = (name: string, comparator: string, timing: string[]) => ({
+        resourceType: 'Binary', id: 'asset', contentType: 'text/plain', data: 'QQ==', _data: {
+          extension: [
+            {url: 'urn:example:expression', valueExpression: {name, language: 'text/fhirpath', expression: '1'}},
+            {url: 'urn:example:quantity', valueQuantity: {value: 1, comparator}},
+            {url: 'urn:example:timing', valueTiming: {repeat: {when: timing}}}
+          ]
+        }
+      } as fhir.Binary);
+      const modern = binary('pain_score', 'ad', ['MORN', 'IMD']);
+      expect(service.getBinaryCompatibilityWarning([modern], 'R5')).toBe('');
+      const r4 = service.getBinaryCompatibilityWarning([modern], 'R4');
+      expect(r4).toContain('valueExpression.name</code> (expected id)');
+      expect(r4).toContain('valueQuantity.comparator</code> (code outside the quantity-comparator value set)');
+      expect(r4).toContain('valueTiming.repeat.when</code> (code outside the event-timing value set)');
+      expect(service.getBinaryCompatibilityWarning([modern], 'STU3')).toContain('valueQuantity.comparator');
+      const shared = binary('pain-score', '<=', ['MORN']);
+      expect(service.getBinaryCompatibilityWarning([shared], 'R4')).toBe('');
+      expect(service.getBinaryCompatibilityWarning([shared], 'R5')).toBe('');
+    });
+
+    it('reports missing signature fields only where required and accepts primitive extensions and STU3 choices', () => {
+      const binary = (signature: object) => ({
+        resourceType: 'Binary', contentType: 'text/plain', data: 'QQ==', _data: {
+          extension: [{url: 'urn:example:signature', valueSignature: signature}]
+        }
+      } as fhir.Binary);
+      const incomplete = binary({sigFormat: 'text/plain', data: 'QQ=='});
+      expect(service.getBinaryCompatibilityWarning([incomplete], 'R5')).toBe('');
+      for(const field of ['type', 'when', 'who']) {
+        expect(service.getBinaryCompatibilityWarning([incomplete], 'R4'))
+          .toContain('valueSignature.' + field + '</code> (required)');
+      }
+      const common = {type: [{code: 'signature'}], _when: {extension: [{url: 'urn:example:time', valueBoolean: true}]}};
+      expect(service.getBinaryCompatibilityWarning([binary({...common, who: {reference: 'Practitioner/1'}})], 'R4')).toBe('');
+      expect(service.getBinaryCompatibilityWarning([binary({...common, whoUri: 'urn:example:signer'})], 'STU3')).toBe('');
+    });
+
+    it('detects STU3 signature fields in a directly uploaded Binary without a version profile', () => {
+      const signature = {
+        type: [{code: 'signature'}], when: '2025-12-01T12:00:00Z',
+        whoUri: 'urn:example:signer', onBehalfOfReference: {reference: 'Organization/1'},
+        contentType: 'text/plain', blob: 'Qg=='
+      };
+      const metadata = {extension: [{url: 'urn:example:signature', valueSignature: signature}]};
+      const binary = {resourceType: 'Binary', id: 'asset', contentType: 'text/plain', content: 'QQ==', _content: metadata};
+      const {resource, versionInfo} = service.prepareImportedResource(JSON.stringify(binary));
+
+      expect(versionInfo.version).toBeNull();
+      expect(service.getBinaryCompatibilityWarning([resource], 'STU3')).toBe('');
+      for(const version of ['R4', 'R5']) {
+        const warning = service.getBinaryCompatibilityWarning([resource], version);
+        for(const field of ['whoUri', 'onBehalfOfReference', 'contentType', 'blob']) {
+          expect(warning).toContain('_data.extension.valueSignature.' + field + '</code> (unsupported field)');
+        }
+      }
+      expect(service.convertContainedBinaries({contained: [resource]}, 'STU3').contained[0])
+        .toEqual(jasmine.objectContaining(binary));
+    });
+
+    it('checks nested modern signatures for STU3 without treating Binary.data as signature data', () => {
+      const signature = {
+        type: [{code: 'signature'}], when: '2025-12-01T12:00:00Z', who: {reference: 'Practitioner/1'},
+        onBehalfOf: {reference: 'Organization/1'}, sigFormat: 'text/plain', targetFormat: 'text/plain', data: 'Qg=='
+      };
+      const binary = {
+        resourceType: 'Binary', id: 'asset', contentType: 'text/plain', data: 'QQ==',
+        securityContext: {reference: 'Patient/1', extension: [{
+          url: 'urn:example:outer', extension: [{url: 'urn:example:signature', valueSignature: signature}]
+        }]}
+      } as fhir.Binary;
+
+      for(const version of ['R4', 'R5']) {
+        expect(service.getBinaryCompatibilityWarning([binary], version)).toBe('');
+      }
+      const warning = service.getBinaryCompatibilityWarning([binary], 'STU3');
+      for(const field of ['who', 'onBehalfOf', 'sigFormat', 'targetFormat', 'data']) {
+        expect(warning).toContain('securityContext.extension.extension.valueSignature.' + field + '</code> (unsupported field)');
+      }
+      expect(warning).not.toContain('<code>data</code>');
+    });
+
+    it('accepts an extension-only STU3 signer and warns about its primitive metadata for R5', () => {
+      const signature = {
+        type: [{code: 'signature'}], when: '2025-12-01T12:00:00Z',
+        _whoUri: {extension: [{url: 'urn:example:signer', valueString: 'Signer'}]}
+      };
+      const {resource} = service.prepareImportedResource(JSON.stringify({
+        resourceType: 'Binary', id: 'asset', contentType: 'text/plain', data: 'QQ==',
+        _data: {extension: [{url: 'urn:example:signature', valueSignature: signature}]}
+      }));
+
+      expect(service.getBinaryCompatibilityWarning([resource], 'STU3')).toBe('');
+      expect(service.getBinaryCompatibilityWarning([resource], 'R5')).toContain('valueSignature._whoUri');
     });
 
     it('builds an escaped warning listing Binaries with conflicting content and data', () => {

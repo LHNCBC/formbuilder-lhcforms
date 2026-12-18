@@ -1,4 +1,5 @@
 import {test, expect, Locator, Page} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
 import {MainPO} from './po/main-po';
 import {PWUtils} from './pw-utils';
 
@@ -30,6 +31,30 @@ async function chooseBinaryFile(page: Page, name: string, mimeType: string, buff
   await page.getByRole('button', {name: 'Add contained resource'}).click();
   await page.getByRole('button', {name: 'Upload a binary (images, audio, video etc.) from a local file...', exact: true}).click();
   await (await chooserPromise).setFiles({name, mimeType, buffer});
+}
+
+/**
+ * Pause the next Binary file read without delaying subsequent reads.
+ * @param page - Browser page containing the editor.
+ * @param fail - Whether to simulate a read error on release.
+ * @returns A function that releases the paused read.
+ */
+async function pauseNextBinaryRead(page: Page, fail = false) {
+  const release = await page.evaluateHandle((failRead) => {
+    let resume: () => void;
+    const pending = new Promise<void>(resolve => resume = resolve);
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      File.prototype.arrayBuffer = read;
+      await pending;
+      if(failRead) {
+        throw new Error('File read failed');
+      }
+      return read.call(this);
+    };
+    return resume;
+  }, fail);
+  return () => release.evaluate(resume => resume());
 }
 
 /**
@@ -173,12 +198,12 @@ test.describe('Contained Binary resources', () => {
       await expect(download).toHaveAttribute('href', `data:application/octet-stream;base64,${PNG_BASE64}`);
       await expect(download).toHaveAttribute('download', 'logo.png');
       await expect(resourceDialog.locator('.binary-replace, .binary-download, .binary-resource-download'))
-        .toHaveText(['Replace', 'Download', 'Download as FHIR Binary Resource']);
+        .toHaveText(['Replace', 'Download', 'Download as FHIR R5 Binary']);
       await expect(resourceDialog.getByRole('button', {name: 'Replace', exact: true}))
         .toHaveAccessibleDescription('Replace the file with another file, keeping the same Id.');
       await expect(download).toHaveAccessibleDescription('Download the file in its original format.');
-      await expect(resourceDialog.getByRole('button', {name: 'Download as FHIR Binary Resource', exact: true}))
-        .toHaveAccessibleDescription('Download this Binary Resource as a FHIR JSON file.');
+      await expect(resourceDialog.getByRole('button', {name: 'Download as FHIR R5 Binary', exact: true}))
+        .toHaveAccessibleDescription('Download this Binary as a FHIR R5 JSON file.');
       await download.hover();
       await expect(page.locator('.mat-mdc-tooltip')).toHaveText('Download the file in its original format.');
       await expect(resourceDialog.locator('.binary-intro')).toHaveCount(0);
@@ -305,7 +330,7 @@ test.describe('Contained Binary resources', () => {
       await expect(idInput).toHaveValue('logo-2');
       await expect(reviewDialog.locator('img.binary-preview')).toBeVisible();
       await expect(reviewDialog.locator('.binary-replace, .binary-download, .binary-resource-download'))
-        .toHaveText(['Download as FHIR Binary Resource']);
+        .toHaveText(['Download as FHIR R5 Binary']);
       await idInput.fill('logo');
       await expect(reviewDialog.locator('.binary-id-error')).toHaveText('Id must be unique.');
       const add = reviewDialog.getByRole('button', {name: 'Add', exact: true});
@@ -324,6 +349,22 @@ test.describe('Contained Binary resources', () => {
       await expect(PWUtils.getTableCell(table, 2, 2)).toHaveText('company-logo');
       const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
       expect(questionnaire.contained.map((resource) => resource.id)).toEqual(['logo', 'company-logo']);
+    });
+
+    test('assigns unique ids when two same-name Binary file reads overlap', async ({page}) => {
+      const release = await pauseNextBinaryRead(page);
+      await chooseBinaryFile(page, 'logo.txt', 'text/plain', Buffer.from('first'));
+      await addBinaryFile(page, 'logo.txt', 'text/plain', Buffer.from('second'));
+      await release();
+      const dialog = page.getByRole('dialog', {name: 'Contained Resource'});
+      await expect(dialog.getByRole('textbox', {name: 'Id'})).toHaveValue('logo-2');
+      await dialog.getByRole('button', {name: 'Add', exact: true}).click();
+      await expect(dialog).toHaveCount(0);
+      const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+      expect(questionnaire.contained.map(({id, data}) => [id, data])).toEqual([
+        ['logo', Buffer.from('second').toString('base64')],
+        ['logo-2', Buffer.from('first').toString('base64')]
+      ]);
     });
 
     test('replaces the file in place, keeping the id', async ({page}) => {
@@ -349,15 +390,54 @@ test.describe('Contained Binary resources', () => {
       ]);
     });
 
-    test('downloads the Binary as a FHIR Binary Resource', async ({page}) => {
+    for(const fail of [false, true]) {
+      test(`disables both downloads until the replacement read ${fail ? 'fails' : 'succeeds'}`, async ({page}) => {
+        await addBinaryFile(page, 'handout.txt', 'text/plain', Buffer.from('original'));
+        await getContainedTable(page).getByRole('button', {name: 'Edit contained binary resource'}).click();
+        const dialog = page.getByRole('dialog', {name: 'Contained Resource'});
+        const raw = dialog.getByRole('link', {name: 'Download', exact: true});
+        const json = dialog.getByRole('button', {name: 'Download as FHIR R5 Binary'});
+        const release = await pauseNextBinaryRead(page, fail);
+        const chooser = page.waitForEvent('filechooser');
+        await dialog.getByRole('button', {name: 'Replace', exact: true}).click();
+        await (await chooser).setFiles({name: 'new.txt', mimeType: 'text/plain', buffer: Buffer.from('updated')});
+
+        await expect(dialog.getByRole('status')).toHaveText('Reading replacement file...');
+        await expect(raw).toBeDisabled();
+        await expect(raw).not.toHaveAttribute('href');
+        await expect(json).toBeDisabled();
+
+        await release();
+        if(fail) {
+          const error = page.getByRole('dialog', {name: 'Unable to replace file'});
+          await expect(error).toContainText('File read failed');
+          await error.getByRole('button', {name: 'OK'}).click();
+        }
+        await expect(raw).toBeEnabled();
+        await expect(json).toBeEnabled();
+        const expected = Buffer.from(fail ? 'original' : 'updated');
+        const rawDownload = page.waitForEvent('download');
+        await raw.click();
+        expect(await readFile(await (await rawDownload).path())).toEqual(expected);
+
+        const jsonDownload = page.waitForEvent('download');
+        await json.click();
+        expect(JSON.parse(await readFile(await (await jsonDownload).path(), 'utf8'))).toEqual({
+          resourceType: 'Binary', id: 'handout', contentType: 'text/plain', data: expected.toString('base64')
+        });
+      });
+    }
+
+    test('downloads a compatible Binary as FHIR R5 JSON without a warning', async ({page}) => {
       await addBinaryFile(page, 'logo.png', 'image/png', PNG_BYTES);
       const resourceDialog = page.getByRole('dialog', {name: 'Contained Resource'});
       await getContainedTable(page).getByRole('button', {name: 'Edit contained binary resource'}).click();
 
       const downloadPromise = page.waitForEvent('download');
-      await resourceDialog.getByRole('button', {name: 'Download as FHIR Binary Resource', exact: true}).click();
+      await resourceDialog.getByRole('button', {name: 'Download as FHIR R5 Binary', exact: true}).click();
       const download = await downloadPromise;
 
+      await expect(page.getByRole('dialog', {name: 'FHIR R5 Binary compatibility'})).toHaveCount(0);
       expect(download.suggestedFilename()).toBe('logo.json');
       const stream = await download.createReadStream();
       const chunks: Buffer[] = [];
@@ -429,7 +509,104 @@ test.describe('Contained Binary resources', () => {
     }]);
   });
 
-  test('imports an STU3 Binary.content as Binary.data', async ({page}) => {
+  for (const typed of [true, false]) {
+    test(`exports a Binary to STU3 ${typed ? 'after warning about securityContext.type' : 'without warning for a compatible reference'}`, async ({page}) => {
+      const securityContext = typed ? {reference: 'Patient/123', type: 'Patient'} : {reference: 'Patient/123'};
+      const binary = {resourceType: 'Binary', id: 'asset', contentType: 'text/plain', securityContext};
+      await importQuestionnaire(page, {
+        resourceType: 'Questionnaire', status: 'draft', title: 'Binary reference',
+        meta: {profile: ['http://hl7.org/fhir/4.0/StructureDefinition/Questionnaire']},
+        contained: [{...binary, data: 'QQ=='}]
+      }, false);
+      await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue('Binary reference');
+      const downloading = page.waitForEvent('download');
+      await PWUtils.clickMenuBarDropdownItem(page, 'Export', 'Export to file in FHIR STU3 format');
+      if(typed) {
+        const warning = page.getByRole('dialog', {name: 'Contained resource compatibility'});
+        await expect(warning).toContainText('Binary #asset');
+        await expect(warning).toContainText('securityContext.type');
+        await warning.getByRole('button', {name: 'Export anyway'}).click();
+      }
+      const download = await downloading;
+      const questionnaire = JSON.parse(await readFile(await download.path(), 'utf8'));
+      expect(questionnaire.contained).toEqual([{...binary, content: 'QQ=='}]);
+    });
+  }
+
+  for(const version of ['R4', 'STU3']) {
+    test(`reviews R5 attachment metadata in a contained Binary before ${version} download`, async ({page}) => {
+      const attachment = {size: '1024', duration: 1.5};
+      const metadata = {extension: [{url: 'urn:example:recording', valueAttachment: attachment}]};
+      await importQuestionnaire(page, {
+        resourceType: 'Questionnaire', status: 'draft', title: 'R5 recording',
+        meta: {profile: ['http://hl7.org/fhir/5.0/StructureDefinition/Questionnaire']},
+        contained: [{resourceType: 'Binary', contentType: 'text/plain', id: 'recording', data: 'QQ==', _data: metadata}]
+      }, false);
+      await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue('R5 recording');
+      await PWUtils.clickMenuBarDropdownItem(page, 'Export', 'Export to file in FHIR ' + version + ' format');
+      const warning = page.getByRole('dialog', {name: 'Contained resource compatibility'});
+      await expect(warning).toContainText('Binary #recording');
+      await expect(warning).toContainText('valueAttachment.size');
+      await expect(warning).toContainText('valueAttachment.duration');
+      const downloading = page.waitForEvent('download');
+      await warning.getByRole('button', {name: 'Export anyway'}).click();
+      const questionnaire = JSON.parse(await readFile(await (await downloading).path(), 'utf8'));
+      const payload = version === 'STU3' ? 'content' : 'data';
+      expect(questionnaire.contained).toEqual([{resourceType: 'Binary', contentType: 'text/plain', id: 'recording',
+        [payload]: 'QQ==', ['_' + payload]: metadata}]);
+    });
+  }
+
+  test('reviews changed cardinalities in Binary extensions before R4 download', async ({page}) => {
+    const extension = [
+      {url: 'urn:example:dosage', valueDosage: {maxDosePerPeriod: [
+        {numerator: {value: 2}, denominator: {value: 1}}
+      ]}},
+      {url: 'urn:example:signature', valueSignature: {sigFormat: 'text/plain', data: 'QQ=='}}
+    ];
+    const binary = {resourceType: 'Binary', id: 'asset', contentType: 'text/plain', data: 'QQ==',
+      securityContext: {reference: 'Patient/123', extension}};
+    await importQuestionnaire(page, {
+      resourceType: 'Questionnaire', status: 'draft', title: 'R5 dosage and signature',
+      meta: {profile: ['http://hl7.org/fhir/5.0/StructureDefinition/Questionnaire']}, contained: [binary]
+    }, false);
+    await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue('R5 dosage and signature');
+    await PWUtils.clickMenuBarDropdownItem(page, 'Export', 'Export to file in FHIR R4 format');
+    const warning = page.getByRole('dialog', {name: 'Contained resource compatibility'});
+    await expect(warning).toContainText('maxDosePerPeriod (expected a single value)');
+    for(const field of ['type', 'when', 'who']) {
+      await expect(warning).toContainText('valueSignature.' + field + ' (required)');
+    }
+    const downloading = page.waitForEvent('download');
+    await warning.getByRole('button', {name: 'Export anyway'}).click();
+    const download = await downloading;
+    const questionnaire = JSON.parse(await readFile(await download.path(), 'utf8'));
+    expect(questionnaire.contained).toEqual([binary]);
+  });
+
+  test('confirms R5-only expression names and quantity comparator codes before an R4 download', async ({page}) => {
+    const metadata = {extension: [
+      {url: 'urn:example:expression', valueExpression: {name: 'pain_score', language: 'text/fhirpath', expression: '1'}},
+      {url: 'urn:example:quantity', valueQuantity: {value: 1, comparator: 'ad'}}
+    ]};
+    const binary = {resourceType: 'Binary', id: 'asset', contentType: 'text/plain', data: 'QQ==', _data: metadata};
+    await importQuestionnaire(page, {
+      resourceType: 'Questionnaire', status: 'draft', title: 'R5 expression and quantity',
+      meta: {profile: ['http://hl7.org/fhir/5.0/StructureDefinition/Questionnaire']}, contained: [binary]
+    }, false);
+    await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue('R5 expression and quantity');
+    await PWUtils.clickMenuBarDropdownItem(page, 'Export', 'Export to file in FHIR R4 format');
+    const warning = page.getByRole('dialog', {name: 'Contained resource compatibility'});
+    await expect(warning).toContainText('valueExpression.name (expected id)');
+    await expect(warning).toContainText('valueQuantity.comparator (code outside the quantity-comparator value set)');
+    const downloading = page.waitForEvent('download');
+    await warning.getByRole('button', {name: 'Export anyway'}).click();
+    const download = await downloading;
+    const questionnaire = JSON.parse(await readFile(await download.path(), 'utf8'));
+    expect(questionnaire.contained).toEqual([binary]);
+  });
+
+  test('imports STU3 Binary.content as Binary.data and downloads it as R5 without a warning', async ({page}) => {
     await importQuestionnaire(page, {
       resourceType: 'Questionnaire',
       meta: {profile: ['http://hl7.org/fhir/3.0/StructureDefinition/Questionnaire']},
@@ -445,6 +622,79 @@ test.describe('Contained Binary resources', () => {
     expect(r5.contained).toEqual([
       {resourceType: 'Binary', id: 'logo', contentType: 'image/png', data: PNG_BASE64}
     ]);
+
+    await table.getByRole('button', {name: 'Edit contained binary resource'}).click();
+    const downloading = page.waitForEvent('download');
+    await page.getByRole('button', {name: 'Download as FHIR R5 Binary', exact: true}).click();
+    const download = await downloading;
+    expect(JSON.parse(await readFile(await download.path(), 'utf8'))).toEqual(r5.contained[0]);
+  });
+
+  test('warns before downloading an R5 Binary with STU3 signature metadata', async ({page}) => {
+    const metadata = {extension: [{url: 'urn:example:signature', valueSignature: {
+      type: [{system: 'urn:iso-astm:E1762-95:2013', code: '1.2.840.10065.1.12.1.1'}],
+      when: '2025-12-01T12:00:00Z', whoUri: 'https://example.org/Practitioner/1'
+    }}]};
+    const binary = {resourceType: 'Binary', id: 'asset', contentType: 'text/plain'};
+    await importQuestionnaire(page, {
+      resourceType: 'Questionnaire', status: 'draft',
+      meta: {profile: ['http://hl7.org/fhir/3.0/StructureDefinition/Questionnaire']},
+      contained: [{...binary, content: 'QQ==', _content: metadata}]
+    });
+    await getContainedTable(page).getByRole('button', {name: 'Edit contained binary resource'}).click();
+    const downloadButton = page.getByRole('button', {name: 'Download as FHIR R5 Binary', exact: true});
+    const warning = page.getByRole('dialog', {name: 'FHIR R5 Binary compatibility'});
+    const downloads: string[] = [];
+    page.on('download', download => downloads.push(download.suggestedFilename()));
+
+    for(const name of ['Cancel', 'Close']) {
+      await downloadButton.click();
+      await expect(warning).toContainText('Binary #asset');
+      await expect(warning).toContainText('_data.extension.valueSignature.whoUri (unsupported field)');
+      await warning.getByRole('button', {name, exact: true}).click();
+      await expect(warning).toHaveCount(0);
+      await expect(downloadButton).toBeVisible();
+      expect(downloads).toEqual([]);
+    }
+
+    await downloadButton.click();
+    const downloading = page.waitForEvent('download');
+    await warning.getByRole('button', {name: 'Download anyway'}).click();
+    const download = await downloading;
+    expect(downloads).toEqual(['asset.json']);
+    expect(JSON.parse(await readFile(await download.path(), 'utf8'))).toEqual({
+      ...binary, data: 'QQ==', _data: metadata
+    });
+  });
+
+  test('preserves a modern signature and warns only when exporting the Binary to STU3', async ({page}) => {
+    const metadata = {extension: [{url: 'urn:example:signature', valueSignature: {
+      type: [{system: 'urn:iso-astm:E1762-95:2013', code: '1.2.840.10065.1.12.1.1'}],
+      when: '2025-12-01T12:00:00Z', who: {reference: 'Practitioner/1'}, sigFormat: 'text/plain', data: 'Qg=='
+    }}]};
+    const binary = {resourceType: 'Binary', id: 'asset', contentType: 'text/plain'};
+    await importQuestionnaire(page, {
+      resourceType: 'Questionnaire', status: 'draft', title: 'Signed Binary',
+      meta: {profile: ['http://hl7.org/fhir/5.0/StructureDefinition/Questionnaire']},
+      contained: [{...binary, data: 'QQ==', _data: metadata}]
+    }, false);
+    await expect(page.locator('lfb-form-fields').getByLabel('Title', {exact: true})).toHaveValue('Signed Binary');
+    const warning = page.getByRole('dialog', {name: 'Contained resource compatibility'});
+
+    for(const version of ['STU3', 'R4']) {
+      const downloading = page.waitForEvent('download');
+      await PWUtils.clickMenuBarDropdownItem(page, 'Export', 'Export to file in FHIR ' + version + ' format');
+      if(version === 'STU3') {
+        await expect(warning).toContainText('valueSignature.who (unsupported field)');
+        await expect(warning).toContainText('valueSignature.data (unsupported field)');
+        await warning.getByRole('button', {name: 'Export anyway'}).click();
+      }
+      const download = await downloading;
+      await expect(warning).toHaveCount(0);
+      const questionnaire = JSON.parse(await readFile(await download.path(), 'utf8'));
+      const field = version === 'STU3' ? 'content' : 'data';
+      expect(questionnaire.contained).toEqual([{...binary, [field]: 'QQ==', ['_' + field]: metadata}]);
+    }
   });
 
   test('previews a media type with parameters', async ({page}) => {

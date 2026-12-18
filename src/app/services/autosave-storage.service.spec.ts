@@ -31,7 +31,7 @@ describe('AutosaveStorageService', () => {
   });
 
   /**
-   * Read the stored values of the test database, bypassing the service.
+   * Read all application items (string keys) in the test database, bypassing the service.
    *
    * @returns Stored values, by key.
    */
@@ -42,7 +42,7 @@ describe('AutosaveStorageService', () => {
         .objectStore(AutosaveStorageService.STORE_NAME);
       const keys = await runRequest(store.getAllKeys());
       const values = await runRequest(store.getAll());
-      return Object.fromEntries(keys.map((key, i) => [key, values[i]]));
+      return Object.fromEntries(keys.flatMap((key, i) => typeof key === 'string' ? [[key, values[i]]] : []));
     }
     finally {
       db.close();
@@ -101,7 +101,8 @@ describe('AutosaveStorageService', () => {
   /**
    * Remove the items autosaved in localStorage by earlier versions of the app.
    */
-  const clearLegacyItems = () => LEGACY_KEYS.forEach((key) => localStorage.removeItem(key));
+  const clearLegacyItems = () => [...LEGACY_KEYS, AutosaveStorageService.FALLBACK_REVISION_KEY]
+    .forEach((key) => localStorage.removeItem(key));
 
   beforeEach(() => {
     dbName = `formbuilder-autosave-spec-${Date.now()}-${dbCount++}`;
@@ -399,6 +400,86 @@ describe('AutosaveStorageService', () => {
     LEGACY_KEYS.forEach((key) => expect(localStorage.getItem(key)).toBeNull());
   });
 
+  it('restores the last draft and its provenance across fallback and IndexedDB saves', async () => {
+    const healthy = createService();
+    await healthy.init();
+    const fallback = createService();
+    spyOn<any>(fallback, 'openWithTimeout').and.rejectWith(new DOMException('Blocked', 'InvalidStateError'));
+    spyOn(console, 'warn');
+    await fallback.init();
+    const local = {fhirQuestionnaire: {id: 'local'}, containedResourceVersions: [{id: 'local-resource'}]};
+    const indexed = {fhirQuestionnaire: {id: 'indexed'}, containedResourceVersions: [{id: 'indexed-resource'}]};
+    await fallback.setItems(local);
+    await healthy.setItems(indexed);
+
+    const restored = createService();
+    await restored.init();
+    expect(restored.get('fhirQuestionnaire')).toEqual(indexed.fhirQuestionnaire);
+    expect(restored.get('containedResourceVersions')).toEqual(indexed.containedResourceVersions);
+
+    // A later fallback save of exactly the same data is a new revision.
+    await fallback.setItems(local);
+    const reopened = createService();
+    await reopened.init();
+    expect(reopened.get('fhirQuestionnaire')).toEqual(local.fhirQuestionnaire);
+    expect(reopened.get('containedResourceVersions')).toEqual(local.containedResourceVersions);
+
+    await fallback.setItems({fhirQuestionnaire: null, containedResourceVersions: null});
+    const cleared = createService();
+    await cleared.init();
+    expect(cleared.has('fhirQuestionnaire')).toBeFalse();
+    expect(cleared.has('containedResourceVersions')).toBeFalse();
+  });
+
+  it('recognizes a legacy provenance update even when the fallback token and questionnaire are unchanged', async () => {
+    const healthy = createService();
+    await healthy.init();
+    const fallback = createService();
+    spyOn<any>(fallback, 'openWithTimeout').and.rejectWith(new DOMException('Blocked', 'InvalidStateError'));
+    spyOn(console, 'warn');
+    await fallback.init();
+    await fallback.setItems({fhirQuestionnaire: {id: 'local'}, containedResourceVersions: [{version: 'R5'}]});
+    await healthy.setItems({fhirQuestionnaire: {id: 'indexed'}, containedResourceVersions: []});
+    localStorage.setItem('containedResourceVersions', '[{"version":"R4"}]');
+
+    const restored = createService();
+    await restored.init();
+    expect(restored.get('fhirQuestionnaire')).toEqual({id: 'local'});
+    expect(restored.get('containedResourceVersions')).toEqual([{version: 'R4'}]);
+    expect(localStorage.getItem('fhirQuestionnaire')).toBeNull();
+  });
+
+  it('retains both pre-revision drafts when their save order is unknown', async () => {
+    const previous = createService();
+    await previous.init();
+    await writeDb('fhirQuestionnaire', '{"id":"indexed"}');
+    localStorage.setItem('fhirQuestionnaire', '{"id":"legacy"}');
+
+    const restored = createService();
+    await restored.init();
+    expect(restored.get('fhirQuestionnaire')).toEqual({id: 'indexed'});
+    expect(localStorage.getItem('fhirQuestionnaire')).toBe('{"id":"legacy"}');
+  });
+
+  it('reconciles a newer fallback save made while migration was committing', async () => {
+    const service = createService();
+    localStorage.setItem('fhirQuestionnaire', '{"id":"first"}');
+    const commit = service['writeToIndexedDB'].bind(service);
+    const write = spyOn<any>(service, 'writeToIndexedDB').and.callFake(async (changes, migration) => {
+      const handled = await commit(changes, migration);
+      if(write.calls.count() === 1) {
+        localStorage.setItem('fhirQuestionnaire', '{"id":"second"}');
+        localStorage.setItem('containedResourceVersions', '[{"version":"R4"}]');
+      }
+      return handled;
+    });
+
+    await service.init();
+    expect(service.get('fhirQuestionnaire')).toEqual({id: 'second'});
+    expect(service.get('containedResourceVersions')).toEqual([{version: 'R4'}]);
+    expect(localStorage.getItem('fhirQuestionnaire')).toBeNull();
+  });
+
   it('moves only the legacy items found if the questionnaire is not among them', async () => {
     const previous = createService();
     await previous.init();
@@ -628,6 +709,26 @@ describe('AutosaveStorageService', () => {
       release();
       await second;
       expect(service.hasPendingWrites).toBeFalse();
+      expect(runBeforeUnload(service).defaultPrevented).toBeFalse();
+    });
+
+    it('guards debounced edits through a failed write and until the newest edit is saved', async () => {
+      const service = createService();
+      await service.init();
+      service.markFormChanged();
+      expect(service.hasPendingWrites).toBeFalse();
+      expect(runBeforeUnload(service).defaultPrevented).toBeTrue();
+      const write = spyOn<any>(service, 'writeToIndexedDB').and.rejectWith(new Error('Write failed'));
+      await expectAsync(service.setItems({fhirQuestionnaire: {id: 'first'}})).toBeRejected();
+      expect(runBeforeUnload(service).defaultPrevented).toBeTrue();
+
+      write.and.callThrough();
+      const first = service.setItems({fhirQuestionnaire: {id: 'first'}});
+      service.markFormChanged();
+      await first;
+      await service.setItems({state: 'fl-editor'});
+      expect(runBeforeUnload(service).defaultPrevented).toBeTrue();
+      await service.setItems({fhirQuestionnaire: {id: 'second'}});
       expect(runBeforeUnload(service).defaultPrevented).toBeFalse();
     });
 

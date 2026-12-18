@@ -4,37 +4,12 @@ This project follows [Semantic Versioning](http://semver.org/).
 
 ## [12.14.0] 2026-12-17
 ### Added
-- Contained Binary resources, such as images, audio and video. The Add menu of
-  the form-level Contained resources table has an "Upload a binary" choice,
-  which adds a local file of up to 10 MB as a contained Binary.
-  - The table summary shows the size and content type.
-  - The Binary view can replace the file, keeping the id, and can edit the id
-    after a warning that references to the old id are not updated.
-  - Deleting a resource, or changing a Binary's id, is blocked while any local
-    reference refers to it, including an XHTML `src` or `href` attribute, e.g.
-    an image in a rendering-xhtml extension, in help text, or in a Narrative.
-  - `Binary.content` (STU3) is converted to `Binary.data` (R4 and R5) on import,
-    and back on STU3 export. LHC-Forms renders images only from `Binary.data`,
-    so contained images are not rendered from STU3 output.
-  - The Binary view previews images, audio and video, including content types
-    with parameters, such as `image/svg+xml; charset=utf-8`.
-  - A Binary with the same value in `content` and `data` keeps one field. A
-    Binary with different values keeps both, which is not valid FHIR, so a
-    warning is shown on import, on export, in the Preview JSON, and in the
-    Binary view. Replacing its file keeps only the new value. STU3 export
-    also warns when a Binary has no content.
-- A warning is shown when the form cannot be saved automatically in the
-  browser's storage, for example when storage is full. The last successfully
-  autosaved draft remains available to restore. A warning is also shown, once,
-  when the browser's storage is not accessible at all, e.g. when the browser
-  blocks it, unless a page that opened the form builder through the
-  window-open API receives the changes.
-- A warning on the home page while one or more other Form Builder sessions are
-  open in the same browser. All sessions save the form automatically to the
-  same place, so the saved form comes from whichever session was edited most
-  recently, and the other sessions may not show its changes. The sessions are
-  detected with the Web Locks API, or with BroadcastChannel messages where Web
-  Locks is not available, e.g. over plain HTTP other than localhost.
+- Support for uploading, previewing, editing, and downloading contained Binary
+  resources, including images, audio, and video.
+- Reference checks and FHIR version compatibility warnings for contained
+  resources.
+- Warnings when automatic saving fails or multiple Form Builder sessions are
+  open in the same browser.
 
 ### Changed
 - The form is saved automatically in the browser's IndexedDB instead of local

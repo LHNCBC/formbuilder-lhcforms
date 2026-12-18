@@ -9,7 +9,8 @@ import { MatTooltip } from '@angular/material/tooltip';
 import { ValueSetResourceComponent } from '../value-set-resource/value-set-resource.component';
 import fhir from 'fhir/r4';
 import {MessageDlgComponent, MessageDlgOptions, MessageType} from "../message-dlg/message-dlg.component";
-import {NgbModal} from "@ng-bootstrap/ng-bootstrap";
+import {NgbModal, NgbModalRef} from "@ng-bootstrap/ng-bootstrap";
+import {merge, take} from 'rxjs';
 import {hasUsageContextLocalReference} from '../usage-context/usage-context-reference.util';
 import type {UsageContextEditModel} from '../usage-context/usage-context.types';
 import {hasTemplateExtractReference} from '../template-extract/template-extract.util';
@@ -30,8 +31,8 @@ export interface ResourceData {
   indexInContained?: number;
   /** New resource to review before it is added. Used when there is no form property. */
   newResource?: fhir.Resource;
-  /** Current contained resources, used to validate the id of a new resource. */
-  containedResources?: fhir.Resource[];
+  /** Read the live table when validating the id of a new resource. */
+  getContainedResources?: () => fhir.Resource[];
 }
 /**
  * Read-only presentation of a contained Binary.
@@ -83,6 +84,7 @@ export class ResourceDlgComponent implements OnDestroy {
   /** Whether a replacement file is still being read. */
   binaryReplacementPending = false;
   private destroyed = false;
+  private messageDialog?: NgbModalRef;
   /** HTML warning when the Binary has different values in content and data, or ''. */
   binaryConflictWarning = '';
   /** Object URL of the last downloaded FHIR Binary Resource, released on the next download. */
@@ -147,10 +149,27 @@ export class ResourceDlgComponent implements OnDestroy {
     return this.binaryReplacementPending || !!this.binaryIdError;
   }
 
-  /** Ignore unfinished file reads and release the last FHIR Binary Resource download URL. */
+  /** Whether closing this dialog would discard a Binary id edit or a replacement file. */
+  get hasUnsavedBinaryChanges(): boolean {
+    return this.isBinaryIdChanged() || this.binaryReplaced || this.binaryReplacementPending;
+  }
+
+  /** Ignore unfinished file reads and release the download URL. */
   ngOnDestroy(): void {
     this.destroyed = true;
     this.revokeDownloadObjectUrl();
+  }
+
+  /** Discard the stale edit, closing any child confirmation before the Binary editor restores focus. */
+  closeForRefresh(): void {
+    this.destroyed = true;
+    if(this.messageDialog) {
+      this.messageDialog.hidden.subscribe(() => this.matDialogRef.close());
+      this.messageDialog.dismiss();
+    }
+    else {
+      this.matDialogRef.close();
+    }
   }
 
   /**
@@ -233,7 +252,7 @@ export class ResourceDlgComponent implements OnDestroy {
    */
   editBinaryId(): void {
     const id = this.containedResourceService.escapeHtml(this.originalResourceId ?? '');
-    const modalRef = this.ngbModalService.open(MessageDlgComponent, {scrollable: true});
+    const modalRef = this.openMessageDialog();
     const options: MessageDlgOptions = {
       title: 'Edit Id',
       message: `Other parts of the form may refer to this resource as #${id}, e.g. images in ` +
@@ -406,20 +425,44 @@ export class ResourceDlgComponent implements OnDestroy {
   }
 
   /**
-   * Download the Binary as a FHIR Binary Resource in JSON, with the current id and file and
-   * without Form Builder's internal __$ fields. The file is named after the id. Failures are
-   * shown in an error dialog.
+   * Download the current Binary as FHIR R5 JSON without Form Builder's internal fields.
+   * Ignore requests while a replacement is pending to avoid exporting the previous file.
+   * Ask before preserving incompatible fields in the file. Dismissing the warning cancels
+   * the download. Failures are shown in an error dialog.
    */
-  downloadBinaryResource(): void {
+  async downloadBinaryResource(): Promise<void> {
+    if(this.binaryReplacementPending) {
+      return;
+    }
+
     try {
       const resource = Util.convertContainedResourceToJSON({...this.input, id: this.binaryDownloadName});
+      const warning = this.containedResourceService.getBinaryCompatibilityWarning([resource], 'R5');
+      if(warning) {
+        const modalRef = this.openMessageDialog();
+        const options: MessageDlgOptions = {
+          title: 'FHIR R5 Binary compatibility',
+          type: MessageType.WARNING,
+          message: warning + '<p>Do you want to download this Binary anyway?</p>',
+          buttons: [
+            {label: 'Cancel', value: 'cancel'},
+            {label: 'Download anyway', value: 'download'}
+          ]
+        };
+        modalRef.componentInstance.options = options;
+        const result = await modalRef.result.catch(() => 'cancel');
+        if(result !== 'download' || this.destroyed) {
+          return;
+        }
+      }
+
       this.revokeDownloadObjectUrl();
       this.downloadObjectUrl = URL.createObjectURL(
         new Blob([JSON.stringify(resource, null, 2)], {type: 'application/json;charset=utf-8'})
       );
       const anchor = document.createElement('a');
       anchor.href = this.downloadObjectUrl;
-      anchor.download = `${this.binaryDownloadName}.json`;
+      anchor.download = `${resource.id}.json`;
       anchor.dispatchEvent(new MouseEvent('click'));
     }
     catch(error) {
@@ -468,8 +511,8 @@ export class ResourceDlgComponent implements OnDestroy {
    *   table, or from the current Questionnaire when the dialog has no form property.
    */
   private getContainedResources(): fhir.Resource[] {
-    if(Array.isArray(this.data.containedResources)) {
-      return this.data.containedResources;
+    if(this.data.getContainedResources) {
+      return this.data.getContainedResources();
     }
     const tableValue = this.data.formProperty?.parent?.value;
     return Array.isArray(tableValue)
@@ -562,13 +605,12 @@ export class ResourceDlgComponent implements OnDestroy {
    * or file was changed.
    */
   cancel() {
-    const isDirty = this.isBinaryIdChanged() || this.binaryReplaced || this.binaryReplacementPending ||
-      !!this.dlgContent.nativeElement.querySelector('.ng-dirty');
+    const isDirty = this.hasUnsavedBinaryChanges || !!this.dlgContent.nativeElement.querySelector('.ng-dirty');
     if (!isDirty) {
       this.matDialogRef.close(false);
       return;
     } else {
-      const modalRef = this.ngbModalService.open(MessageDlgComponent, {scrollable: true});
+      const modalRef = this.openMessageDialog();
       const options: MessageDlgOptions = {
         title: 'Confirm',
         message: 'Are you sure you want to discard the changes you made?',
@@ -597,7 +639,7 @@ export class ResourceDlgComponent implements OnDestroy {
    * @returns Reference to the opened message dialog.
    */
   alertErrors(message: string, title = 'Fix errors') {
-    const modalRef = this.ngbModalService.open(MessageDlgComponent, {scrollable: true});
+    const modalRef = this.openMessageDialog();
     const options: MessageDlgOptions = {
       title,
       message,
@@ -609,5 +651,15 @@ export class ResourceDlgComponent implements OnDestroy {
     };
     modalRef.componentInstance.options = options;
     return modalRef;
+  }
+
+  /** Open a message that will be dismissed if the resource editor is closed by a host refresh. */
+  private openMessageDialog(): NgbModalRef {
+    const modal = this.ngbModalService.open(MessageDlgComponent, {scrollable: true});
+    this.messageDialog = modal;
+    merge(modal.closed, modal.dismissed).pipe(take(1)).subscribe(() => {
+      if(this.messageDialog === modal) this.messageDialog = undefined;
+    });
+    return modal;
   }
 }

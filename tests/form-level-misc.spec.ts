@@ -203,6 +203,65 @@ test.describe('home page while LForms is loading', () => {
 });
 
 test.describe('autosaved form', () => {
+  for(const lastWriter of ['IndexedDB', 'legacy editor']) {
+    test(`restores the latest draft from the ${lastWriter} after a fallback save`, async ({page, context}) => {
+      await page.goto('/');
+      const mainPO = new MainPO(page);
+      await mainPO.loadFLPage();
+      const fallback = await context.newPage();
+      await fallback.addInitScript(() => Object.defineProperty(window, 'indexedDB', {
+        get() { throw new DOMException('Unavailable in this tab', 'InvalidStateError'); }
+      }));
+      await fallback.goto('/');
+      await new MainPO(fallback).assertLFormsLoaded();
+      await fallback.getByLabel('Start from scratch').click();
+      await fallback.getByRole('button', {name: 'Continue'}).click();
+      await new MainPO(fallback).titleLocator.fill('Older fallback draft');
+      await expect.poll(() => fallback.evaluate(() => JSON.parse(localStorage.getItem('fhirQuestionnaire'))?.title))
+        .toBe('Older fallback draft');
+      await mainPO.titleLocator.fill('Newer IndexedDB draft');
+      await PWUtils.waitUntilAutoSavedItemIsUpdated(page, 'fhirQuestionnaire', 'Newer IndexedDB draft');
+      if(lastWriter === 'legacy editor') {
+        await fallback.evaluate(() => {
+          const draft = JSON.parse(localStorage.getItem('fhirQuestionnaire'));
+          draft.title = 'Latest legacy edit';
+          localStorage.setItem('fhirQuestionnaire', JSON.stringify(draft));
+        });
+      }
+      await fallback.close();
+      await page.reload();
+      await mainPO.assertLFormsLoaded();
+      await page.getByLabel('Would you like to start from where you left off before?').click();
+      await page.getByRole('button', {name: 'Continue'}).click();
+      await expect(mainPO.titleLocator).toHaveValue(lastWriter === 'legacy editor' ? 'Latest legacy edit' : 'Newer IndexedDB draft');
+    });
+  }
+
+  test('guards a reload in the same browser task as an edit and restores the saved edit', async ({page}) => {
+    await page.goto('/');
+    const mainPO = new MainPO(page);
+    await mainPO.loadFLPage();
+    await mainPO.titleLocator.fill('Stored title');
+    await PWUtils.waitUntilAutoSavedItemIsUpdated(page, 'fhirQuestionnaire', 'Stored title');
+    const dialogs: string[] = [];
+    page.once('dialog', async dialog => {
+      dialogs.push(dialog.type());
+      await dialog.dismiss();
+    });
+    await mainPO.titleLocator.evaluate((input: HTMLInputElement) => {
+      input.value = 'Last edit before reload';
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+      window.location.reload();
+    });
+    await expect.poll(() => dialogs).toEqual(['beforeunload']);
+    await PWUtils.waitUntilAutoSavedItemIsUpdated(page, 'fhirQuestionnaire', 'Last edit before reload');
+    await page.reload();
+    await mainPO.assertLFormsLoaded();
+    await page.getByLabel('Would you like to start from where you left off before?').click();
+    await page.getByRole('button', {name: 'Continue'}).click();
+    await expect(mainPO.titleLocator).toHaveValue('Last edit before reload');
+  });
+
   test('moves a form autosaved in localStorage by an earlier version to IndexedDB, and restores it', async ({page}) => {
     const legacyKeys = ['fhirQuestionnaire', 'containedResourceVersions', 'state'];
     const legacyForm = {

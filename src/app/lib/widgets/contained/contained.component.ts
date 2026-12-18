@@ -10,7 +10,7 @@ import { LabelComponent } from '../label/label.component';
 import { TitleComponent } from '../title/title.component';
 import { BooleanControlledComponent } from '../boolean-controlled/boolean-controlled.component';
 import { ResourceDlgComponent, ResourceData } from '../resource-dlg/resource-dlg.component';
-import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import {MatTooltip} from "@angular/material/tooltip";
 import {IsDisabledPipe} from "../../pipes/is-disabled.pipe";
 import {MessageType} from '../message-dlg/message-dlg.component';
@@ -74,6 +74,10 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   private readonly modalService = inject(NgbModal);
   private readonly fhirService = inject(FhirService);
   private readonly sharedObjectService = inject(SharedObjectService);
+  // Set when the table is removed, e.g. when the user switches to the question editor, or another
+  // form is loaded. Its form property no longer updates the questionnaire then.
+  private destroyed = false;
+  private binaryEditDialog?: MatDialogRef<ResourceDlgComponent>;
 
   matDialogService: MatDialog = inject(MatDialog);
   faView = faEye;
@@ -106,8 +110,43 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   }
 
   /**
+   * Ng OnDestroy lifecycle hook. Record that resources read or reviewed afterwards can no
+   * longer be added. Close the Binary editor and explain any discarded changes.
+   */
+  override ngOnDestroy(): void {
+    this.destroyed = true;
+    if(this.binaryEditDialog) {
+      const editor = this.binaryEditDialog.componentInstance;
+      if(editor?.hasUnsavedBinaryChanges) {
+        // Material must restore the editor's accessibility before the notice takes focus.
+        this.binaryEditDialog.afterClosed().subscribe(() => {
+          this.dialogService.showDialog(MessageType.WARNING, 'Binary changes discarded',
+            'The form-level editor was closed or another questionnaire was loaded. ' +
+            'Your Binary changes were discarded. To reapply them, open the Binary in the current questionnaire.');
+        });
+      }
+      editor?.closeForRefresh();
+    }
+    super.ngOnDestroy();
+  }
+
+  /**
+   * Check that a resource that was read or reviewed asynchronously can still be added. The
+   * table is removed when the user switches to the question editor, or another form is loaded,
+   * e.g. while a file is read; a resource added to its form property then would be lost.
+   *
+   * @throws Error when the table was removed.
+   */
+  private assertCanAddResource(): void {
+    if(this.destroyed) {
+      throw new Error('The form-level editor was closed, or another form was loaded, before the resource ' +
+        'could be added. Add it again.');
+    }
+  }
+
+  /**
    * Override the click handler on edit button. Open the row's resource in a dialog and
-   * replace the row with the saved resource, removing fields that the dialog removed, such
+   * replace the row while its table is still active, removing fields that the dialog removed, such
    * as the STU3 content of a Binary whose file was replaced. Rebuilding the rows removes
    * the row's edit button, to which the dialog returned the focus, so the focus is moved to
    * the new button.
@@ -122,9 +161,11 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
       resourceType,
       indexInContained: index
     });
+    if(resourceType === 'Binary') this.binaryEditDialog = matDialogRef;
 
     const sub = matDialogRef.afterClosed().subscribe((resourceValue) => {
-      if (resourceValue) {
+      if(this.binaryEditDialog === matDialogRef) this.binaryEditDialog = undefined;
+      if (resourceValue && !this.destroyed) {
         const hadFocus = this.elementRef.nativeElement.contains(document.activeElement);
         // Reset the array so the row is rebuilt; setting the row object would keep fields
         // that are absent from the saved resource.
@@ -328,7 +369,9 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   /**
    * Read a selected local file, such as an image, audio or video, into a new contained
    * Binary with a unique default id, and open it for review. The user can change the id
-   * there; the Binary is added only when the dialog is closed with Add.
+   * there; the Binary is added only when the dialog is closed with Add. If the table is
+   * removed before then, e.g. when the user switches to the question editor while the file
+   * is read, an error is shown instead, because the Binary cannot be added.
    *
    * @param event - Change event emitted by the temporary file input.
    */
@@ -345,16 +388,24 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
         this.showImportError(`Invalid file name: ${file.name || ''}`, 'Unable to add binary file');
         return;
       }
-      const containedResources = this.formProperty.value || [];
-      const binary = await this.containedResourceService.createBinaryResource(selectedFile, containedResources);
+      const getContainedResources = () => this.formProperty.value || [];
+      const binary = await this.containedResourceService.createBinaryResource(selectedFile, getContainedResources);
+      this.assertCanAddResource();
       this.openDialog({
         resourceType: 'Binary',
         newResource: binary,
-        containedResources,
+        getContainedResources,
         indexInContained: -1
-      }).afterClosed().subscribe((resourceValue) => {
+      }).beforeClosed().subscribe((resourceValue) => {
+        // Commit the validated id before another dialog can save during the closing animation.
         if(resourceValue) {
-          this.formProperty.addItem(resourceValue);
+          try {
+            this.assertCanAddResource();
+            this.formProperty.addItem(resourceValue);
+          }
+          catch(error) {
+            this.showImportError(error instanceof Error ? error.message : String(error), 'Unable to add binary file');
+          }
         }
       });
     }
@@ -451,13 +502,15 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
    * @param input - JSON file contents or a resource read from a FHIR server.
    * @param contentType - Browser-provided file MIME type, when available.
    * @param serverVersion - Known version of the source FHIR server, when applicable.
-   * @throws Error when the resource is invalid, or its id is used by a resource of another type.
+   * @throws Error when the resource is invalid, or its id is used by a resource of another type, or when the
+   *   table was removed while the resource was read or confirmed (see assertCanAddResource()).
    */
   private async importResource(
     input: string | fhir.Resource,
     contentType = '',
     serverVersion?: string
   ): Promise<void> {
+    this.assertCanAddResource();
     const existingResources: fhir.Resource[] = this.formProperty.value || [];
     let replaceIndex = -1;
     let prepared: PreparedContainedResource;
@@ -493,6 +546,7 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
     if(!await this.confirmNormalization(prepared)) {
       return;
     }
+    this.assertCanAddResource();
     if(replaceIndex < 0) {
       this.formProperty.addItem(prepared.resource);
     }
