@@ -108,7 +108,12 @@ export class AnswerOptionComponent extends TableComponent implements AfterViewIn
      });
     this.subscriptions.push(sub);
 
-    const repeatProp = this.formProperty.findRoot().getProperty('repeats');
+    // The reference icons depend on the item's linkId even when the answer options stay the same.
+    const root = this.formProperty.findRoot();
+    sub = root.getProperty('linkId').valueChanges.subscribe(() => this.cdr.markForCheck());
+    this.subscriptions.push(sub);
+
+    const repeatProp = root.getProperty('repeats');
     sub = repeatProp.valueChanges.subscribe((isRepeating) => {
       if(this.formService.loading) {
         return;
