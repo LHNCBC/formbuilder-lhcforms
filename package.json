@@ -12,7 +12,7 @@
     "@lhncbc/ngx-schema-form": {
       "origin": "git@lhc-git.nlm.nih.gov:lfor/lhncbc-ngx-schema-form.git",
       "branch": "LF-3793-ngx-upgrade-to-ng22",
-      "commit": "0cb2b7c8e6d2acf5869c77a02fe546409c956c9e"
+      "commit": "9aaafb3b0f1c261bd27cec0ee1ba96d7e02ae34f"
     }
   },
   "scripts": {
@@ -58,7 +58,7 @@
     "@fortawesome/free-solid-svg-icons": "^7.1.0",
     "@fullcalendar/core": "^6.1.15",
     "@lhncbc/expression-editor": "~6.0.0",
-    "@lhncbc/ngx-schema-form": "file:vendor/lhncbc-ngx-schema-form-2.14.2-forked-LF-3793-ngx-upgrade-to-ng22-0cb2b7c.tgz",
+    "@lhncbc/ngx-schema-form": "file:vendor/lhncbc-ngx-schema-form-2.14.2-forked-LF-3793-ngx-upgrade-to-ng22-9aaafb3.tgz",
     "@ng-bootstrap/ng-bootstrap": "~21.0.0",
     "@types/fhir": "^0.0.36",
     "@types/json5": "^2.2.0",
