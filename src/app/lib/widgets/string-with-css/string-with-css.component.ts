@@ -59,7 +59,9 @@ export class StringWithCssComponent extends StringComponent implements OnInit, A
     }));
   }
 
-  /** Read the current CSS and XHTML values without writing a model change back to the form. */
+  /** Read the current CSS and XHTML values without writing a model change back to the form.
+   * @param element - The FHIR element containing the extensions.
+   */
   private readRenderingExtensions(element: fhir.Element): void {
     this.elementTypeField = element;
     for (const url of [EXTENSION_URL_RENDERING_STYLE, EXTENSION_URL_RENDERING_XHTML]) {

@@ -62,7 +62,9 @@ export class RestrictionConflictDlgComponent {
   activeModal = inject(NgbActiveModal);
   private readonly conflictList = signal<QuestionnaireRestrictionIssue[]>([]);
 
-  /** Issues shown in the dialog and its table. */
+  /** Issues shown in the dialog and its table.
+   * @returns The list of conflicts.
+   */
   get conflicts(): QuestionnaireRestrictionIssue[] {
     return this.conflictList();
   }

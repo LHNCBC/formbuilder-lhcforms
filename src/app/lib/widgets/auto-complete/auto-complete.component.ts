@@ -80,7 +80,9 @@ export class AutoCompleteComponent implements AfterViewInit, OnChanges, OnDestro
     this.elId = 'lfb-auto-complete-' + AutoCompleteComponent._serialNumber++;
   }
 
-  /** Apply incoming options or coding values after the autocomplete has been initialized. */
+  /** Apply incoming options or coding values after the autocomplete has been initialized.
+   * @param changes - The changed properties.
+   */
   ngOnChanges(changes: SimpleChanges) {
     if (!this.autoComp) {
       return;
