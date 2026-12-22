@@ -3,7 +3,7 @@ import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { TableAddMenuItem, TableComponent } from '../table/table.component';
 import { FontAwesomeModule } from '@fortawesome/angular-fontawesome';
-import { NgbModal, NgbModule } from '@ng-bootstrap/ng-bootstrap';
+import { NgbModal, NgbModalRef, NgbModule } from '@ng-bootstrap/ng-bootstrap';
 import {ArrayProperty, SchemaFormModule} from '@lhncbc/ngx-schema-form';
 import { AppFormElementComponent } from '../form-element/form-element.component';
 import { LabelComponent } from '../label/label.component';
@@ -26,10 +26,7 @@ import {SharedObjectService} from '../../../services/shared-object.service';
 import {Util} from '../../util';
 import {faEye} from '@fortawesome/free-solid-svg-icons';
 import {FhirServersDlgComponent} from '../fhir-servers-dlg/fhir-servers-dlg.component';
-import {
-  FhirResourceSelection,
-  FhirSearchDlgComponent
-} from '../fhir-search-dlg/fhir-search-dlg.component';
+import {FhirSearchDlgComponent} from '../fhir-search-dlg/fhir-search-dlg.component';
 import {FhirService} from '../../../services/fhir.service';
 import {firstValueFrom, take} from 'rxjs';
 import fhir from 'fhir/r4';
@@ -78,6 +75,7 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   // form is loaded. Its form property no longer updates the questionnaire then.
   private destroyed = false;
   private editor?: MatDialogRef<ResourceDlgComponent>;
+  private serverDialog?: NgbModalRef;
 
   matDialogService: MatDialog = inject(MatDialog);
   faView = faEye;
@@ -116,10 +114,12 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
 
   /**
    * Ng OnDestroy lifecycle hook. Record that resources read or reviewed afterwards can no
-   * longer be added. Close the Binary editor and explain any discarded changes.
+   * longer be added. Cancel a pending server import, close the Binary editor and
+   * explain any discarded Binary changes.
    */
   override ngOnDestroy(): void {
     this.destroyed = true;
+    this.serverDialog?.dismiss();
     const editor = this.editor?.componentInstance;
     if(editor?.resourceType === 'Binary') {
       if(editor.hasUnsavedBinaryChanges) {
@@ -441,41 +441,41 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
    * Select a FHIR server and import one searched resource into Questionnaire.contained.
    * The server dialogs change the shared FHIR server, which is also where the questionnaire
    * is saved, so the original server is restored afterwards, whether or not a resource
-   * was imported. Keep the table locked through the server read and any import confirmations.
+   * was imported. The search dialog returns the full resource. Keep the table locked
+   * until the dialog has closed and any import confirmations have finished.
    */
   private async importResourceFromFHIRServer(): Promise<void> {
     if(this.operationPending) return;
     const originalServer = this.fhirService.getFhirServer();
     this.pendingActionMessage = 'Importing resource from FHIR server...';
     try {
-      const serverSelected = await this.modalService
-        .open(FhirServersDlgComponent, {size: 'lg'})
-        .result
-        .catch(() => false);
-      if(!serverSelected) {
+      this.serverDialog = this.modalService.open(FhirServersDlgComponent, {size: 'lg'});
+      const serverSelected = await this.serverDialog.result.catch(() => false);
+      if(!serverSelected || this.destroyed) {
         return;
       }
 
-      const searchModal = this.modalService.open(FhirSearchDlgComponent, {
+      this.serverDialog = this.modalService.open(FhirSearchDlgComponent, {
         size: 'lg',
         scrollable: true
       });
-      searchModal.componentInstance.configureForContainedResourceImport();
-      const selection = await searchModal.result.catch(() => false) as FhirResourceSelection | false;
-      if(!selection) {
+      this.serverDialog.componentInstance.configureForContainedResourceImport();
+      const hidden = firstValueFrom(this.serverDialog.hidden);
+      const resource: fhir.Resource | false = await this.serverDialog.result.catch(() => false);
+      this.serverDialog = undefined;
+      // Wait for the search dialog to leave the DOM before opening an import confirmation.
+      await hidden;
+      if(!resource || this.destroyed) {
         return;
       }
 
-      const sourceVersion = this.fhirService.getFhirServer().version;
-      const resource = await firstValueFrom(
-        this.fhirService.readResource(selection.resourceType, selection.id)
-      );
-      await this.importResource(resource, '', sourceVersion);
+      await this.importResource(resource, '', this.fhirService.getFhirServer().version);
     }
     catch(error) {
       this.showImportError(error instanceof Error ? error.message : String(error));
     }
     finally {
+      this.serverDialog = undefined;
       this.pendingActionMessage = '';
       if(this.fhirService.getFhirServer() !== originalServer) {
         this.fhirService.setFhirServer(originalServer);

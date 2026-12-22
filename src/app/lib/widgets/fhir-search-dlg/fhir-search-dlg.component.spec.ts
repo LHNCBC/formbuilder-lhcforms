@@ -7,6 +7,7 @@ import {
   tick
 } from '@angular/core/testing';
 
+import {NgbActiveModal} from '@ng-bootstrap/ng-bootstrap';
 import { FhirSearchDlgComponent } from './fhir-search-dlg.component';
 import {CommonTestingModule} from '../../../testing/common-testing.module';
 import {TestUtil} from '../../../testing/util';
@@ -109,7 +110,17 @@ describe('FhirSearchDlgComponent', () => {
     expect(component.canSearch()).toBeTrue();
   }));
 
-  it('should search and return a type-qualified contained-resource selection', fakeAsync(() => {
+  it('returns just the id for a Questionnaire import without starting a contained-resource read', () => {
+    const read = spyOn(component.fhirService, 'readResource');
+    const close = spyOn(TestBed.inject(NgbActiveModal), 'close');
+
+    component.selectResource({resourceType: 'Questionnaire', id: 'form'});
+
+    expect(read).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledOnceWith('form');
+  });
+
+  it('waits for the full contained resource and ignores duplicate selections during the read', fakeAsync(() => {
     spyOn(component.fhirService, 'getResourceCapabilities').and.returnValue(of([{
       resourceType: 'Practitioner',
       searchParameters: contentAndIdParameters
@@ -128,7 +139,9 @@ describe('FhirSearchDlgComponent', () => {
     const searchSpy = spyOn(component.fhirService, 'searchResources')
       .withArgs('Practitioner', 'Jane', '_content', {_count: 20}, 'string')
       .and.returnValue(of(bundle));
-    const closeSpy = spyOn(component, 'close');
+    const response = new Subject<any>();
+    const read = spyOn(component.fhirService, 'readResource').and.returnValue(response);
+    const closeSpy = spyOn(TestBed.inject(NgbActiveModal), 'close');
 
     component.configureForContainedResourceImport();
     component.onResourceTypeChange('Practitioner');
@@ -142,9 +155,63 @@ describe('FhirSearchDlgComponent', () => {
     expect(component.getResourceDisplay(component.resources[0])).toBe('Jane Roe');
 
     component.selectResource(component.resources[0]);
+    component.selectResource(component.resources[0]);
+    fixture.detectChanges();
 
-    expect(closeSpy).toHaveBeenCalledWith({resourceType: 'Practitioner', id: 'p2'});
+    expect(read).toHaveBeenCalledOnceWith('Practitioner', 'p2');
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(component.readingResource).toBeTrue();
+    expect(searchButton.disabled).toBeTrue();
+    expect(fixture.nativeElement.querySelector('.result-item').disabled).toBeTrue();
+
+    const fullResource = {...bundle.entry[0].resource, active: false};
+    response.next(fullResource);
+    expect(closeSpy).toHaveBeenCalledOnceWith(fullResource);
+    expect(response.observed).toBeFalse();
   }));
+
+  it('preserves the search on timeout and allows retry without accepting a late response', fakeAsync(() => {
+    const search = startPendingPractitionerSearch();
+    const practitioner = {resourceType: 'Practitioner', id: 'p2'};
+    search.next({resourceType: 'Bundle', type: 'searchset', entry: [{resource: practitioner}]});
+    search.complete();
+    const stalled = new Subject<any>();
+    const read = spyOn(component.fhirService, 'readResource').and.returnValues(stalled, of({...practitioner, active: true}));
+    const close = spyOn(TestBed.inject(NgbActiveModal), 'close');
+
+    component.selectResource(component.resources[0]);
+    tick(59999);
+    expect(component.readingResource).toBeTrue();
+    tick(1);
+    expect(component.readingResource).toBeFalse();
+    expect(stalled.observed).toBeFalse();
+    expect(component.readError.message).toContain('60 seconds');
+    expect(component.inputTerm).toBe('Jane');
+    expect(component.resources).toEqual([practitioner]);
+    expect(component.canSearch()).toBeTrue();
+    stalled.next({...practitioner, active: false});
+    expect(close).not.toHaveBeenCalled();
+
+    fixture.detectChanges();
+    TestUtil.click(TestUtil.withButtonText(fixture.debugElement, 'Retry').nativeElement);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(component.readError).toBeUndefined();
+    expect(close).toHaveBeenCalledOnceWith({...practitioner, active: true});
+  }));
+
+  it('cancels a pending contained-resource read when the modal is destroyed', () => {
+    const response = new Subject<any>();
+    spyOn(component.fhirService, 'readResource').and.returnValue(response);
+    const close = spyOn(TestBed.inject(NgbActiveModal), 'close');
+    component.mode = 'contained-resource';
+    component.selectResource({resourceType: 'Practitioner', id: 'p2'});
+    expect(response.observed).toBeTrue();
+
+    fixture.destroy();
+    expect(response.observed).toBeFalse();
+    response.next({resourceType: 'Practitioner', id: 'p2'});
+    expect(close).not.toHaveBeenCalled();
+  });
 
   [
     {

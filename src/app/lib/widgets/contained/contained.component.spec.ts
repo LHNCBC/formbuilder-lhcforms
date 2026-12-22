@@ -225,26 +225,25 @@ describe('ContainedComponent', () => {
       {result: Promise.resolve(true)},
       {
         componentInstance: {configureForContainedResourceImport: configureSearch},
-        result: Promise.resolve({resourceType: 'Practitioner', id: 'p2'})
+        hidden: of(undefined),
+        result: Promise.resolve({
+          resourceType: 'Practitioner',
+          id: 'p2',
+          meta: {lastUpdated: '2026-09-02T12:00:00Z'},
+          active: true
+        })
       }
     );
     Object.defineProperty(component, 'modalService', {value: {open}});
     const server = {version: 'R4'};
-    Object.defineProperty(component, 'fhirService', {value: {
-      getFhirServer: () => server,
-      readResource: () => of({
-        resourceType: 'Practitioner',
-        id: 'p2',
-        meta: {lastUpdated: '2026-09-02T12:00:00Z'},
-        active: true
-      })
-    }});
+    Object.defineProperty(component, 'fhirService', {value: {getFhirServer: () => server}});
 
     await component['importResourceFromFHIRServer']();
 
     expect(configureSearch).toHaveBeenCalled();
     expect(addItem).toHaveBeenCalledTimes(1);
     const imported = addItem.calls.mostRecent().args[0];
+    expect(imported.active).toBeTrue();
     expect(imported.meta).toBeUndefined();
     expect(component['containedResourceService'].getVersionInfo(imported)).toEqual({
       version: 'R4',
@@ -911,8 +910,7 @@ describe('ContainedComponent', () => {
       setFhirServer = jasmine.createSpy('setFhirServer').and.callFake((server) => currentServer = server);
       Object.defineProperty(component, 'fhirService', {value: {
         getFhirServer: () => currentServer,
-        setFhirServer,
-        readResource: () => of({resourceType: 'Practitioner', id: 'p2', active: true})
+        setFhirServer
       }});
     });
 
@@ -927,7 +925,7 @@ describe('ContainedComponent', () => {
           currentServer = importServer;
           return result;
         })},
-        {componentInstance: {configureForContainedResourceImport: () => {}}, result: selection}
+        {componentInstance: {configureForContainedResourceImport: () => {}}, hidden: of(undefined), result: selection}
       );
       Object.defineProperty(component, 'modalService', {value: {open}});
     }
@@ -951,6 +949,30 @@ describe('ContainedComponent', () => {
 
       expect(addItem).not.toHaveBeenCalled();
       expect(setFhirServer).toHaveBeenCalledOnceWith(originalServer);
+      expect(component.pendingActionMessage).toBe('');
+    });
+
+    it('dismisses the pending search and restores the server if the host replaces the form', async () => {
+      let started: () => void;
+      const searching = new Promise<void>(resolve => started = resolve);
+      let dismiss: () => void;
+      const result = new Promise<void>((_, reject) => dismiss = () => reject('dismissed'));
+      const open = jasmine.createSpy('open').and.returnValues(
+        {result: Promise.resolve(true)},
+        {componentInstance: {configureForContainedResourceImport: started}, result, dismiss, hidden: of(undefined)}
+      );
+      Object.defineProperty(component, 'modalService', {value: {open}});
+      component['subscriptions'] = [];
+
+      const pending = component['importResourceFromFHIRServer']();
+      await searching;
+      currentServer = importServer;
+      component.ngOnDestroy();
+      await pending;
+
+      expect(addItem).not.toHaveBeenCalled();
+      expect(showDialog).not.toHaveBeenCalled();
+      expect(currentServer).toBe(originalServer);
       expect(component.pendingActionMessage).toBe('');
     });
 

@@ -114,7 +114,7 @@ describe('FhirService', () => {
   it('should read a type-neutral resource without version conversion', (done) => {
     const patient = {resourceType: 'Patient', id: 'patient-1', active: true} as fhir.Patient;
     const reqSpy = spyOn(service.getSmartClient(), 'request')
-      .withArgs({url: 'Patient/patient-1?_format=application/fhir+json'})
+      .withArgs({url: 'Patient/patient-1?_format=application/fhir+json', signal: jasmine.any(AbortSignal)})
       .and.returnValue(Promise.resolve(patient));
 
     service.readResource('Patient', 'patient-1').subscribe({next: (resource) => {
@@ -122,6 +122,21 @@ describe('FhirService', () => {
       expect(resource).toBe(patient);
       done();
     }, error: done.fail});
+  });
+
+  it('aborts only the unsubscribed resource read', () => {
+    const request = spyOn(service.getSmartClient(), 'request').and.returnValue(new Promise(() => {}));
+    const read = service.readResource('Patient', 'patient-1');
+    expect(request).not.toHaveBeenCalled();
+    const firstRead = read.subscribe();
+    const secondRead = read.subscribe();
+    const signals = request.calls.allArgs().map(([options]) => (options as RequestOptions).signal);
+
+    firstRead.unsubscribe();
+    expect(signals[0].aborted).toBeTrue();
+    expect(signals[1].aborted).toBeFalse();
+    secondRead.unsubscribe();
+    expect(signals[1].aborted).toBeTrue();
   });
 
   it('should search()', (done) => {

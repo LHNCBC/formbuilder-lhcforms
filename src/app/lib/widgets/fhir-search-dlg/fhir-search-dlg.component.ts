@@ -1,4 +1,4 @@
-import {Component, inject, ViewChild} from '@angular/core';
+import {Component, ElementRef, inject, OnDestroy, ViewChild} from '@angular/core';
 import {
   FhirService,
   FHIRResourceCapability,
@@ -7,17 +7,19 @@ import {
 import {NgbActiveModal, NgbTooltipModule, NgbTypeahead} from '@ng-bootstrap/ng-bootstrap';
 import fhir from 'fhir/r4';
 import {fhirPrimitives} from '../../../fhir';
-import {BehaviorSubject, merge, Observable, ObservableInput, of, Subject} from 'rxjs';
+import {BehaviorSubject, merge, Observable, ObservableInput, of, Subject, TimeoutError} from 'rxjs';
 import {
   catchError,
   debounceTime,
   distinctUntilChanged,
   filter,
   finalize,
+  first,
   map,
   switchMap,
   takeUntil,
-  tap
+  tap,
+  timeout
 } from 'rxjs/operators';
 import { faInfoCircle, faExclamationTriangle } from '@fortawesome/free-solid-svg-icons';
 import {FHIR_VERSION_TYPE} from "../../util";
@@ -43,10 +45,7 @@ export interface SearchField {
   type?: string;
 }
 
-export interface FhirResourceSelection {
-  resourceType: string;
-  id: string;
-}
+const RESOURCE_READ_TIMEOUT_SECONDS = 60;
 
 export type FhirSearchMode = 'questionnaire' | 'contained-resource';
 @Component({
@@ -67,7 +66,7 @@ export type FhirSearchMode = 'questionnaire' | 'contained-resource';
   ],
   templateUrl: 'fhir-search-dlg.component.html'
 })
-export class FhirSearchDlgComponent {
+export class FhirSearchDlgComponent implements OnDestroy {
   private activeModal = inject(NgbActiveModal);
 
 
@@ -91,6 +90,17 @@ export class FhirSearchDlgComponent {
   resourceTypes: string[] = [];
   capabilityLoading = false;
   capabilityError = '';
+  readingResource = false;
+  readError?: {message: string, resource: fhir.Resource};
+
+  /**
+   * Keep keyboard focus inside the modal when the selected row becomes disabled
+   * or the pending read ends in an error. Escape is handled by the modal window.
+   * @param button - The visible Cancel or Retry button, if present.
+   */
+  @ViewChild('readAction') set readAction(button: ElementRef<HTMLButtonElement> | undefined) {
+    button?.nativeElement.focus();
+  }
 
   // The resource type typeahead lists every type on focus or click, not only after typing.
   @ViewChild('resourceTypeTypeahead') resourceTypeTypeahead: NgbTypeahead;
@@ -151,7 +161,7 @@ export class FhirSearchDlgComponent {
   private readonly idSearchField: SearchField =
     {field: '_id', display: 'Resource ID', searchFieldPlaceholder: 'Search resource ID', type: 'token'};
 
-  // Emits when the resource type or server changes, to cancel pending requests.
+  // Cancel outstanding reads and searches when their context changes or the dialog closes.
   private readonly _contextChange$ = new Subject<void>();
 
   // Search fields last built for a resource type and capability list. The template binds
@@ -186,6 +196,7 @@ export class FhirSearchDlgComponent {
     this._search$.pipe(
       tap(() => {
         this.searchError = null;
+        this.readError = undefined;
         this.errorDetailsShow = false;
         this._loading$.next(true);
       }),
@@ -274,6 +285,11 @@ export class FhirSearchDlgComponent {
         ? resources as fhir.Questionnaire[]
         : null;
     });
+  }
+
+  /** Stop pending requests when the modal is dismissed or its host is destroyed. */
+  ngOnDestroy(): void {
+    this._contextChange$.next();
   }
 
   // Getters and setters
@@ -421,7 +437,7 @@ export class FhirSearchDlgComponent {
   canSearch(): boolean {
     return this.mode === 'questionnaire'
       ? !this.capabilityLoading
-      : !this.capabilityLoading && this.resourceTypes.includes(this.resourceType) && !!this.searchField;
+      : !this.readingResource && !this.capabilityLoading && this.resourceTypes.includes(this.resourceType) && !!this.searchField;
   }
 
   /** Retry loading resource types from the selected FHIR server. */
@@ -430,19 +446,38 @@ export class FhirSearchDlgComponent {
   }
 
   /**
-   * Close the dialog with a mode-appropriate resource selection.
+   * Return a Questionnaire id for the normal import flow. For a contained resource,
+   * read the full resource before closing so the user can cancel or retry in place.
    *
    * @param resource - Search result selected by the user.
    */
   selectResource(resource: fhir.Resource): void {
-    if(!resource?.id) {
+    if(!resource?.id || this.readingResource) {
       return;
     }
-    const selection: FhirResourceSelection = {
-      resourceType: resource.resourceType,
-      id: resource.id
-    };
-    this.close(this.mode === 'questionnaire' ? resource.id : selection);
+    if(this.mode === 'questionnaire') {
+      this.close(resource.id);
+      return;
+    }
+
+    // Keep the selected page of results if an earlier search or page request is still in flight.
+    this._contextChange$.next();
+    this.readError = undefined;
+    this.readingResource = true;
+    this.fhirService.readResource(resource.resourceType, resource.id).pipe(
+      timeout(RESOURCE_READ_TIMEOUT_SECONDS * 1000),
+      first(result => !!result),
+      takeUntil(this._contextChange$),
+      finalize(() => this.readingResource = false)
+    ).subscribe({
+      next: result => this.close(result),
+      error: error => {
+        const message = error instanceof TimeoutError
+          ? `The FHIR server did not respond within ${RESOURCE_READ_TIMEOUT_SECONDS} seconds.`
+          : `Unable to load ${resource.resourceType}/${resource.id} from the FHIR server.`;
+        this.readError = {message, resource};
+      }
+    });
   }
 
   /**
@@ -565,6 +600,7 @@ export class FhirSearchDlgComponent {
     this.resultsOffset = 0;
     this.total = undefined;
     this.searchError = null;
+    this.readError = undefined;
     this.errorDetailsShow = false;
     this._bundle$.next(null);
   }
@@ -608,6 +644,7 @@ export class FhirSearchDlgComponent {
    * @param url - Navigation link of the results page.
    */
   getBundleByUrl(url: fhirPrimitives.url): void {
+    this.readError = undefined;
     const requestedType = this.resourceType;
     this.fhirService.getBundleByUrl(url).pipe(
       takeUntil(this._contextChange$),
@@ -638,10 +675,11 @@ export class FhirSearchDlgComponent {
   }
 
   /**
-   * Handle dialog close
-   * @param value
+   * Stop pending requests before the modal's closing animation.
+   * @param value - Questionnaire id, full contained resource, or false on cancellation.
    */
-  close(value: any): void {
+  close(value: string | fhir.Resource | false): void {
+    this._contextChange$.next();
     this.activeModal.close(value);
   }
 

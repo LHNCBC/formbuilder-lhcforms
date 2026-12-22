@@ -627,15 +627,15 @@ test.describe('Contained ValueSet version compatibility', () => {
 });
 
 test.describe('Contained resource import from a FHIR server', () => {
+  const readUrl = /\/baseR5\/Practitioner\/p2\?/;
+
   test.beforeEach(async ({page}) => {
     await page.goto('/');
     const mainPO = new MainPO(page);
     await mainPO.loadFLPage();
     await PWUtils.uploadFile(page, 'contained-example.json', false);
     await PWUtils.clickButton(page, null, 'Advanced fields');
-  });
 
-  test('selects a resource type and imports a normalized server resource', async ({page}) => {
     // A regular expression, because '*' in a URL glob does not match the '/' in
     // '_format=application/fhir+json'.
     await page.route(/\/baseR5\/metadata\?/, async (route) => {
@@ -685,9 +685,30 @@ test.describe('Contained resource import from a FHIR server', () => {
         }
       });
     });
+  });
+
+  /**
+   * Search the mock server for a Practitioner and leave the search results open.
+   * @param page - Form editor with advanced fields expanded.
+   * @returns The contained resource search dialog.
+   */
+  async function searchForPractitioner(page: Page): Promise<Locator> {
+    await page.getByRole('button', {name: 'Add contained resource'}).click();
+    await page.getByRole('button', {name: 'Import any FHIR Resource from a FHIR server...', exact: true}).click();
+    await PWUtils.clickDialogButton(page, {title: 'Choose a FHIR server'}, 'Continue');
+    const dialog = page.getByRole('dialog', {name: 'Import a contained resource'});
+    await dialog.getByLabel('Resource type').click();
+    await page.getByRole('option', {name: 'Practitioner', exact: true}).click();
+    await dialog.getByLabel('Search term').fill('Jane');
+    await dialog.getByRole('button', {name: 'Search', exact: true}).click();
+    await expect(dialog.getByRole('button', {name: /Jane Roe/})).toBeVisible();
+    return dialog;
+  }
+
+  test('selects a resource type and imports a normalized server resource', async ({page}) => {
     let releaseRead: () => void;
     const pendingRead = new Promise<void>(resolve => releaseRead = resolve);
-    await page.route(/\/baseR5\/Practitioner\/p2\?/, async (route) => {
+    await page.route(readUrl, async (route) => {
       await pendingRead;
       await route.fulfill({
         status: 200,
@@ -738,11 +759,23 @@ test.describe('Contained resource import from a FHIR server', () => {
 
     const widget = page.locator('lfb-contained');
     const add = widget.locator('.array-add-button');
+    try {
+      await expect(searchDialog.getByRole('status')).toHaveText('Loading resource from FHIR server...');
+      await expect(searchDialog.locator('.spinner-border')).toBeVisible();
+      await expect(searchDialog.getByRole('button', {name: 'Cancel'})).toBeEnabled();
+      await expect(searchDialog.getByRole('button', {name: /Jane Roe/})).toBeDisabled();
+      await expect(searchButton).toBeDisabled();
+      await expect(resourceTypeInput).toBeDisabled();
+      await expect(searchField).toBeDisabled();
+      await expect(searchDialog.getByLabel('Search term')).toBeDisabled();
+      await expect(searchDialog.locator('#SelectFHIRServer1')).toBeDisabled();
+      await expect(widget.locator('[role="status"]')).toHaveText('Importing resource from FHIR server...');
+      await expect(add).toBeDisabled();
+      await expect(widget.locator('.array-remove-button').first()).toBeDisabled();
+    } finally {
+      releaseRead();
+    }
     await expect(searchDialog).toHaveCount(0);
-    await expect(widget.getByRole('status')).toHaveText('Importing resource from FHIR server...');
-    await expect(add).toBeDisabled();
-    await expect(widget.locator('.array-remove-button').first()).toBeDisabled();
-    releaseRead();
     const normalizationDialog = page.getByRole('dialog', {name: 'Normalize contained resource'});
     await expect(normalizationDialog).toContainText('meta.lastUpdated');
     await expect(add).toBeDisabled();
@@ -769,6 +802,79 @@ test.describe('Contained resource import from a FHIR server', () => {
       name: [{family: 'Roe', given: ['Jane']}]
     });
   });
+
+  test('retries a failed read in place without repeating the search', async ({page}) => {
+    let reads = 0;
+    await page.route(readUrl, async route => {
+      if(++reads === 1) {
+        await route.fulfill({status: 503, contentType: 'text/plain', body: 'Server unavailable'});
+      } else {
+        await route.fulfill({contentType: 'application/fhir+json', json: {
+          resourceType: 'Practitioner', id: 'p2', active: true
+        }});
+      }
+    });
+    const dialog = await searchForPractitioner(page);
+    const row = dialog.getByRole('button', {name: /Jane Roe/});
+    await row.click();
+    await expect(dialog.getByRole('alert').filter({hasText: 'Unable to load Practitioner/p2'})).toBeVisible();
+    await expect(dialog.getByLabel('Search term')).toHaveValue('Jane');
+    await expect(row).toBeEnabled();
+    await expect(dialog.getByRole('status')).toHaveCount(0);
+    await expect(page.locator('lfb-contained tbody > tr')).toHaveCount(1);
+
+    await expect(dialog.getByRole('button', {name: 'Retry'})).toBeFocused();
+    await dialog.getByRole('button', {name: 'Retry'}).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('button', {name: 'Add contained resource'})).toBeEnabled();
+    expect(reads).toBe(2);
+    const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+    expect(questionnaire.contained.map(resource => resource.id)).toEqual(['p1', 'p2']);
+    expect(questionnaire.contained[1].name).toBeUndefined();
+  });
+
+  for(const action of ['Cancel', 'Escape', 'timeout']) {
+    test(`aborts a stalled contained resource read on ${action}`, async ({page}) => {
+      let releaseRead: () => void;
+      const pending = new Promise<void>(resolve => releaseRead = resolve);
+      await page.route(readUrl, async route => {
+        await pending;
+        await route.fulfill({contentType: 'application/fhir+json', json: {resourceType: 'Practitioner', id: 'p2'}});
+      });
+      if(action === 'timeout') {
+        await page.clock.install();
+      }
+      const dialog = await searchForPractitioner(page);
+      const requested = page.waitForRequest(readUrl);
+      await dialog.getByRole('button', {name: /Jane Roe/}).click();
+      const request = await requested;
+      try {
+        await expect(dialog.getByRole('status')).toContainText('Loading resource');
+        await expect(dialog.getByRole('button', {name: 'Cancel'})).toBeFocused();
+        if(action === 'timeout') {
+          await page.clock.fastForward(60000);
+          await expect(dialog.getByRole('alert').filter({hasText: '60 seconds'})).toBeVisible();
+          await expect(dialog.getByRole('button', {name: 'Retry'})).toBeEnabled();
+          await expect(dialog.getByRole('button', {name: /Jane Roe/})).toBeEnabled();
+          await expect.poll(() => request.failure()?.errorText).toBe('net::ERR_ABORTED');
+          await dialog.getByRole('button', {name: 'Close'}).click();
+        } else if(action === 'Escape') {
+          await page.keyboard.press('Escape');
+        } else {
+          await dialog.getByRole('button', {name: 'Cancel'}).click();
+        }
+        await expect(dialog).toHaveCount(0);
+        await expect.poll(() => request.failure()?.errorText).toBe('net::ERR_ABORTED');
+      } finally {
+        releaseRead();
+      }
+      await expect(page.getByRole('button', {name: 'Add contained resource'})).toBeEnabled();
+      await expect(page.locator('lfb-contained .array-remove-button').first()).toBeEnabled();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+      expect(questionnaire.contained.map(resource => resource.id)).toEqual(['p1']);
+    });
+  }
 
   test('restores the questionnaire server after choosing another server for an import', async ({page}) => {
     const r5Endpoint = 'https://lforms-fhir.nlm.nih.gov/baseR5';
