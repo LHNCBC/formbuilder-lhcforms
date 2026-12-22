@@ -26,6 +26,29 @@ type ResourceDialogInternals = {
 const TEMPLATE_EXTRACT_URL = 'http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-templateExtract';
 
 describe('ResourceDlgComponent', () => {
+  it('rechecks the live table before saving a previously valid ValueSet id', () => {
+    const dialog = Object.create(ResourceDlgComponent.prototype) as ResourceDlgComponent;
+    const contained: fhir.Binary[] = [];
+    Object.assign(dialog, {
+      resourceType: 'ValueSet',
+      changedValue: {resourceType: 'ValueSet', id: 'report'},
+      vsForm: {emptyId: false, hasErrors: () => false},
+      data: {getContainedResources: () => contained},
+      containedResourceService: new ContainedResourceService(),
+      matDialogRef: jasmine.createSpyObj('matDialogRef', ['close'])
+    });
+    const alert = spyOn(dialog, 'alertErrors');
+    contained.push({resourceType: 'Binary', id: 'report', contentType: 'text/plain'});
+
+    dialog.save();
+    expect(alert).toHaveBeenCalledOnceWith('Id must be unique.');
+    expect(dialog.matDialogRef.close).not.toHaveBeenCalled();
+
+    dialog.changedValue.id = 'report-2';
+    dialog.save();
+    expect(dialog.matDialogRef.close).toHaveBeenCalledOnceWith(dialog.changedValue);
+  });
+
   it('should remove internal Form Builder fields from read-only resource JSON', () => {
     const internals = Object.create(ResourceDlgComponent.prototype) as ResourceDialogInternals;
     internals.input = {

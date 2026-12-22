@@ -219,8 +219,8 @@ export class ResourceDlgComponent implements OnDestroy {
 
   /**
    * Handle the dialog save and close event. For a ValueSet, block saving when the id is
-   * empty, the form has errors, or the id of a resource referenced by Usage Context or
-   * template-based extraction was changed. For a Binary, see saveBinary().
+   * empty or invalid, the form has errors, or a referenced id was changed. Recheck
+   * uniqueness against the live table at save time. For a Binary, see saveBinary().
    */
   save() {
     if(this.resourceType === 'Binary') {
@@ -236,7 +236,14 @@ export class ResourceDlgComponent implements OnDestroy {
         this.alertErrors('There are errors in the form. Please correct them before closing.');
         return;
       }
-      else if(this.isReferencedResourceIdChanged()) {
+      const idError = this.containedResourceService.getResourceIdError(
+        this.changedValue.id, this.getContainedResources(), this.data.indexInContained
+      );
+      if(idError) {
+        this.alertErrors(this.containedResourceService.escapeHtml(idError));
+        return;
+      }
+      if(this.isReferencedResourceIdChanged()) {
         const referenceType = this.isReferencedByUsageContext() ? 'Usage Context' : 'Template-based extraction';
         this.alertErrors(
           `Id cannot be changed because ${referenceType} references #${this.originalResourceId}.`

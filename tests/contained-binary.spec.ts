@@ -34,26 +34,28 @@ async function chooseBinaryFile(page: Page, name: string, mimeType: string, buff
 }
 
 /**
- * Pause the next Binary file read without delaying subsequent reads.
+ * Pause one file read without delaying subsequent reads.
  * @param page - Browser page containing the editor.
+ * @param method - File method used by the JSON or Binary import.
  * @param fail - Whether to simulate a read error on release.
  * @returns A function that releases the paused read.
  */
-async function pauseNextBinaryRead(page: Page, fail = false) {
-  const release = await page.evaluateHandle((failRead) => {
+async function pauseNextFileRead(page: Page, method: 'text' | 'arrayBuffer', fail = false) {
+  const release = await page.evaluateHandle(({method, fail}) => {
     let resume: () => void;
     const pending = new Promise<void>(resolve => resume = resolve);
-    const read = File.prototype.arrayBuffer;
-    File.prototype.arrayBuffer = async function () {
-      File.prototype.arrayBuffer = read;
+    const methods: Record<typeof method, () => Promise<string | ArrayBuffer>> = File.prototype;
+    const read = methods[method];
+    methods[method] = async function () {
+      methods[method] = read;
       await pending;
-      if(failRead) {
+      if(fail) {
         throw new Error('File read failed');
       }
       return read.call(this);
     };
     return resume;
-  }, fail);
+  }, {method, fail});
   return () => release.evaluate(resume => resume());
 }
 
@@ -351,19 +353,97 @@ test.describe('Contained Binary resources', () => {
       expect(questionnaire.contained.map((resource) => resource.id)).toEqual(['logo', 'company-logo']);
     });
 
-    test('assigns unique ids when two same-name Binary file reads overlap', async ({page}) => {
-      const release = await pauseNextBinaryRead(page);
+    test('blocks a second upload until the first Binary is reviewed and assigns unique ids', async ({page}) => {
+      const add = page.locator('lfb-contained .array-add-button');
+      const release = await pauseNextFileRead(page, 'arrayBuffer');
       await chooseBinaryFile(page, 'logo.txt', 'text/plain', Buffer.from('first'));
-      await addBinaryFile(page, 'logo.txt', 'text/plain', Buffer.from('second'));
+      await expect(page.locator('lfb-contained').getByRole('status')).toHaveText('Importing binary file...');
+      await expect(add).toBeDisabled();
       await release();
       const dialog = page.getByRole('dialog', {name: 'Contained Resource'});
+      await expect(dialog.getByRole('textbox', {name: 'Id'})).toHaveValue('logo');
+      await expect(add).toBeDisabled();
+      await dialog.getByRole('button', {name: 'Add', exact: true}).click();
+      await expect(add).toBeEnabled();
+
+      await chooseBinaryFile(page, 'logo.txt', 'text/plain', Buffer.from('second'));
       await expect(dialog.getByRole('textbox', {name: 'Id'})).toHaveValue('logo-2');
       await dialog.getByRole('button', {name: 'Add', exact: true}).click();
       await expect(dialog).toHaveCount(0);
       const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
       expect(questionnaire.contained.map(({id, data}) => [id, data])).toEqual([
-        ['logo', Buffer.from('second').toString('base64')],
-        ['logo-2', Buffer.from('first').toString('base64')]
+        ['logo', Buffer.from('first').toString('base64')],
+        ['logo-2', Buffer.from('second').toString('base64')]
+      ]);
+    });
+
+    test('prevents ValueSet creation during a Binary read and rejects its id afterward', async ({page}) => {
+      const release = await pauseNextFileRead(page, 'arrayBuffer');
+      await chooseBinaryFile(page, 'report.txt', 'text/plain', Buffer.from('A'));
+      const add = page.getByRole('button', {name: 'Add contained resource'});
+      await expect(add).toBeDisabled();
+      await release();
+      const dialog = page.getByRole('dialog', {name: 'Contained Resource'});
+      await dialog.getByRole('button', {name: 'Add', exact: true}).click();
+      await add.click();
+      await page.getByRole('button', {name: 'Create ValueSet Resource...'}).click();
+      const id = dialog.getByLabel('Id', {exact: true});
+      await id.fill('report');
+      await expect(dialog.getByRole('alert')).toHaveText(['Id must be unique.']);
+      const save = dialog.getByRole('button', {name: 'Save and close'});
+      await expect(save).toBeDisabled();
+      await id.fill('report-2');
+      await save.click();
+      await expect(dialog).toHaveCount(0);
+      const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+      expect(questionnaire.contained.map(({resourceType, id}) => [resourceType, id])).toEqual([
+        ['Binary', 'report'], ['ValueSet', 'report-2']
+      ]);
+    });
+
+    test('blocks row changes during JSON replacement and keeps the replacement after an id edit', async ({page}) => {
+      await addBinaryFile(page, 'original.txt', 'text/plain', Buffer.from('A'));
+      await addBinaryFile(page, 'other.txt', 'text/plain', Buffer.from('C'));
+      const table = getContainedTable(page);
+      const edit = table.getByRole('button', {name: 'Edit contained binary resource'}).first();
+      const move = table.getByRole('button', {name: 'Move this row down'}).first();
+      const remove = table.getByRole('button', {name: 'Remove this row'}).first();
+      const add = page.getByRole('button', {name: 'Add contained resource'});
+      const release = await pauseNextFileRead(page, 'text');
+      const chooser = page.waitForEvent('filechooser');
+      await add.click();
+      await page.getByRole('button', {name: 'Upload any FHIR Resource from a local file...'}).click();
+      const replacement = {resourceType: 'Binary', id: 'original', contentType: 'text/plain', data: 'Qg=='};
+      await (await chooser).setFiles({
+        name: 'replacement.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replacement))
+      });
+
+      await expect(page.locator('lfb-contained').getByRole('status')).toHaveText('Importing FHIR resource file...');
+      for(const action of [add, edit, remove, move]) {
+        await expect(action).toBeDisabled();
+      }
+      await page.locator('lfb-form-fields').getByLabel('Title', {exact: true}).fill('During import');
+      await release();
+      const confirm = page.getByRole('dialog', {name: 'Replace contained resource'});
+      await expect(confirm).toBeVisible();
+      await expect(page.locator('lfb-contained .array-add-button')).toBeDisabled();
+      await confirm.getByRole('button', {name: 'Replace', exact: true}).click();
+      for(const action of [add, edit, remove, move]) {
+        await expect(action).toBeEnabled();
+      }
+
+      await edit.click();
+      const dialog = page.getByRole('dialog', {name: 'Contained Resource'});
+      await dialog.getByRole('button', {name: 'Edit Id'}).click();
+      await page.getByRole('dialog', {name: 'Edit Id'}).getByRole('button', {name: 'Edit Id'}).click();
+      await dialog.getByRole('textbox', {name: 'Id'}).fill('renamed');
+      await dialog.getByRole('button', {name: 'Save and close'}).click();
+      await expect(dialog).toHaveCount(0);
+      const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+      expect(questionnaire.title).toBe('During import');
+      expect(questionnaire.contained).toEqual([
+        {...replacement, id: 'renamed'},
+        {resourceType: 'Binary', id: 'other', contentType: 'text/plain', data: 'Qw=='}
       ]);
     });
 
@@ -397,7 +477,7 @@ test.describe('Contained Binary resources', () => {
         const dialog = page.getByRole('dialog', {name: 'Contained Resource'});
         const raw = dialog.getByRole('link', {name: 'Download', exact: true});
         const json = dialog.getByRole('button', {name: 'Download as FHIR R5 Binary'});
-        const release = await pauseNextBinaryRead(page, fail);
+        const release = await pauseNextFileRead(page, 'arrayBuffer', fail);
         const chooser = page.waitForEvent('filechooser');
         await dialog.getByRole('button', {name: 'Replace', exact: true}).click();
         await (await chooser).setFiles({name: 'new.txt', mimeType: 'text/plain', buffer: Buffer.from('updated')});

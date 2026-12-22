@@ -685,7 +685,10 @@ test.describe('Contained resource import from a FHIR server', () => {
         }
       });
     });
+    let releaseRead: () => void;
+    const pendingRead = new Promise<void>(resolve => releaseRead = resolve);
     await page.route(/\/baseR5\/Practitioner\/p2\?/, async (route) => {
+      await pendingRead;
       await route.fulfill({
         status: 200,
         contentType: 'application/fhir+json',
@@ -733,9 +736,19 @@ test.describe('Contained resource import from a FHIR server', () => {
     await searchButton.click();
     await searchDialog.getByRole('button', {name: /Jane Roe/}).click();
 
+    const widget = page.locator('lfb-contained');
+    const add = widget.locator('.array-add-button');
+    await expect(searchDialog).toHaveCount(0);
+    await expect(widget.getByRole('status')).toHaveText('Importing resource from FHIR server...');
+    await expect(add).toBeDisabled();
+    await expect(widget.locator('.array-remove-button').first()).toBeDisabled();
+    releaseRead();
     const normalizationDialog = page.getByRole('dialog', {name: 'Normalize contained resource'});
     await expect(normalizationDialog).toContainText('meta.lastUpdated');
+    await expect(add).toBeDisabled();
     await normalizationDialog.getByRole('button', {name: 'Import resource'}).click();
+    await expect(add).toBeEnabled();
+    await expect(widget.getByRole('status')).toHaveCount(0);
 
     const containedTable = PWUtils.getTableByFieldLabel(
       page.locator('lfb-form-fields'),

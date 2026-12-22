@@ -41,6 +41,64 @@ describe('ContainedComponent', () => {
     expect(resource.active).toBeTrue();
     expect(component['containedResourceService'].getVersionInfo(resource)?.version).toBe('R4');
     expect(input.value).toBe('');
+    expect(component.pendingActionMessage).toBe('');
+  });
+
+  it('blocks competing actions during a file read and unlocks after a read error', async () => {
+    const file = new File(['{}'], 'resource.json');
+    let rejectRead: (error: Error) => void;
+    spyOn(file, 'text').and.returnValue(new Promise<string>((_, reject) => rejectRead = reject));
+    const pending = component.onResourceFileSelected({target: {files: [file]}} as unknown as Event);
+    const pick = spyOn(component, 'openBinaryFilePicker');
+    const moveUp = spyOn(TableComponent.prototype, 'onMoveUp');
+    const moveDown = spyOn(TableComponent.prototype, 'onMoveDown');
+
+    expect(component.pendingActionMessage).toBeTruthy();
+    component.onEditProperty(0);
+    component.onAddMenuItem('create-value-set', {});
+    component.onAddMenuItem('add-binary', {});
+    component.onMoveUp(1);
+    component.onMoveDown(0);
+    component.confirmRemoveProperty(0);
+    expect(pick).not.toHaveBeenCalled();
+    expect(moveUp).not.toHaveBeenCalled();
+    expect(moveDown).not.toHaveBeenCalled();
+    expect(showDialog).not.toHaveBeenCalled();
+
+    rejectRead(new Error('Read failed'));
+    await pending;
+    expect(showDialog).toHaveBeenCalledWith(jasmine.anything(), 'Unable to import contained resource', 'Read failed');
+    expect(component.pendingActionMessage).toBe('');
+    component.onAddMenuItem('add-binary', {});
+    expect(pick).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start a file read while a ValueSet editor is open', async () => {
+    const closed = new Subject<boolean>();
+    spyOn(component, 'openDialog').and.returnValue({afterClosed: () => closed} as any);
+    component.addItemWithAlert(null);
+    const file = new File(['{"resourceType":"Patient","id":"p1"}'], 'patient.json');
+    const read = spyOn(file, 'text').and.callThrough();
+    const event = {target: {files: [file]}} as unknown as Event;
+    await component.onResourceFileSelected(event);
+    expect(read).not.toHaveBeenCalled();
+
+    closed.next(false);
+    await component.onResourceFileSelected(event);
+    expect(addItem).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a generated id taken while confirming normalization', async () => {
+    showDialog.and.callFake(() => {
+      component['formProperty'].value.push({resourceType: 'Binary', id: 'Patient-1'});
+      return {result: Promise.resolve('import')};
+    });
+    const file = new File(['{"resourceType":"Patient"}'], 'patient.json');
+    await component.onResourceFileSelected({target: {files: [file]}} as unknown as Event);
+
+    expect(addItem).not.toHaveBeenCalled();
+    expect(showDialog).toHaveBeenCalledWith(jasmine.anything(), 'Unable to import contained resource', 'Id must be unique.');
+    expect(component.pendingActionMessage).toBe('');
   });
 
   for (const removedWhile of ['reading the file', 'confirming normalization']) {
@@ -248,6 +306,7 @@ describe('ContainedComponent', () => {
 
       expect(reset).not.toHaveBeenCalled();
       expect(addItem).not.toHaveBeenCalled();
+      expect(component.pendingActionMessage).toBe('');
     });
 
     it('rejects a resource of another type', async () => {
@@ -307,7 +366,7 @@ describe('ContainedComponent', () => {
       it(`closes a ${dirty ? 'dirty' : 'clean'} Binary editor and rejects late saves when its table is removed`, () => {
         const closed = new Subject<fhir.Binary>();
         const dialog = {
-          componentInstance: {hasUnsavedBinaryChanges: dirty, closeForRefresh: jasmine.createSpy('closeForRefresh')},
+          componentInstance: {resourceType: 'Binary', hasUnsavedBinaryChanges: dirty, closeForRefresh: jasmine.createSpy('closeForRefresh')},
           afterClosed: () => closed
         };
         spyOn(component, 'openDialog').and.returnValue(dialog as any);
@@ -353,7 +412,7 @@ describe('ContainedComponent', () => {
       const existing = [{resourceType: 'Binary', id: 'logo'}];
       component['formProperty'] = {value: existing, addItem} as any;
       const openDialog = spyOn(component, 'openDialog').and.callFake((data) => ({
-        beforeClosed: () => of({...data.newResource, id: 'company-logo'})
+        afterClosed: () => of({...data.newResource, id: 'company-logo'})
       }) as any);
       const input = {
         files: [new File([new Uint8Array([1, 2, 3])], 'logo.png', {type: 'image/png'})],
@@ -378,7 +437,7 @@ describe('ContainedComponent', () => {
     });
 
     it('does not add a reviewed file when the dialog is canceled', async () => {
-      spyOn(component, 'openDialog').and.returnValue({beforeClosed: () => of(false)} as any);
+      spyOn(component, 'openDialog').and.returnValue({afterClosed: () => of(false)} as any);
       const input = {
         files: [new File([new Uint8Array([1])], 'logo.png', {type: 'image/png'})],
         value: 'logo.png'
@@ -388,6 +447,7 @@ describe('ContainedComponent', () => {
 
       expect(component.openDialog).toHaveBeenCalledTimes(1);
       expect(addItem).not.toHaveBeenCalled();
+      expect(component.pendingActionMessage).toBe('');
     });
 
     it('reports a rejected file with its escaped name and does not add it', async () => {
@@ -444,16 +504,23 @@ describe('ContainedComponent', () => {
 
     it('reports a reviewed file added after the table was removed and does not add it', async () => {
       const closed = new Subject<any>();
-      spyOn(component, 'openDialog').and.returnValue({beforeClosed: () => closed} as any);
+      let opened: () => void;
+      const reviewing = new Promise<void>(resolve => opened = resolve);
+      spyOn(component, 'openDialog').and.callFake(() => {
+        opened();
+        return {afterClosed: () => closed} as any;
+      });
       const input = {
         files: [new File([new Uint8Array([1])], 'logo.png', {type: 'image/png'})],
         value: 'logo.png'
       };
-      await component.onBinaryFileSelected({target: input} as unknown as Event);
-
+      const pending = component.onBinaryFileSelected({target: input} as unknown as Event);
+      await reviewing;
+      expect(component.pendingActionMessage).toBeTruthy();
       component['subscriptions'] = [];
       component.ngOnDestroy();
       closed.next({resourceType: 'Binary', id: 'logo', contentType: 'image/png', data: 'AQ=='});
+      await pending;
 
       expect(addItem).not.toHaveBeenCalled();
       expect(showDialog).toHaveBeenCalledOnceWith(
@@ -884,6 +951,7 @@ describe('ContainedComponent', () => {
 
       expect(addItem).not.toHaveBeenCalled();
       expect(setFhirServer).toHaveBeenCalledOnceWith(originalServer);
+      expect(component.pendingActionMessage).toBe('');
     });
 
     it('does not reset an unchanged server', async () => {

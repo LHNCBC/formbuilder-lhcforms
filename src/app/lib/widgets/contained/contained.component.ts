@@ -31,7 +31,7 @@ import {
   FhirSearchDlgComponent
 } from '../fhir-search-dlg/fhir-search-dlg.component';
 import {FhirService} from '../../../services/fhir.service';
-import {firstValueFrom} from 'rxjs';
+import {firstValueFrom, take} from 'rxjs';
 import fhir from 'fhir/r4';
 import {getContainedResourceDisplay} from './contained-resource-display.util';
 
@@ -77,10 +77,15 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   // Set when the table is removed, e.g. when the user switches to the question editor, or another
   // form is loaded. Its form property no longer updates the questionnaire then.
   private destroyed = false;
-  private binaryEditDialog?: MatDialogRef<ResourceDlgComponent>;
+  private editor?: MatDialogRef<ResourceDlgComponent>;
 
   matDialogService: MatDialog = inject(MatDialog);
   faView = faEye;
+
+  /** @returns Whether a pending import or an open resource editor owns the table. */
+  private get operationPending(): boolean {
+    return !!this.pendingActionMessage || !!this.editor;
+  }
 
   /**
    * Ng OnInit lifecycle hook. Configure the Add menu choices (create a ValueSet, upload
@@ -115,17 +120,17 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
    */
   override ngOnDestroy(): void {
     this.destroyed = true;
-    if(this.binaryEditDialog) {
-      const editor = this.binaryEditDialog.componentInstance;
-      if(editor?.hasUnsavedBinaryChanges) {
+    const editor = this.editor?.componentInstance;
+    if(editor?.resourceType === 'Binary') {
+      if(editor.hasUnsavedBinaryChanges) {
         // Material must restore the editor's accessibility before the notice takes focus.
-        this.binaryEditDialog.afterClosed().subscribe(() => {
+        this.editor.afterClosed().subscribe(() => {
           this.dialogService.showDialog(MessageType.WARNING, 'Binary changes discarded',
             'The form-level editor was closed or another questionnaire was loaded. ' +
             'Your Binary changes were discarded. To reapply them, open the Binary in the current questionnaire.');
         });
       }
-      editor?.closeForRefresh();
+      editor.closeForRefresh();
     }
     super.ngOnDestroy();
   }
@@ -154,17 +159,17 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
    * @param index -  Index of the row in the table.
    */
   override onEditProperty(index: number) {
+    if(this.operationPending) return;
     const formProperty = this.formProperty.properties[index];
     const resourceType = formProperty?.getProperty('resourceType')?.value;
-    const matDialogRef = this.openDialog({
+    this.editor = this.openDialog({
       formProperty,
       resourceType,
       indexInContained: index
     });
-    if(resourceType === 'Binary') this.binaryEditDialog = matDialogRef;
 
-    const sub = matDialogRef.afterClosed().subscribe((resourceValue) => {
-      if(this.binaryEditDialog === matDialogRef) this.binaryEditDialog = undefined;
+    this.editor.afterClosed().pipe(take(1)).subscribe((resourceValue) => {
+      this.editor = undefined;
       if (resourceValue && !this.destroyed) {
         const hadFocus = this.elementRef.nativeElement.contains(document.activeElement);
         // Reset the array so the row is rebuilt; setting the row object would keep fields
@@ -177,8 +182,21 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
           setTimeout(() => this.focusEditButton(index));
         }
       }
-      sub.unsubscribe();
     });
+  }
+
+  /** Move a row up only while its position is free to change.
+   * @param index - Current row index.
+   */
+  override onMoveUp(index: number): void {
+    if(!this.operationPending) super.onMoveUp(index);
+  }
+
+  /** Move a row down only while its position is free to change.
+   * @param index - Current row index.
+   */
+  override onMoveDown(index: number): void {
+    if(!this.operationPending) super.onMoveDown(index);
   }
 
   /**
@@ -278,6 +296,7 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
    * @param message - Standard confirmation message used for unreferenced rows.
    */
   override confirmRemoveProperty(index: number, message = 'Are you sure you want to delete this row?'): void {
+    if(this.operationPending) return;
     const resourceId = this.formProperty?.properties?.[index]?.value?.id as string | undefined;
     if(this.isReferencedByUsageContext(resourceId)) {
       this.showReferencedResourceWarning(
@@ -327,13 +346,17 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
    * @param popover - Unused standard table popover reference.
    */
   addItemWithAlert(popover): void {
-    const matDialogRef = this.openDialog({resourceType: 'ValueSet'});
-    const sub = matDialogRef.afterClosed().subscribe((resourceValue) => {
-      if(resourceValue) {
+    if(this.operationPending) return;
+    this.editor = this.openDialog({
+      resourceType: 'ValueSet',
+      getContainedResources: () => this.formProperty.value || []
+    });
+    this.editor.afterClosed().pipe(take(1)).subscribe((resourceValue) => {
+      this.editor = undefined;
+      if(resourceValue && !this.destroyed) {
         this.containedResourceService.annotateEditorResource(resourceValue);
         this.formProperty.addItem(resourceValue);
       }
-      sub.unsubscribe();
     });
   }
 
@@ -344,6 +367,7 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
    * @param popover - Standard table popover reference used by ValueSet creation.
    */
   override onAddMenuItem(actionId: string, popover): void {
+    if(this.operationPending) return;
     if(actionId === 'create-value-set') {
       this.addItemWithAlert(popover);
     }
@@ -369,7 +393,7 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   /**
    * Read a selected local file, such as an image, audio or video, into a new contained
    * Binary with a unique default id, and open it for review. The user can change the id
-   * there; the Binary is added only when the dialog is closed with Add. If the table is
+   * there. Keep the table locked until the dialog closes with Add or Cancel. If the table is
    * removed before then, e.g. when the user switches to the question editor while the file
    * is read, an error is shown instead, because the Binary cannot be added.
    *
@@ -378,10 +402,11 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   async onBinaryFileSelected(event: Event): Promise<void> {
     const input = event?.target as HTMLInputElement;
     const file = input?.files?.[0];
-    if(!file) {
+    if(!file || this.operationPending) {
       return;
     }
 
+    this.pendingActionMessage = 'Importing binary file...';
     try {
       const selectedFile = Util.validateFile(file);
       if(!selectedFile) {
@@ -391,28 +416,23 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
       const getContainedResources = () => this.formProperty.value || [];
       const binary = await this.containedResourceService.createBinaryResource(selectedFile, getContainedResources);
       this.assertCanAddResource();
-      this.openDialog({
+      const dialog = this.openDialog({
         resourceType: 'Binary',
         newResource: binary,
         getContainedResources,
         indexInContained: -1
-      }).beforeClosed().subscribe((resourceValue) => {
-        // Commit the validated id before another dialog can save during the closing animation.
-        if(resourceValue) {
-          try {
-            this.assertCanAddResource();
-            this.formProperty.addItem(resourceValue);
-          }
-          catch(error) {
-            this.showImportError(error instanceof Error ? error.message : String(error), 'Unable to add binary file');
-          }
-        }
       });
+      const resource = await firstValueFrom(dialog.afterClosed());
+      if(resource) {
+        this.assertCanAddResource();
+        this.formProperty.addItem(resource);
+      }
     }
     catch(error) {
       this.showImportError(error instanceof Error ? error.message : String(error), 'Unable to add binary file');
     }
     finally {
+      this.pendingActionMessage = '';
       input.value = '';
     }
   }
@@ -421,10 +441,12 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
    * Select a FHIR server and import one searched resource into Questionnaire.contained.
    * The server dialogs change the shared FHIR server, which is also where the questionnaire
    * is saved, so the original server is restored afterwards, whether or not a resource
-   * was imported.
+   * was imported. Keep the table locked through the server read and any import confirmations.
    */
   private async importResourceFromFHIRServer(): Promise<void> {
+    if(this.operationPending) return;
     const originalServer = this.fhirService.getFhirServer();
+    this.pendingActionMessage = 'Importing resource from FHIR server...';
     try {
       const serverSelected = await this.modalService
         .open(FhirServersDlgComponent, {size: 'lg'})
@@ -454,6 +476,7 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
       this.showImportError(error instanceof Error ? error.message : String(error));
     }
     finally {
+      this.pendingActionMessage = '';
       if(this.fhirService.getFhirServer() !== originalServer) {
         this.fhirService.setFhirServer(originalServer);
       }
@@ -470,26 +493,30 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   }
 
   /**
-   * Parse, validate, and add a selected local FHIR resource file.
+   * Lock the table while reading a local FHIR resource and confirming its import.
    *
    * @param event - Change event emitted by the temporary file input.
    */
   async onResourceFileSelected(event: Event): Promise<void> {
     const input = event?.target as HTMLInputElement;
     const file = input?.files?.[0];
-    const selectedFile = Util.validateFile(file);
-    if(!selectedFile) {
-      this.showImportError(`Invalid file name: ${file?.name || ''}`);
+    if(!file || this.operationPending) {
       return;
     }
 
+    this.pendingActionMessage = 'Importing FHIR resource file...';
     try {
+      const selectedFile = Util.validateFile(file);
+      if(!selectedFile) {
+        throw new Error(`Invalid file name: ${file.name || ''}`);
+      }
       await this.importResource(await selectedFile.text(), selectedFile.type);
     }
     catch(error) {
       this.showImportError(error instanceof Error ? error.message : String(error));
     }
     finally {
+      this.pendingActionMessage = '';
       input.value = '';
     }
   }
@@ -547,13 +574,22 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
       return;
     }
     this.assertCanAddResource();
+    const current = this.formProperty.value || [];
+    const idError = this.containedResourceService.getResourceIdError(prepared.resource.id, current, replaceIndex);
+    if(idError) {
+      throw new Error(idError);
+    }
     if(replaceIndex < 0) {
       this.formProperty.addItem(prepared.resource);
     }
     else {
       // Reset the array so the row is rebuilt; resetting the row object would keep fields
       // that are absent from the new contents.
-      const resources = [...existingResources];
+      const target = current[replaceIndex];
+      if(target?.id !== prepared.resource.id || target.resourceType !== prepared.resource.resourceType) {
+        throw new Error('The resource selected for replacement has changed. Import it again.');
+      }
+      const resources = [...current];
       resources[replaceIndex] = prepared.resource;
       this.formProperty.reset(resources, false);
     }
