@@ -3,7 +3,7 @@ import {
   ChangeDetectorRef,
   Component,
   inject,
-  OnInit,
+  OnInit
 } from '@angular/core';
 import {ComponentType} from '@angular/cdk/portal';
 import {ExtensionDlgComponent} from "../extension-dlg/extension-dlg.component";
@@ -187,6 +187,7 @@ export class ExtensionComponent extends TableEditRowInDlgComponent implements On
         this.hideRows.add(i);
       }
     }
+    this.cdr.markForCheck();
   }
 
   /**
@@ -194,6 +195,7 @@ export class ExtensionComponent extends TableEditRowInDlgComponent implements On
    */
   showAllRows() {
     this.hideRows.clear();
+    this.cdr.markForCheck();
   }
 
   override isDisabled = this._isDisabled.bind(this);

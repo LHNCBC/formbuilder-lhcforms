@@ -1,10 +1,13 @@
-import { Component, inject } from '@angular/core';
+import { ExpressionEditorModule } from '@lhncbc/expression-editor/ngx-expression-editor';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import type { ExpressionValueType } from '@lhncbc/expression-editor/ngx-expression-editor';
 
 @Component({
-  standalone: false,
+  imports: [ExpressionEditorModule],
   selector: 'lfb-expression-editor-dlg',
+  // eslint-disable-next-line @angular-eslint/prefer-on-push-component-change-detection -- Callers assign the questionnaire and linkId directly to the modal instance after opening it.
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './expression-editor-dlg.component.html',
   styles: [
     `::ng-deep .modal-dialog {

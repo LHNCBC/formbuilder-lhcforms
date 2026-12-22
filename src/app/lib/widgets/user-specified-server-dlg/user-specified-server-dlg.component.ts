@@ -1,15 +1,17 @@
-import { Component, ElementRef, ViewChild, inject } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { ChangeDetectorRef, Component, ElementRef, ViewChild, inject } from '@angular/core';
 import {NgbActiveModal} from '@ng-bootstrap/ng-bootstrap';
 import {FHIRServer, FHIRServerValidityResponse, FhirService} from '../../../services/fhir.service';
 import {fhirPrimitives} from '../../../fhir';
 
 @Component({
-  standalone: false,
+  imports: [FormsModule],
   selector: 'lfb-user-server-dlg',
   templateUrl: './user-specified-server-dlg.component.html'
 })
 
 export class UserSpecifiedServerDlgComponent {
+  private changeDetector = inject(ChangeDetectorRef);
   private fhirService = inject(FhirService);
   activeModal = inject(NgbActiveModal);
 
@@ -45,9 +47,11 @@ export class UserSpecifiedServerDlgComponent {
           this.newServerObj = resp.fhirServer;
           this.message = `${baseUrl} was verified to be a FHIR server.`;
         }
+        this.changeDetector.markForCheck();
       },
       error: (error) => {
         this.errorMessage = error.message;
+        this.changeDetector.markForCheck();
       }
     });
   }

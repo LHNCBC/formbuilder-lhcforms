@@ -1,5 +1,6 @@
+import { FormsModule } from '@angular/forms';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbActiveModal, NgbTypeaheadModule } from '@ng-bootstrap/ng-bootstrap';
 import { Observable } from 'rxjs';
 import { debounceTime, distinctUntilChanged, switchMap } from 'rxjs/operators';
 import { FetchService, LoincItemType, AutoCompleteLoincItem } from '../services/fetch.service';
@@ -24,7 +25,7 @@ interface LoincSelection {
  * so the caller knows how to resolve the selection.
  */
 @Component({
-  standalone: false,
+  imports: [FormsModule, NgbTypeaheadModule],
   selector: 'lfb-add-loinc-item-dialog',
   templateUrl: './add-loinc-item-dialog.component.html',
   styleUrls: ['./item.component.css'],

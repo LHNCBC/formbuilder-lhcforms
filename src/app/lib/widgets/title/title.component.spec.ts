@@ -28,4 +28,22 @@ describe('TitleComponent', () => {
   it('should create', () => {
     expect(component).toBeTruthy();
   });
+
+  it('updates the title and tooltip when the inputs change', async () => {
+    fixture.autoDetectChanges();
+    fixture.componentRef.setInput('title', 'Code');
+    await fixture.whenStable();
+
+    const host: HTMLElement = fixture.nativeElement;
+    expect(host.textContent.trim()).toBe('Code');
+    expect(host.querySelector('[aria-label]')).toBeNull();
+
+    fixture.componentRef.setInput('title', 'Display');
+    fixture.componentRef.setInput('helpMessage', 'Text shown to the user');
+    await fixture.whenStable();
+
+    expect(host.textContent.trim()).toBe('Display');
+    expect(host.querySelector('[aria-label]')?.getAttribute('aria-label'))
+      .toBe('Tooltip for Display: Text shown to the user');
+  });
 });

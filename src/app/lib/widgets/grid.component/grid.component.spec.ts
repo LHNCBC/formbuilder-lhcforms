@@ -8,7 +8,7 @@ xdescribe('GridComponent', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      declarations: [ GridComponent ]
+      imports: [GridComponent]
     })
     .compileComponents();
   });

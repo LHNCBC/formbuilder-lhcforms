@@ -2,6 +2,16 @@
 
 This project follows [Semantic Versioning](http://semver.org/).
 
+## [13.0.0] 2026-12-16
+### Breaking changes
+- Source builds and CI jobs using Node.js 22.21 must upgrade. The project uses
+  Node.js 24.18, as configured in `bashrc.formbuilder`.
+
+### Changed
+- Upgraded to Angular 22 and TypeScript 6.
+- Switched the production build to Angular's esbuild-based application builder.
+- Updated the expression editor to 6.0.0 and schema-form to an Angular 22-compatible build.
+
 ## [12.13.2] 2026-12-14
 ### Fixed
 - Creating or updating a questionnaire on a FHIR server shows a spinner and

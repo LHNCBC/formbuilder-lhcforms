@@ -4,7 +4,7 @@
 //                 Jan Huenges <https://github.com/jhuenges>
 // Definitions: https://github.com/DefinitelyTyped/DefinitelyType
 
-export declare module fhirPrimitives {
+export declare namespace fhirPrimitives {
   /**
    * Any combination of letters, numerals, "-" and ".", with a length limit of 64 characters.  (This might be an integer, an unprefixed OID, UUID or any other identifier pattern that meets these constraints.)  Ids are case-insensitive.
    */
@@ -21,7 +21,6 @@ export declare module fhirPrimitives {
    * A stream of bytes
    */
   type base64Binary = string;
-  // eslint-disable-next-line max-len
   /**
    * A string which has at least one character and no leading or trailing whitespace and where there is no whitespace other than single spaces in the contents
    */

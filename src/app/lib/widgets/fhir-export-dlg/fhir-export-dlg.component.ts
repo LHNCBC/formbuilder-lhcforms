@@ -1,4 +1,5 @@
-import {Component, inject, Input} from '@angular/core';
+import { JsonPipe } from '@angular/common';
+import {ChangeDetectorRef, Component, inject, Input} from '@angular/core';
 import {FhirService, FHIRServer} from '../../../services/fhir.service';
 import {NgbActiveModal} from '@ng-bootstrap/ng-bootstrap';
 
@@ -13,13 +14,14 @@ enum ExportType {
 }
 
 @Component({
-  standalone: false,
+  imports: [JsonPipe],
   selector: 'lfb-fhir-export-dlg',
   templateUrl: './fhir-export-dlg.component.html',
   styleUrls: ['./fhir-export-dlg.component.css']
 })
 export class FhirExportDlgComponent {
   private activeModal = inject(NgbActiveModal);
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
 
   saving = true;
@@ -48,6 +50,12 @@ export class FhirExportDlgComponent {
    */
   private _set(patch: Partial<State>) {
     Object.assign(this._state, patch);
+  }
+
+  /** Finish saving and refresh the dialog after the asynchronous request. */
+  finishSaving(): void {
+    this.saving = false;
+    this.changeDetector.markForCheck();
   }
 
   /**

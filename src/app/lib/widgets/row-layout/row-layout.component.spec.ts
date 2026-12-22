@@ -8,7 +8,7 @@ xdescribe('RowLayoutComponent', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      declarations: [ RowLayoutComponent ]
+      imports: [RowLayoutComponent]
     })
     .compileComponents();
   });

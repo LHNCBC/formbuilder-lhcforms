@@ -1,4 +1,3 @@
-import {CommonModule} from '@angular/common';
 import {ChangeDetectorRef, Component, inject, OnInit} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {
@@ -63,7 +62,6 @@ const EXPRESSION_FIELDS: TemplateExtractExpressionField[] = [
 @Component({
   selector: 'lfb-template-extract-dlg',
   imports: [
-    CommonModule,
     FormsModule,
     MatDialogTitle,
     MatDialogContent,

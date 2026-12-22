@@ -8,7 +8,7 @@ describe('TextAreaComponent', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      declarations: [ TextAreaComponent ]
+      imports: [TextAreaComponent]
     })
     .compileComponents();
 

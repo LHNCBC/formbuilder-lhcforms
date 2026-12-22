@@ -1,4 +1,4 @@
-import { ElementRef, Injectable } from '@angular/core';
+import { ElementRef, inject, Injectable } from '@angular/core';
 import { BehaviorSubject, Observable, Subject, Subscription } from 'rxjs';
 import { FormProperty } from '@lhncbc/ngx-schema-form';
 import { AnswerOptionService, EnableWhenAnswerOptionsState } from './answer-option.service';
@@ -8,6 +8,8 @@ declare var LForms: any;
 
 @Injectable()
 export class EnableWhenAnswerOptionsService {
+  private readonly answerOptionService = inject(AnswerOptionService);
+
   hasAnswerOptions$: Observable<boolean>;
   autocompleteRefresh$: Observable<void>;
 
@@ -31,7 +33,8 @@ export class EnableWhenAnswerOptionsService {
     autocomp: true
   };
 
-  constructor(private answerOptionService: AnswerOptionService) {
+  /** Expose the answer-option state and autocomplete refresh notifications to widgets. */
+  constructor() {
     this.hasAnswerOptions$ = this.hasAnswerOptionsSubject.asObservable();
     this.autocompleteRefresh$ = this.autocompleteRefreshSubject.asObservable();
   }

@@ -4,7 +4,7 @@ import {BasePageComponent} from "./base-page/base-page.component";
 import {FormService} from "./services/form.service";
 
 @Component({
-  standalone: false,
+  imports: [BasePageComponent],
   selector: 'lfb-root',
   templateUrl: './app.component.html',
   styleUrls: ['./app.component.css']

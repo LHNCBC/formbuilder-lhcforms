@@ -1,7 +1,7 @@
 /**
  * Customize array-widget from ngx-schema-form.
  */
-import {Directive, inject, Input, OnDestroy, OnInit} from '@angular/core';
+import {ChangeDetectorRef, Directive, inject, Input, OnDestroy, OnInit} from '@angular/core';
 import {ControlWidget} from '@lhncbc/ngx-schema-form';
 import {faInfoCircle} from '@fortawesome/free-solid-svg-icons';
 import {Subscription} from 'rxjs';
@@ -49,6 +49,7 @@ export class LfbControlWidgetComponent extends ControlWidget implements OnInit, 
   isRequired = false;
 
   liveAnnouncer: LiveAnnouncer = inject(LiveAnnouncer);
+  protected readonly widgetChangeDetector = inject(ChangeDetectorRef);
   errors: WidgetValidationError[] | null = null;
 
   // Replace standard error messages from schema validator with customized messages.
@@ -97,6 +98,7 @@ export class LfbControlWidgetComponent extends ControlWidget implements OnInit, 
       this.errors = mapWidgetErrors(errors, this.modifiedMessages, {
         showEmptyError: !!this.schema.widget.showEmptyError
       });
+      this.widgetChangeDetector.markForCheck();
     });
     this.subscriptions.push(sub);
   }

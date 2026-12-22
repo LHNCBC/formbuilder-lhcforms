@@ -1,3 +1,8 @@
+import { ReactiveFormsModule, FormsModule } from '@angular/forms';
+import { CommonModule } from '@angular/common';
+import { LabelComponent } from '../label/label.component';
+import { FaIconComponent } from '@fortawesome/angular-fontawesome';
+import { LfbDisableControlDirective } from '../../directives/lfb-disable-control.directive';
 import {AfterViewInit, Component, inject, OnDestroy, OnInit, ViewChild, ViewEncapsulation} from '@angular/core';
 import {StringComponent} from '../string/string.component';
 import {FetchService, SNOMEDEditions} from '../../../services/fetch.service';
@@ -5,7 +10,7 @@ import {FormService} from '../../../services/form.service';
 import {ExtensionsService} from '../../../services/extensions.service';
 import {TerminologyServerComponent} from '../terminology-server/terminology-server.component';
 import { faInfoCircle } from '@fortawesome/free-solid-svg-icons';
-import {NgbTooltip} from '@ng-bootstrap/ng-bootstrap';
+import {NgbTooltip, NgbTooltipModule} from '@ng-bootstrap/ng-bootstrap';
 import {Util} from '../../util';
 import {
   ANSWER_OPTION_METHOD_SNOMED_VALUE_SET,
@@ -15,7 +20,15 @@ import {
 import {SharedObjectService} from "../../../services/shared-object.service";
 
 @Component({
-  standalone: false,
+  imports: [
+    ReactiveFormsModule,
+    FormsModule,
+    CommonModule,
+    LabelComponent,
+    NgbTooltipModule,
+    FaIconComponent,
+    LfbDisableControlDirective,
+  ],
   selector: 'lfb-answer-value-set',
   encapsulation: ViewEncapsulation.None,
   templateUrl: './answer-value-set.component.html',
@@ -79,7 +92,6 @@ export class AnswerValueSetComponent extends StringComponent implements OnInit, 
 
   /**
    * Update UI elements based on initial model value. Read the value of URI to figure out which radio button to select.
-   * @param answerValueSetValue - Value of answerValueSet. Checks if its snomed URI and sets appropriate radio button.
    */
   init() {
     const answerValueSetValue = this.formProperty.value;
@@ -102,6 +114,7 @@ export class AnswerValueSetComponent extends StringComponent implements OnInit, 
         }
         break;
     }
+    this.widgetChangeDetector.markForCheck();
   }
 
 

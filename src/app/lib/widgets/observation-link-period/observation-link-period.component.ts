@@ -4,7 +4,10 @@
  *
  */
 
-import { AfterViewInit, Component, OnInit, inject } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { LabelComponent } from '../label/label.component';
+import { FormsModule } from '@angular/forms';
+import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
 import {UnitsComponent} from '../units/units.component';
 import {Subscription} from 'rxjs';
 import fhir from 'fhir/r4';
@@ -25,12 +28,13 @@ interface ObservationLinkPeriodExtension {
 
 
 @Component({
-  standalone: false,
+  imports: [CommonModule, LabelComponent, FormsModule],
   selector: 'lfb-observation-link-period',
   templateUrl: './observation-link-period.component.html'
 })
 export class ObservationLinkPeriodComponent extends StringComponent implements OnInit {
   private extensionsService = inject(ExtensionsService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
   static extUrl: fhirPrimitives.url = 'http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-observationLinkPeriod';
   static seqNum = 0;
@@ -63,9 +67,10 @@ export class ObservationLinkPeriodComponent extends StringComponent implements O
   ngOnInit() {
     super.ngOnInit();
     this.setOlp();
-    this.extensionsService.extensionsObservable.subscribe(() => {
+    this.subscriptions.push(this.extensionsService.extensionsObservable.subscribe(() => {
       this.setOlp();
-    });
+      this.changeDetector.markForCheck();
+    }));
   }
 
   /**
@@ -90,14 +95,6 @@ export class ObservationLinkPeriodComponent extends StringComponent implements O
     return ext && ext.length > 0 ? ext[0] : null;
   }
 
-
-  /**
-   * Check to see if an item.code is set.
-   */
-  isCodePresent(): boolean {
-    const code = this.formProperty.root.getProperty('code').value;
-    return code?.length > 0 && code[0]?.code?.trim().length > 0;
-  }
 
   /**
    * Set unit index based on the input extension. The unit is read either from code or unit field.

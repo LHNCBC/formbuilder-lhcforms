@@ -97,12 +97,14 @@ export class ExtensionPrimitiveComponent extends LfbControlWidgetComponent imple
   private extensionsService = inject(ExtensionsService);
   private formService = inject(FormService);
 
+  /** Keep validation messages and the backing FHIR extension in sync with the property. */
   ngAfterViewInit() {
     super.ngAfterViewInit();
 
     // visibleIf destroys this widget while retaining the proxy field value. When the widget is recreated,
     // errorsChanges emits immediately and synchronizes that retained value back into its FHIR extension.
     const sub = this.formProperty.errorsChanges.subscribe((errors) => {
+      this.widgetChangeDetector.markForCheck();
       if (this.formService.loading) {
         return;
       }

@@ -45,7 +45,7 @@
         <ng-template #treeNodeTemplate let-node let-index="index">
           <div [ngClass]="node.nodeClass" class="d-flex" #tooltip="matTooltip" [matTooltip]="node.displayField"
             (dragover)="onDragOver(node)" (dragleave)="onDragLeave(node)"
-            [ngClass]="{ 'drop-target': node.data?.__$isHovered }" >
+            [ngClass]="{ 'drop-target': $safeNavigationMigration(node.data?.__$isHovered) }" >
             <span class="node-display-prefix" aria-hidden="true">{{getIndexPath(node).join('.')}}</span>
             <span aria-hidden="true" class="text-truncate flex-fill node-display-field" [ngClass]="node.nodeClass">{{node.displayField}}</span>
             @if (hasError(node)) {

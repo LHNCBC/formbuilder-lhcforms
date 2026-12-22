@@ -38,9 +38,11 @@ export class TerminologyServerComponent extends LfbControlWidgetComponent implem
     this.liveAnnouncer.announce(this.hintEl.nativeElement.textContent);
   }
 
+  /** Refresh the URL validity hint and synchronize edits to the terminology server extension. */
   ngAfterViewInit() {
     super.ngAfterViewInit();
     let sub = this.formProperty.valueChanges.subscribe((value) => {
+      this.cdr.markForCheck();
       if(this.formService.loading) {
         return;
       }

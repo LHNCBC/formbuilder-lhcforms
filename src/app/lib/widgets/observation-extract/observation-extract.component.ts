@@ -98,18 +98,21 @@ export class ObservationExtractComponent extends BooleanRadioComponent implement
     this.init();
   }
 
+  /** Follow model and tree changes that affect the extraction settings and relationship warning. */
   ngAfterViewInit() {
     super.ngAfterViewInit();
-    this.extensionsService.extensionsObservable.subscribe(() => {
+    this.subscriptions.push(this.extensionsService.extensionsObservable.subscribe(() => {
       this.init();
-    });
+      this.changeDetectorRef.markForCheck();
+    }));
     // Watch code for warning.
-    this.formProperty.root.getProperty('code').valueChanges.subscribe((code) => {
+    this.subscriptions.push(this.formProperty.root.getProperty('code').valueChanges.subscribe((code) => {
       const visible = this.formProperty.root.getProperty('code').visible;
       this.codePresent = visible && code?.length > 0 && code[0]?.code?.trim().length > 0;
       this.adjustVAlignClass = !this.codePresent && this.use ? '' : 'd-flex';
       this.updateRelationshipWarning();
-    });
+      this.changeDetectorRef.markForCheck();
+    }));
     // Moving an item changes its ancestors without reloading its editor. The notification is
     // not a template event, so mark the view for checking; the item editor uses OnPush.
     this.subscriptions.push(this.formService.treeNodeMoved$.subscribe(() => {

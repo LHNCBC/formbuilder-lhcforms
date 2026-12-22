@@ -53,6 +53,7 @@ export class EnableOperatorComponent extends LfbControlWidgetComponent implement
       } else {
         this.myModel = val;
       }
+      this.widgetChangeDetector.markForCheck();
     }));
 
     const answerTypeProperty = this.formProperty.searchProperty('__$answerType');
@@ -68,6 +69,7 @@ export class EnableOperatorComponent extends LfbControlWidgetComponent implement
       this.answerType = val;
       this.refreshOptionList(this.answerType === 'attachment');
       this.syncOperator();
+      this.widgetChangeDetector.markForCheck();
     }));
   }
 

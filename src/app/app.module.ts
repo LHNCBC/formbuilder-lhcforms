@@ -6,8 +6,9 @@ import { Util } from "./lib/util";
 
 import { AppComponent } from './app.component';
 import {FormsModule, ReactiveFormsModule} from '@angular/forms';
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withXhr } from '@angular/common/http';
 import { LayoutModule } from '@angular/cdk/layout';
+import { OVERLAY_DEFAULT_CONFIG } from '@angular/cdk/overlay';
 import { ItemComponent, ConfirmDlgComponent } from './item/item.component';
 import { MatButtonModule } from '@angular/material/button';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
@@ -127,50 +128,48 @@ import {registerPlaceholderArrayProperty} from './lib/placeholder-array-property
 registerPlaceholderArrayProperty();
 
 @NgModule({
-  declarations: [
+  imports: [
     AppComponent,
-    NgxSchemaFormComponent,
+    NodeDialogComponent,
+    AddLoincItemDialogComponent,
     ItemComponent,
-    ConfirmDlgComponent,
-    GridComponent,
-    TableComponent,
-    SelectComponent,
-    CheckboxComponent,
+    BasePageComponent,
     HeaderComponent,
     FooterComponent,
+    FormFieldsComponent,
+    ConfirmDlgComponent,
+    SelectComponent,
+    RestrictionsOperatorComponent,
+    AnswerValueSetComponent,
+    NgxSchemaFormComponent,
+    TextAreaComponent,
+    EditableLinkIdComponent,
+    StringWithCssComponent,
+    ObservationLinkPeriodComponent,
+    NumberComponent,
+    InitialNumberComponent,
+    UnitsDisplayComponent,
+    QuantityUnitComponent,
+    BooleanRadioComponent,
+    SideLabelCheckboxComponent,
+    CheckboxComponent,
+    ValueMethodComponent,
+    TableComponent,
+    UnitsComponent,
+    AnswerOptionComponent,
+    MetaProfileComponent,
+    GridComponent,
+    RowLayoutComponent,
     LeftLabelFormGroupComponent,
     LfbArrayWidgetComponent,
-    SideLabelCheckboxComponent,
-    BasePageComponent,
-    FormFieldsComponent,
-    RowLayoutComponent,
+    LoincNoticeComponent,
+    ExpressionEditorDlgComponent,
+    AnswerExpressionComponent,
     EnableBehaviorComponent,
     MessageDlgComponent,
     FhirServersDlgComponent,
     UserSpecifiedServerDlgComponent,
-    BooleanRadioComponent,
-    UnitsComponent,
-    UnitsDisplayComponent,
-    AnswerOptionComponent,
     FhirExportDlgComponent,
-    LoincNoticeComponent,
-    StringWithCssComponent,
-    RestrictionsOperatorComponent,
-    ObservationLinkPeriodComponent,
-    QuantityUnitComponent,
-    NodeDialogComponent,
-    AddLoincItemDialogComponent,
-    NumberComponent,
-    AnswerValueSetComponent,
-    TextAreaComponent,
-    EditableLinkIdComponent,
-    ValueMethodComponent,
-    AnswerExpressionComponent,
-    ExpressionEditorDlgComponent,
-    InitialNumberComponent,
-    MetaProfileComponent
-  ],
-  imports: [
     AppFormElementComponent,
     AppJsonPipe,
     BooleanControlledComponent,
@@ -247,10 +246,12 @@ registerPlaceholderArrayProperty();
   ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [
+    // Keep Material dialogs in the document's stacking order with ng-bootstrap modals and autocomplete lists.
+    { provide: OVERLAY_DEFAULT_CONFIG, useValue: { usePopover: false } },
     { provide: WidgetRegistry, useClass: LformsWidgetRegistry },
     { provide: ENVIRONMENT_TOKEN, useValue: environment },
     AppJsonPipe,
-    provideHttpClient()
+    provideHttpClient(withXhr())
   ],
 })
 export class AppModule implements DoBootstrap {

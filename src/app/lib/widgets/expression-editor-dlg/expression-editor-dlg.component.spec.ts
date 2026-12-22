@@ -15,9 +15,8 @@ describe('ExpressionEditorDlgComponent', () => {
   beforeEach(async () => {
     activeModal = jasmine.createSpyObj('activeModal', ['close']);
     await TestBed.configureTestingModule({
-      imports: [ExpressionEditorModule, NoopAnimationsModule],
+      imports: [ExpressionEditorDlgComponent, ExpressionEditorModule, NoopAnimationsModule],
       providers: [{provide: NgbActiveModal, useValue: activeModal}],
-      declarations: [ExpressionEditorDlgComponent]
     }).compileComponents();
 
     fixture = TestBed.createComponent(ExpressionEditorDlgComponent);

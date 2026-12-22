@@ -25,7 +25,7 @@
 
     @if (showOlp) {
       <div>
-        @if (isCodePresent()) {
+        @if ((formProperty.root.getProperty('code')?.valueChanges | async)?.[0]?.code?.trim()) {
           <div class="input-group input-group-sm mt-1" [attr.id]="'timeWindowGroup_'+elementId" role="region" aria-live="polite">
             <span [attr.id]="'timeWindow_' + elementId" class="input-group-text py-0">Time window</span>
             <input autocomplete="off" type="number" [ngModel]="value" (change)="onValueChange($event)" [attr.id]="elementId" [attr.aria-labelledby]="'timeWindow_' + elementId" placeholder="" class="form-control" />

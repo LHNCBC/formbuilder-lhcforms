@@ -16,7 +16,7 @@ xdescribe('UnitsDisplayComponent', () => {
         { provide: ExtensionsService, useValue: jasmine.createSpyObj('ExtensionsService', ['resetExtension', 'addExtension', 'replaceExtensions', 'getExtensionsByUrl', 'getFirstExtensionByUrl', 'removeExtension']) },
         { provide: UnitService, useValue: jasmine.createSpyObj('UnitService', ['addUnit', 'getUnits', 'clearUnits', 'translateUnitDisplayToCode']) }
       ],
-      declarations: [UnitsDisplayComponent]
+      imports: [UnitsDisplayComponent]
     })
       .compileComponents();
   });

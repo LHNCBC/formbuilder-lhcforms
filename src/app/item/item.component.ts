@@ -1,6 +1,11 @@
 /**
  * Handle side bar tree, item level fields editing in ui and editing in json
  */
+import { MatSidenavModule } from '@angular/material/sidenav';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { FaIconComponent } from '@fortawesome/angular-fontawesome';
+import { LfbSpinnerComponent } from '../lib/widgets/lfb-spinner/lfb-spinner.component';
+import { NgClass, CommonModule } from '@angular/common';
 import {
   AfterViewInit,
   ChangeDetectionStrategy,
@@ -15,12 +20,12 @@ import {
   ViewChild,
   inject
 } from '@angular/core';
-import {ITreeOptions, KEYS, TREE_ACTIONS, TreeComponent, TreeModel, TreeNode} from '@bugsplat/angular-tree-component';
+import {ITreeOptions, KEYS, TREE_ACTIONS, TreeComponent, TreeModel, TreeNode, TreeModule} from '@bugsplat/angular-tree-component';
 import {AutoCompleteLoincItem, FetchService, LoincItemType} from '../services/fetch.service';
 import {MatInput} from '@angular/material/input';
 import {FormService} from '../services/form.service';
 import {NgxSchemaFormComponent} from '../ngx-schema-form/ngx-schema-form.component';
-import {NgbActiveModal, NgbDropdown, NgbModal, NgbModalRef} from '@ng-bootstrap/ng-bootstrap';
+import {NgbActiveModal, NgbDropdown, NgbModal, NgbModalRef, NgbDropdownModule} from '@ng-bootstrap/ng-bootstrap';
 import {BehaviorSubject, Observable, of, Subscription} from 'rxjs';
 import {MatDialog} from '@angular/material/dialog';
 import fhir, { QuestionnaireItem } from 'fhir/r4';
@@ -135,7 +140,7 @@ export class ErrorTooltip {
 };
 
 @Component({
-  standalone: false,
+  imports: [NgClass],
   selector: 'lfb-confirm-dlg',
   template: `
     <div class="modal-header" [ngClass]="{'bg-danger': type === MessageType.DANGER, 'bg-primary': type !== MessageType.DANGER}">
@@ -180,7 +185,16 @@ export class ConfirmDlgComponent {
 }
 
 @Component({
-  standalone: false,
+  imports: [
+    CommonModule,
+    MatSidenavModule,
+    MatTooltipModule,
+    FaIconComponent,
+    TreeModule,
+    LfbSpinnerComponent,
+    NgxSchemaFormComponent,
+    NgbDropdownModule,
+  ],
   selector: 'lfb-item-component',
   templateUrl: './item.component.html',
   styleUrls: ['./item.component.css'],

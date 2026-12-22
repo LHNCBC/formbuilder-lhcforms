@@ -12,7 +12,7 @@ describe('UserSpecifiedServerDlgComponent', () => {
     TestBed.resetTestingModule();
   });
 
-  CommonTestingModule.setUpTestBedConfig({imports: [FhirSearchDlgComponent], declarations: [UserSpecifiedServerDlgComponent]});
+  CommonTestingModule.setUpTestBedConfig({imports: [UserSpecifiedServerDlgComponent, FhirSearchDlgComponent]});
 
   beforeEach(() => {
     fixture = TestBed.createComponent(UserSpecifiedServerDlgComponent);

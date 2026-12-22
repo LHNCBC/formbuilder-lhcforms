@@ -530,6 +530,13 @@ describe('TemplateExtractDlgComponent', () => {
     });
   });
 
+  /** Select a contained resource through the dialog's template dropdown. */
+  function selectTemplate(reference: string): void {
+    const select: HTMLSelectElement = fixture.nativeElement.querySelector('#template-extract-resource');
+    select.value = reference;
+    select.dispatchEvent(new Event('change', {bubbles: true}));
+  }
+
   describe('missing template', () => {
     /**
      * Read the rendered template warning.
@@ -557,7 +564,7 @@ describe('TemplateExtractDlgComponent', () => {
         'Choose another template to save this template extraction.'
       );
 
-      component.model.templateReference = '#other-template';
+      selectTemplate('#other-template');
       expect(getTemplateWarningElement()).toBeNull();
       expect(component.canSave()).toBeTrue();
     });
@@ -594,7 +601,12 @@ describe('TemplateExtractDlgComponent', () => {
       await createDialog('item', -1);
       expect(getWarningElement()).toBeNull();
 
-      component.model.fullUrl = " 'item-first' ";
+      component.editExpression('fullUrl');
+      const result = copy(editorInputs.questionnaire);
+      const occurrence = result.item[0].item[0].extension[editorInputs.expressionParentIndex];
+      occurrence.extension.push({url: 'fullUrl', valueString: " 'item-first' "});
+      modalResult.next(result);
+
       const warning = getWarningElement();
       expect(warning.getAttribute('role')).toBe('alert');
       expect(warning.textContent.trim()).toBe(
@@ -610,10 +622,15 @@ describe('TemplateExtractDlgComponent', () => {
       await createDialog('form', 0);
       expect(getWarningElement()).toBeNull();
 
-      component.model.fullUrl = "'root-second'";
+      component.editExpression('fullUrl');
+      const result = copy(editorInputs.questionnaire);
+      const occurrence = result.extension[editorInputs.expressionParentIndex];
+      occurrence.extension.find(child => child.url === 'fullUrl').valueString = "'root-second'";
+      modalResult.next(result);
+
       expect(getWarningElement().textContent).toContain('Row 2 at this level already uses');
 
-      component.model.templateReference = '#other-template';
+      selectTemplate('#other-template');
       expect(getWarningElement()).toBeNull();
     });
   });

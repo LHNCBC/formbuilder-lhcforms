@@ -1,5 +1,6 @@
+import { NgbPopoverModule } from '@ng-bootstrap/ng-bootstrap';
 import { Component, EventEmitter, OnInit, Output, ViewChild, inject } from '@angular/core';
-import {NgModel} from '@angular/forms';
+import {NgModel, FormsModule} from '@angular/forms';
 import {FormProperty, PropertyGroup} from '@lhncbc/ngx-schema-form';
 import {SelectComponent} from '../select/select.component';
 import {RestrictionsComponent} from '../restrictions/restrictions.component';
@@ -22,7 +23,7 @@ export interface AcceptChange {
  * Restriction pull down list. Operates based data type selected.
  */
 @Component({
-  standalone: false,
+  imports: [FormsModule, NgbPopoverModule],
   selector: 'lfb-restrictions-operator',
   templateUrl: './restrictions-operator.component.html',
   styleUrls: ['./restrictions-operator.component.css']
@@ -37,19 +38,27 @@ export class RestrictionsOperatorComponent extends SelectComponent implements On
   rejectChange = new EventEmitter<{reject: boolean}>();
   @ViewChild('mySelect', {static: true, read: NgModel}) mySelect: NgModel;
 
+  /** Keep the operator selection and its available options in sync with the restriction rows. */
   ngOnInit() {
     super.ngOnInit();
     // Set model based on the property value.
-    this.formProperty.valueChanges.subscribe((opt) => {
+    this.subscriptions.push(this.formProperty.valueChanges.subscribe((opt) => {
       this.model = opt;
       this.clearUnavailableModel();
-    });
+      this.widgetChangeDetector.markForCheck();
+    }));
 
     // Select options list based on type.
-    this.formProperty.root.getProperty('type').valueChanges.subscribe((type) => {
+    this.subscriptions.push(this.formProperty.root.getProperty('type').valueChanges.subscribe((type) => {
       this.options = RestrictionsComponent.typeToOptions[type];
       this.clearUnavailableModel();
-    });
+      this.widgetChangeDetector.markForCheck();
+    }));
+
+    // A sibling row can claim or release an operator while this row stays selected.
+    this.subscriptions.push(this.formProperty.parent.parent.valueChanges.subscribe(() => {
+      this.widgetChangeDetector.markForCheck();
+    }));
   }
 
   /**

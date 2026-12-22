@@ -2,7 +2,7 @@
   @if (!nolabel) {
     <lfb-label [for]="id"
       [title]="schema.title"
-      [helpMessage]="dataType === 'boolean' ? schema.widget?.booleanDescription : schema.description"
+      [helpMessage]="dataType === 'boolean' ? $safeNavigationMigration(schema.widget?.booleanDescription) : schema.description"
       [ngClass]="labelClasses"
       [labelId]="'label_'+id">
     </lfb-label>
@@ -15,6 +15,7 @@
             <input class="btn-check" [name]="id" autocomplete="off" [attr.id]="id + '.' + opt.enum[0]"
                    value="{{opt.enum[0]}}" type="radio" [(ngModel)]="option"
                    (ngModelChange)="updateItemControlExt($event)"
+                   [ngModelOptions]="{standalone: true}"
                    [attr.aria-label]="composeCodeSystemItemControlLabel(opt)" tabindex="0" >
             <label class="btn btn-sm btn-outline-success" [attr.for]="id + '.' + opt.enum[0]"
                    [matTooltip]="((opt.support) ? '' : '(not yet supported in LHC-Forms): ') + opt.description">
@@ -42,6 +43,7 @@
   <div class="btn-wrapper">
     <input class="btn-check" [name]="id" autocomplete="off" [attr.id]="id + '.unspecified'"
            value="" type="radio" [(ngModel)]="option"
+           [ngModelOptions]="{standalone: true}"
            (click)="clearExtensionItemControlSelection()"
            [attr.aria-label]="'Unspecified'" tabindex="0" >
     <label class="btn btn-sm btn-outline-success" [attr.for]="id + '.unspecified'"

@@ -8,7 +8,7 @@ xdescribe('SelectComponent', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      declarations: [ SelectComponent ]
+      imports: [SelectComponent]
     })
     .compileComponents();
   });

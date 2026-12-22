@@ -10,9 +10,8 @@ describe('LoincNoticeComponent', () => {
   let fixture: ComponentFixture<LoincNoticeComponent>;
 
   CommonTestingModule.setUpTestBedConfig({
-    declarations: [LoincNoticeComponent],
     providers: [NgbActiveModal],
-    imports: [FormsModule]
+    imports: [LoincNoticeComponent, FormsModule]
   });
   beforeEach(() => {
     fixture = TestBed.createComponent(LoincNoticeComponent);

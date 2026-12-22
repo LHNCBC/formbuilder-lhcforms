@@ -1,4 +1,4 @@
-import {AfterViewInit, Component, DoCheck, OnInit} from '@angular/core';
+import {AfterViewInit, ChangeDetectionStrategy, Component, DoCheck, OnInit} from '@angular/core';
 import {CommonModule} from '@angular/common';
 import {FormsModule, ReactiveFormsModule} from '@angular/forms';
 import {FontAwesomeModule} from '@fortawesome/angular-fontawesome';
@@ -18,6 +18,8 @@ import {AttachmentUtil} from '../../attachment-util';
 
 @Component({
   selector: 'lfb-table',
+  // eslint-disable-next-line @angular-eslint/prefer-on-push-component-change-detection -- Row controls depend on changes to repeats and initial values on the existing form model.
+  changeDetection: ChangeDetectionStrategy.Eager,
   imports: [
     AppFormElementComponent,
     BooleanControlledComponent,
