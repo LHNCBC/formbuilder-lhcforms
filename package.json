@@ -8,13 +8,6 @@
     "type": "git",
     "url": "https://github.com/lhncbc/formbuilder-lhcforms"
   },
-  "vendorSources": {
-    "@lhncbc/ngx-schema-form": {
-      "origin": "git@lhc-git.nlm.nih.gov:lfor/lhncbc-ngx-schema-form.git",
-      "branch": "LF-3793-ngx-upgrade-to-ng22",
-      "commit": "3657ce8738494967915a43bfe8de2d37f0275ba8"
-    }
-  },
   "scripts": {
     "ng": "npx ng",
     "start": "dotenv -c -- sh -c 'npx ng serve --port \"$BASE_PORT\" -c development'",
@@ -58,7 +51,7 @@
     "@fortawesome/free-solid-svg-icons": "^7.1.0",
     "@fullcalendar/core": "^6.1.15",
     "@lhncbc/expression-editor": "~6.0.0",
-    "@lhncbc/ngx-schema-form": "file:vendor/lhncbc-ngx-schema-form-2.14.2-forked-LF-3793-ngx-upgrade-to-ng22-3657ce8.tgz",
+    "@lhncbc/ngx-schema-form": "2.14.2-forked",
     "@ng-bootstrap/ng-bootstrap": "~21.0.0",
     "@types/fhir": "^0.0.36",
     "@types/json5": "^2.2.0",
