@@ -55,7 +55,15 @@ test.describe('Contained resources table in form level page', () => {
     const title = dialog.getByLabel('Title', {exact: true});
     await title.press('Tab');
     await expect(title).not.toHaveAttribute('aria-invalid', 'true');
+
+    const idErrors = idInput.locator('..').getByRole('alert');
+    await idInput.fill('1');
+    await expect(save).toBeEnabled();
+    await idInput.press('Backspace');
+    await expect(idErrors).toHaveText(['This field is required.']);
+    await expect(save).toBeDisabled();
     await idInput.fill('vs1');
+    await expect(idErrors).toHaveCount(0);
     await expect(save).toBeEnabled();
     await title.fill('A title');
     const status = dialog.getByLabel('Status', {exact: true});
@@ -290,14 +298,15 @@ test.describe(() => {
     await expect(idInput).toHaveCSS('padding-left', '4px');
     await expect(idInput).toHaveCSS('padding-right', '4px');
     const idParent = idInput.locator('..');
+    const idErrors = idParent.getByRole('alert');
     await expect(idParent.filter({hasNot: page.locator('small.text-danger')})).toBeVisible();
     await expect(idInput).toHaveValue('vs2');
     await idInput.clear();
-    await expect(idParent.filter({has: page.getByText('This field is required.')})).toBeVisible();
+    await expect(idErrors).toHaveText(['This field is required.']);
     await expect(save).toBeDisabled();
 
     await idInput.fill('vs1'); // Duplicate id
-    await expect(idParent.filter({has: page.getByText('Id must be unique.')})).toBeVisible();
+    await expect(idErrors).toHaveText(['Id must be unique.']);
     await idInput.press('Tab');
     await expect(idInput).toHaveCSS('outline-style', 'solid');
     await expect(idInput).toHaveCSS('outline-color', 'rgb(255, 0, 0)');

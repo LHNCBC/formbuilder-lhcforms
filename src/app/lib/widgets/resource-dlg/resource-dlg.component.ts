@@ -149,7 +149,9 @@ export class ResourceDlgComponent implements OnDestroy {
     return this.binaryReplacementPending || !!this.binaryIdError;
   }
 
-  /** Whether closing this dialog would discard a Binary id edit or a replacement file. */
+  /** Whether closing this dialog would discard a Binary id edit or a replacement file.
+   * @returns True when there are unsaved changes to the Binary.
+   */
   get hasUnsavedBinaryChanges(): boolean {
     return this.isBinaryIdChanged() || this.binaryReplaced || this.binaryReplacementPending;
   }
@@ -653,7 +655,9 @@ export class ResourceDlgComponent implements OnDestroy {
     return modalRef;
   }
 
-  /** Open a message that will be dismissed if the resource editor is closed by a host refresh. */
+  /** Open a message that will be dismissed if the resource editor is closed by a host refresh.
+   * @returns Reference to the opened message dialog.
+   */
   private openMessageDialog(): NgbModalRef {
     const modal = this.ngbModalService.open(MessageDlgComponent, {scrollable: true});
     this.messageDialog = modal;
