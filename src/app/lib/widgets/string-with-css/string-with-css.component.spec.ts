@@ -8,7 +8,7 @@ describe('StringWithCssComponent', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      declarations: [ StringWithCssComponent ]
+      imports: [StringWithCssComponent]
     })
     .compileComponents();
   });

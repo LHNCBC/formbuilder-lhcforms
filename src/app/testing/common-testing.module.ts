@@ -9,7 +9,7 @@ import {
   SchemaFormModule, SchemaValidatorFactory, TerminatorService, ValidatorRegistry, WidgetFactory,
   WidgetRegistry, ZSchemaValidatorFactory, FormComponent
 } from '@lhncbc/ngx-schema-form';
-import {provideHttpClient} from "@angular/common/http";
+import {provideHttpClient, withXhr} from "@angular/common/http";
 import {provideHttpClientTesting} from "@angular/common/http/testing";
 import {NoopAnimationsModule} from '@angular/platform-browser/animations';
 import {LayoutModule} from '@angular/cdk/layout';
@@ -81,7 +81,7 @@ export class CommonTestingModule {
   static formPropertyFactory: FormPropertyFactory;
 
   static commonTestProviders: any [] = [
-    provideHttpClient(),
+    provideHttpClient(withXhr()),
     WidgetFactory,
     {provide: WidgetRegistry, useClass: LformsWidgetRegistry},
     NgbActiveModal,

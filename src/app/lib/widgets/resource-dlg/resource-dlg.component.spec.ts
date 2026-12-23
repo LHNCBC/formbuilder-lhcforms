@@ -299,6 +299,7 @@ describe('ResourceDlgComponent', () => {
         binaryIdError: '',
         originalResourceId: 'logo',
         containedResourceService: new ContainedResourceService(),
+        changeDetector: jasmine.createSpyObj('ChangeDetectorRef', ['markForCheck']),
         sharedObjectService,
         ngbModalService: modalService,
         matDialogRef: jasmine.createSpyObj('matDialogRef', ['close']),

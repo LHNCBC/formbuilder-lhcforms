@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](http://semver.org/).
 
-## [12.14.0] 2026-12-17
+## [13.1.0] 2026-12-22
 ### Added
 - Support for uploading, previewing, editing, and downloading contained Binary
   resources, including images, audio, and video.
@@ -25,6 +25,16 @@ This project follows [Semantic Versioning](http://semver.org/).
 ### Removed
 - The unused Cypress test suite and its configuration. End-to-end tests use
   Playwright.
+
+## [13.0.0] 2026-12-16
+### Breaking changes
+- Source builds and CI jobs using Node.js 22.21 must upgrade. The project uses
+  Node.js 24.18, as configured in `bashrc.formbuilder`.
+
+### Changed
+- Upgraded to Angular 22 and TypeScript 6.
+- Switched the production build to Angular's esbuild-based application builder.
+- Updated the expression editor to 6.0.0 and schema-form to an Angular 22-compatible build.
 
 ## [12.13.2] 2026-12-14
 ### Fixed

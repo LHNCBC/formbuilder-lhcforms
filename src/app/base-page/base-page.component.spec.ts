@@ -9,6 +9,7 @@ import {RestrictionImportService} from '../services/restriction-import.service';
 import {of} from 'rxjs';
 import {PreviewDlgComponent} from '../lib/widgets/preview-dlg/preview-dlg.component';
 import {ContainedResourceService} from '../services/contained-resource.service';
+import {RestrictionConflictDlgComponent} from '../lib/widgets/restriction-conflicts/restriction-conflicts.component';
 import {Util} from '../lib/util';
 import {MessageType} from '../lib/widgets/message-dlg/message-dlg.component';
 import {AUTOSAVE_DB_NAME} from '../services/autosave-storage.service';
@@ -33,13 +34,17 @@ describe('BasePageComponent', () => {
   let component: BasePageComponent;
   let fixture: ComponentFixture<BasePageComponent>;
 
-  CommonTestingModule.setUpTestBed(BasePageComponent);
-  beforeEach(() => {
+  CommonTestingModule.setUpTestBed(BasePageComponent, true);
+
+  /** Render the starting page with the service state configured for this browser session. */
+  function renderPage(): void {
     fixture = TestBed.createComponent(BasePageComponent);
     component = fixture.componentInstance;
     component.acceptedTermsOfUse = true;
     fixture.detectChanges();
-  });
+  }
+
+  beforeEach(renderPage);
 
   it('should create', () => {
     // @ts-ignore
@@ -105,14 +110,16 @@ describe('BasePageComponent', () => {
     });
 
     it('should be disabled, with a loading status, until LForms is loaded', () => {
+      fixture.destroy();
       const lformsVersion = formService.lformsVersion;
       formService['_lformsVersion'] = '';
-      fixture.detectChanges();
+      renderPage();
 
       expect(continueButton().disabled).toBeTrue();
       expect(fixture.nativeElement.querySelector('[role="status"]')?.textContent).toContain('Loading');
 
       formService['_lformsVersion'] = lformsVersion;
+      FormService._lformsLoaded$.next(lformsVersion);
       fixture.detectChanges();
 
       expect(continueButton().disabled).toBeFalse();
@@ -433,6 +440,34 @@ describe('BasePageComponent', () => {
       ]}
     ]};
 
+    it('updates the heading and rows when an open dialog receives new conflicts', async () => {
+      const open = spyOn(TestBed.inject(NgbModal), 'open').and.callThrough();
+      const confirmation = component.confirmRestrictionConflicts(conflicting);
+      const modal = open.calls.mostRecent().returnValue;
+      const dialog: RestrictionConflictDlgComponent = modal.componentInstance;
+      try {
+        await fixture.whenStable();
+        const host = document.querySelector('lfb-restriction-conflict-dlg');
+        expect(host.querySelector('h4').textContent).toBe('Conflicting restrictions');
+        expect(host.querySelectorAll('tbody tr').length).toBe(2);
+        expect(host.querySelector('tbody').textContent).toContain('Score');
+
+        dialog.conflicts = [{
+          kind: 'regex', operator: 'regex', name: 'Regex pattern', message: 'Invalid pattern',
+          item: {linkId: 'code', type: 'string', text: 'Code'}
+        }];
+        await fixture.whenStable();
+
+        expect(host.querySelector('h4').textContent).toBe('Invalid restrictions');
+        expect(host.querySelectorAll('tbody tr').length).toBe(1);
+        expect(host.querySelector('tbody th').textContent).toContain('Code');
+        expect(host.querySelector('tbody td:last-child').textContent).toBe('Invalid pattern');
+      } finally {
+        modal.close(false);
+        await confirmation;
+      }
+    });
+
     for (const proceed of [true, false]) {
       it(`should ${proceed ? 'continue' : 'cancel'} export after reviewing all conflicts without changing values`, async () => {
         const dialog: any = {componentInstance: {}, result: Promise.resolve(proceed), hidden: of(undefined)};
@@ -601,10 +636,7 @@ describe('BasePageComponent', () => {
     });
 
     afterEach(() => {
-      // parseOpenerUrl() stores opener state on the shared FormService singleton.
-      // The component's constructor keeps a (never-unsubscribed) FormService.lformsLoaded$
-      // subscription, so clear the url to stop a later emission from calling
-      // window.opener.postMessage() (window.opener is null under Karma).
+      // Restore the opener state on the shared service.
       formService.windowOpenerUrl = null;
     });
 
@@ -693,6 +725,7 @@ describe('BasePageComponent', () => {
     const noticeText = () => fixture.nativeElement.textContent as string;
 
     beforeEach(() => {
+      fixture.destroy();
       formService = TestBed.inject(FormService);
       formService.windowOpenerUrl = 'https://parent.example.com/app';
     });
@@ -703,13 +736,13 @@ describe('BasePageComponent', () => {
 
     it('should be shown when opened with window.open()', () => {
       spyOn(formService, 'isEmbedded').and.returnValue(false);
-      fixture.detectChanges();
+      renderPage();
       expect(noticeText()).toContain('This page is sending changes back to the page that opened it');
     });
 
     it('should not be shown when embedded in an iframe', () => {
       spyOn(formService, 'isEmbedded').and.returnValue(true);
-      fixture.detectChanges();
+      renderPage();
       expect(noticeText()).not.toContain('This page is sending changes back to the page that opened it');
     });
   });

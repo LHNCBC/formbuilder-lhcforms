@@ -22,7 +22,6 @@ interface UnitExtension {
 }
 
 @Component({
-  standalone: false,
   selector: 'lfb-units-display',
   template: `
       <div class="{{controlWidthClass}} p-0">
@@ -80,6 +79,7 @@ export class UnitsDisplayComponent extends LfbArrayWidgetComponent implements On
     this.unitService.setUnitStringTokenizer(this.options.wordBoundaryChars);
   };
 
+  /** Bind the autocomplete to the item type and the displayed unit. */
   ngAfterViewInit() {
     super.ngAfterViewInit();
     this.options.toolTip = this.schema.placeholder;
@@ -107,6 +107,10 @@ export class UnitsDisplayComponent extends LfbArrayWidgetComponent implements On
       this.dataType = changedValue;
     });
     this.subscriptions.push(sub);
+
+    this.subscriptions.push(this.formProperty.valueChanges.subscribe((display) => {
+      this.autoComp?.setFieldVal(display ?? '', false);
+    }));
 
     sub = this.formProperty.parent.valueChanges.subscribe((valueCoding) => {
       if (valueCoding.display) {

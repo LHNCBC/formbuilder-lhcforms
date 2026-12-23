@@ -11,7 +11,7 @@ describe('EditableLinkIdComponent', () => {
     TestBed.configureTestingModule({
     //  providers: [ExtensionsService],
       providers:[ HttpClient, HttpHandler ],
-      declarations: [ EditableLinkIdComponent ]
+      imports: [EditableLinkIdComponent]
     })
     .compileComponents();
   });

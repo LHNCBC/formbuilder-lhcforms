@@ -1,9 +1,13 @@
-import { Component, OnInit, AfterViewInit, OnDestroy, inject } from '@angular/core';
+import { ReactiveFormsModule } from '@angular/forms';
+import { NgClass } from '@angular/common';
+import { LabelComponent } from '../label/label.component';
+import { FaIconComponent } from '@fortawesome/angular-fontawesome';
+import { Component, OnInit, AfterViewInit, OnDestroy } from '@angular/core';
 import { StringComponent } from '../string/string.component';
 import { faExclamationTriangle } from '@fortawesome/free-solid-svg-icons';
 
 @Component({
-  standalone: false,
+  imports: [ReactiveFormsModule, NgClass, LabelComponent, FaIconComponent],
   selector: 'lfb-editable-link-id',
   templateUrl: './editable-link-id.component.html'
 })

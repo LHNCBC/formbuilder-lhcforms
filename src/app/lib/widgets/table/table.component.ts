@@ -10,6 +10,16 @@
  * in an integer variable.
  */
 
+import { BooleanControlledComponent } from '../boolean-controlled/boolean-controlled.component';
+import { CommonModule } from '@angular/common';
+import { FaIconComponent } from '@fortawesome/angular-fontawesome';
+import { LabelComponent } from '../label/label.component';
+import { TitleComponent } from '../title/title.component';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { NgbCollapseModule, NgbDropdownModule, NgbPopoverModule } from '@ng-bootstrap/ng-bootstrap';
+import { AppFormElementComponent } from '../form-element/form-element.component';
+import { FormsModule } from '@angular/forms';
+import { IsDisabledPipe } from '../../pipes/is-disabled.pipe';
 import {
   AfterViewInit,
   ChangeDetectorRef,
@@ -37,8 +47,23 @@ export interface TableAddMenuItem {
   title?: string;
 }
 
+export const TABLE_TEMPLATE_IMPORTS = [
+  BooleanControlledComponent,
+  CommonModule,
+  FaIconComponent,
+  LabelComponent,
+  TitleComponent,
+  MatTooltipModule,
+  NgbCollapseModule,
+  NgbDropdownModule,
+  NgbPopoverModule,
+  AppFormElementComponent,
+  FormsModule,
+  IsDisabledPipe,
+];
+
 @Component({
-  standalone: false,
+  imports: TABLE_TEMPLATE_IMPORTS,
   selector: 'lfb-table',
   templateUrl: './table.component.html', // Use separate files for possible reuse from a derived class
   styleUrls: ['./table.component.css']
@@ -283,6 +308,7 @@ export class TableComponent extends LfbArrayWidgetComponent implements OnInit, A
         this.dataType = type.value;
         this.handleErrorColumnVisibility(widget);
       }
+      this.cdr.markForCheck();
     });
     this.subscriptions.push(subscription);
 
@@ -364,8 +390,8 @@ export class TableComponent extends LfbArrayWidgetComponent implements OnInit, A
    */
   isVisible(propertyId) {
     let ret = true;
-    if (+this.formProperty.properties.length > 0) {
-      ret = Util.isVisible(this.formProperty.properties[0], propertyId);
+    if (this.rowProperties.length > 0) {
+      ret = Util.isVisible(this.rowProperties[0], propertyId);
     }
     return ret;
   }

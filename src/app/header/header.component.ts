@@ -1,13 +1,17 @@
-import {Component, OnInit, Input, inject} from '@angular/core';
+import { FaIconComponent } from '@fortawesome/angular-fontawesome';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { NgbTooltipModule } from '@ng-bootstrap/ng-bootstrap';
+import {ChangeDetectorRef, Component, DestroyRef, OnInit, Input, inject} from '@angular/core';
+import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import { LoginService, UserProfile } from '../services/login.service';
-import { MatIconRegistry } from '@angular/material/icon';
+import { MatIconRegistry, MatIconModule } from '@angular/material/icon';
 import { DomSanitizer } from '@angular/platform-browser';
 import {faGithub} from '@fortawesome/free-brands-svg-icons';
 import appVersion from '../../assets/version.json';
 
 
 @Component({
-  standalone: false,
+  imports: [MatIconModule, FaIconComponent, MatTooltipModule, NgbTooltipModule],
   selector: 'lfb-header',
   template: `
     <nav id="header" class="ps-0 pe-0 d-flex">
@@ -123,6 +127,8 @@ import appVersion from '../../assets/version.json';
   `]
 })
 export class HeaderComponent implements OnInit {
+  private readonly changeDetector = inject(ChangeDetectorRef);
+  private readonly destroyRef = inject(DestroyRef);
 
   userProfile: UserProfile = {};
   isUserSignedIn = false;
@@ -150,7 +156,7 @@ export class HeaderComponent implements OnInit {
     if(appVersion?.version) {
       this.appVersion = appVersion.version;
     }
-    this.loginService.service().subscribe((loginEvent) => {
+    this.loginService.service().pipe(takeUntilDestroyed(this.destroyRef)).subscribe((loginEvent) => {
       if (loginEvent.event === 'signedIn') {
         this.userProfile = loginEvent.userProfile;
         this.isUserSignedIn = true;
@@ -158,6 +164,7 @@ export class HeaderComponent implements OnInit {
         this.userProfile = {};
         this.isUserSignedIn = false;
       }
+      this.changeDetector.markForCheck();
     });
   }
 

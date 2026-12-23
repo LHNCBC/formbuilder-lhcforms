@@ -1,4 +1,4 @@
-import {Injectable} from '@angular/core';
+import {inject, Injectable} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {FormService} from '../services/form.service';
 import {
@@ -24,6 +24,8 @@ export function useFactory(schemaValidatorFactory: SchemaValidatorFactory,
   providedIn: 'root'
 })
 export class TestingService {
+  private readonly formService = inject(FormService);
+
   rootProperty: FormProperty;
   formPropertyFactory = TestBed.inject<FormPropertyFactory>(FormPropertyFactory);
   TestBed = TestBed.overrideProvider(
@@ -35,10 +37,9 @@ export class TestingService {
     }
   );
 
-  constructor(
-    private formService: FormService
-  ) {
-    let schema = formService.itemSchema;
+  /** Build the root form property from the item schema for widget tests. */
+  constructor() {
+    let schema = this.formService.itemSchema;
     schema = SchemaPreprocessor.preprocess(schema);
     this.rootProperty = this.formPropertyFactory.createProperty(schema);
   }

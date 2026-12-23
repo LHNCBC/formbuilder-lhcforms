@@ -19,7 +19,7 @@
         [model]="inputValueSet"
         [schema]="schema"
         (valueSetChanged)="onValueSetChanged($event)"
-        [indexInContained]="data?.indexInContained"
+        [indexInContained]="$safeNavigationMigration(data?.indexInContained)"
       ></lfb-value-set-resource>
     }
     @case ('Binary') {

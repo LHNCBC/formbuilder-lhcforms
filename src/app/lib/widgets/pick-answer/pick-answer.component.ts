@@ -1,4 +1,4 @@
-import {AfterViewInit, ChangeDetectorRef, Component, inject, OnDestroy, OnInit, ViewChild} from '@angular/core';
+import {AfterViewInit, Component, inject, OnDestroy, OnInit, ViewChild} from '@angular/core';
 import { LfbControlWidgetComponent } from '../lfb-control-widget/lfb-control-widget.component';
 import Def from 'autocomplete-lhc';
 import {BehaviorSubject, debounceTime, distinctUntilChanged, of, startWith, Subscription} from 'rxjs';
@@ -27,7 +27,6 @@ import {LabelComponent} from "../label/label.component";
 })
 
 export class PickAnswerComponent extends LfbControlWidgetComponent implements OnInit, AfterViewInit, OnDestroy{
-  private cdr = inject(ChangeDetectorRef);
   private formService = inject(FormService);
   private modelService = inject(SharedObjectService);
   private answerOptionService = inject(AnswerOptionService);
@@ -89,6 +88,7 @@ export class PickAnswerComponent extends LfbControlWidgetComponent implements On
   init() {
     this.itemId = this.formProperty.findRoot().getProperty('id').value;
     this.linkId = this.formProperty.findRoot().getProperty('linkId').value;
+    this.widgetChangeDetector.markForCheck();
   }
 
   /**
@@ -166,7 +166,7 @@ export class PickAnswerComponent extends LfbControlWidgetComponent implements On
 
           this.formProperty.setValue(this.createPickAnswer(selectedAnswers), false);
         }
-        this.cdr.detectChanges();
+        this.widgetChangeDetector.detectChanges();
         this.updateLoadingStatus('');
       }
     });
@@ -206,6 +206,7 @@ export class PickAnswerComponent extends LfbControlWidgetComponent implements On
           return {code: e.code, originalMessage: e.message, modifiedMessage};
         }) : null;
       }
+      this.widgetChangeDetector.markForCheck();
     });
     this.subscriptions.push(sub);
   }

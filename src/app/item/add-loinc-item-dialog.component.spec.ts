@@ -23,7 +23,7 @@ describe('AddLoincItemDialogComponent', () => {
     SHORTNAME: 'Body wt'
   };
 
-  CommonTestingModule.setUpTestBed(AddLoincItemDialogComponent);
+  CommonTestingModule.setUpTestBed(AddLoincItemDialogComponent, true);
 
   beforeEach(() => {
     fixture = TestBed.createComponent(AddLoincItemDialogComponent);

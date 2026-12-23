@@ -42,7 +42,8 @@
                 (change)="extChanged($event.target.value, EXTENSION_URL_RENDERING_STYLE)"
                 class="form-control h-auto"
                 [attr.id]="id+'css'"
-              >{{extValObj[EXTENSION_URL_RENDERING_STYLE]}}</textarea>
+                [value]="extValObj[EXTENSION_URL_RENDERING_STYLE]"
+              ></textarea>
             </div>
             <button class="btn btn-sm btn-primary float-end m-1 mb-0" (click)="cssDropdown.close()">Close</button>
           </div>
@@ -57,7 +58,8 @@
                 (change)="extChanged($event.target.value, EXTENSION_URL_RENDERING_XHTML)"
                 class="form-control h-auto"
                 [attr.id]="id+'xhtml'"
-              >{{extValObj[EXTENSION_URL_RENDERING_XHTML]}}</textarea>
+                [value]="extValObj[EXTENSION_URL_RENDERING_XHTML]"
+              ></textarea>
             </div>
             <button class="btn btn-sm btn-primary float-end m-1 mb-0" (click)="xhtmlDropdown.close()">Close</button>
           </div>

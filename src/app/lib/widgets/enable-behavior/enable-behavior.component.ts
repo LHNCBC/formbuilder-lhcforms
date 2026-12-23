@@ -1,11 +1,15 @@
 /**
  * Widget to represent enableBehaviour field.
  */
+import { ReactiveFormsModule } from '@angular/forms';
+import { NgClass } from '@angular/common';
+import { LabelComponent } from '../label/label.component';
 import { Component, OnInit } from '@angular/core';
+import {merge} from 'rxjs';
 import {LfbControlWidgetComponent} from '../lfb-control-widget/lfb-control-widget.component';
 
 @Component({
-  standalone: false,
+  imports: [ReactiveFormsModule, NgClass, LabelComponent],
   selector: 'lfb-enable-behavior',
   template: `
     @if (schema.widget.id ==='hidden') {
@@ -53,12 +57,21 @@ import {LfbControlWidgetComponent} from '../lfb-control-widget/lfb-control-widge
   styles: [
   ]
 })
-export class EnableBehaviorComponent extends LfbControlWidgetComponent {
+export class EnableBehaviorComponent extends LfbControlWidgetComponent implements OnInit {
   displayTexts = {
     all: 'All conditions are true',
     any: 'Any condition is true',
     hidden: 'Hide',
     protected: 'Show as protected'
+  }
+
+  /** Refresh the optional radio when the model selection or the disabled state changes. */
+  override ngOnInit(): void {
+    super.ngOnInit();
+    if (this.schema.widget.emptyOptionLabel) {
+      this.subscriptions.push(merge(this.formProperty.valueChanges, this.control.statusChanges)
+        .subscribe(() => this.widgetChangeDetector.markForCheck()));
+    }
   }
 
   /**
@@ -67,7 +80,7 @@ export class EnableBehaviorComponent extends LfbControlWidgetComponent {
    * @returns True if the empty option should be checked.
    */
   isEmptySelection(): boolean {
-    const value = this.control.value;
+    const value = this.formProperty.value;
     return value === null || value === undefined || value === '';
   }
 

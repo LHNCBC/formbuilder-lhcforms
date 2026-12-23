@@ -1,3 +1,9 @@
+import { HeaderComponent } from '../header/header.component';
+import { FormsModule } from '@angular/forms';
+import { NgTemplateOutlet } from '@angular/common';
+import { FooterComponent } from '../footer/footer.component';
+import { FormFieldsComponent } from '../form-fields/form-fields.component';
+import { ItemComponent } from '../item/item.component';
 import {
   Component,
   ElementRef,
@@ -8,14 +14,15 @@ import {
   TemplateRef,
   ViewChild,
   inject,
-  OnDestroy
+  OnDestroy,
+  ChangeDetectorRef
 } from '@angular/core';
 import {FormService} from '../services/form.service';
 import fhir from 'fhir/r4';
 import {firstValueFrom, from, merge, Observable, of, Subject, take, timeout, TimeoutError} from 'rxjs';
 import {catchError, debounceTime, distinctUntilChanged, finalize, switchMap, takeUntil} from 'rxjs/operators';
 import {MessageDlgComponent, MessageType} from '../lib/widgets/message-dlg/message-dlg.component';
-import {NgbActiveModal, NgbModal, NgbModalRef} from '@ng-bootstrap/ng-bootstrap';
+import {NgbActiveModal, NgbModal, NgbModalRef, NgbDropdownModule, NgbTypeaheadModule} from '@ng-bootstrap/ng-bootstrap';
 import {AutoCompleteResult} from '../lib/widgets/auto-complete/auto-complete.component';
 import {FetchService} from '../services/fetch.service';
 import {FHIRServer, FhirService} from '../services/fhir.service';
@@ -50,7 +57,16 @@ interface HostSave {
 }
 
 @Component({
-  standalone: false,
+  imports: [
+    HeaderComponent,
+    NgbDropdownModule,
+    NgbTypeaheadModule,
+    FormsModule,
+    NgTemplateOutlet,
+    FooterComponent,
+    FormFieldsComponent,
+    ItemComponent,
+  ],
   selector: 'lfb-base-page',
   templateUrl: './base-page.component.html',
   styleUrls: ['./base-page.component.css'],
@@ -59,6 +75,7 @@ interface HostSave {
 export class BasePageComponent implements OnInit, OnDestroy {
 
   private unsubscribe = new Subject<void>();
+  private readonly changeDetector = inject(ChangeDetectorRef);
   @Input()
   guidingStep: GuidingStep = 'home'; // 'choose-start', 'home', 'item-editor'
   startOption = 'scratch';
@@ -148,12 +165,18 @@ export class BasePageComponent implements OnInit, OnDestroy {
       console.log('Saved');
     });
 
-    this.formService.guidingStep$.subscribe((step: GuidingStep) => {
+    this.formService.guidingStep$.pipe(takeUntil(this.unsubscribe)).subscribe((step: GuidingStep) => {
       this.guidingStep = step;
+      this.changeDetector.markForCheck();
     });
 
-    FormService.lformsLoaded$.subscribe({
+    this.fhirService.fhirServerChanges$.pipe(takeUntil(this.unsubscribe)).subscribe(() => {
+      this.changeDetector.markForCheck();
+    });
+
+    FormService.lformsLoaded$.pipe(takeUntil(this.unsubscribe)).subscribe({
       next: (lformsVersion) => {
+        this.changeDetector.markForCheck();
         if(this.openerUrl) {
           // Send the message to window opener after the LForms is loaded.
           this.formService.notifyWindowOpener({type: 'initialized'});
@@ -161,6 +184,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
       },
       error: (error) => {
         this.lformsErrorMessage = `Encountered an error which causes the application not to work properly. Root cause is: ${error.message}`;
+        this.changeDetector.markForCheck();
     }});
   }
 
@@ -187,6 +211,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
         .then(
           (result) => {
             this.acceptedTermsOfUse = result.acceptedLoinc;
+            this.changeDetector.markForCheck();
             if (result.acceptedLoinc && result.acceptedSnomed) {
               this.formService.setStorageItem('localStorage', 'acceptedTermsOfUse', JSON.stringify({
                 acceptedLoinc: result.acceptedLoinc,
@@ -497,6 +522,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
     const token = ++this.formFieldsRefreshToken;
     this.formFields = Object.assign({}, this.questionnaire);
     delete this.formFields.item;
+    this.changeDetector.markForCheck();
 
     setTimeout(() => {
       if(token === this.formFieldsRefreshToken) {
@@ -818,8 +844,10 @@ export class BasePageComponent implements OnInit, OnDestroy {
           func();
         }
         this.acResult = null;
+        this.changeDetector.markForCheck();
       }, () => {
         this.acResult = null;
+        this.changeDetector.markForCheck();
       });
     }
     else {
@@ -1135,7 +1163,7 @@ export class BasePageComponent implements OnInit, OnDestroy {
       }
     }
     finally {
-      dialog.saving = false;
+      dialog.finishSaving();
     }
   }
 

@@ -2,11 +2,12 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 // Load the testing module first: it imports StringComponent subclasses, which need
 // StringComponent to finish loading before their class declarations are evaluated.
-import {CommonTestingModule} from '../../../testing/common-testing.module';
+import {CommonTestingModule, TestComponent} from '../../../testing/common-testing.module';
 import { StringComponent } from './string.component';
 import {ElementRef} from '@angular/core';
 import {FormControl} from '@angular/forms';
-import {ISchema} from '@lhncbc/ngx-schema-form';
+import {FormComponent, ISchema, ObjectProperty} from '@lhncbc/ngx-schema-form';
+import {By} from '@angular/platform-browser';
 
 xdescribe('StringComponent', () => {
   let component: StringComponent;
@@ -53,6 +54,35 @@ describe('StringComponent tooltip overflow', () => {
     expect(component.hasOverflow()).toBeFalse();
     expect(component.showTooltip).toBeFalse();
   });
+});
+
+describe('String-based widget model updates', () => {
+  CommonTestingModule.setupTestBedWithTestForm();
+
+  for (const [widget, initial, replacement] of [
+    ['string', 'Alpha', 'Beta'],
+    ['textarea', 'First line', 'First line\nSecond line'],
+    ['date', '2025-03-14', '2026-04'],
+    ['time', '09:10:11', '13:14:15']
+  ]) {
+    it(`updates the rendered ${widget} after its form property changes`, async () => {
+      const fixture = TestBed.createComponent(TestComponent);
+      fixture.componentInstance.schema = {type: 'object', properties: {
+        field: {type: 'string', widget: {id: widget}}
+      }};
+      fixture.componentInstance.model = {field: initial};
+      fixture.autoDetectChanges();
+      await fixture.whenStable();
+
+      const host: HTMLElement = fixture.nativeElement;
+      const field = host.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea');
+      expect(field.value).toBe(initial);
+      const form: FormComponent = fixture.debugElement.query(By.directive(FormComponent)).componentInstance;
+      (form.rootProperty as ObjectProperty).getProperty('field').setValue(replacement, false);
+      await fixture.whenStable();
+      expect(field.value).toBe(replacement);
+    });
+  }
 });
 
 describe('StringComponent rendered tooltip', () => {

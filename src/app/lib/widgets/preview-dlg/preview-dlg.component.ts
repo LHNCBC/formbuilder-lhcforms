@@ -8,7 +8,8 @@ import {
   ViewChildren,
   ViewEncapsulation,
   inject,
-  CUSTOM_ELEMENTS_SCHEMA
+  CUSTOM_ELEMENTS_SCHEMA,
+  ChangeDetectorRef
 } from '@angular/core';
 import {MAT_DIALOG_DATA, MatDialogModule, MatDialogRef} from '@angular/material/dialog';
 import {MatSnackBar} from '@angular/material/snack-bar';
@@ -110,6 +111,7 @@ export enum PreviewTab {
 })
 export class PreviewDlgComponent implements OnInit, OnDestroy {
   formService = inject(FormService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
   private fhirService = inject(FhirService);
   private subjectTypeService = inject(SubjectTypeService);
   private restrictionValidationService = inject(RestrictionValidationService);
@@ -653,6 +655,7 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
     }
     finally {
       this.extractionInProgress = false;
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -835,6 +838,7 @@ export class PreviewDlgComponent implements OnInit, OnDestroy {
         },
         error: (error) => {
           this.validationErrors[format] = [error.message];
+          this.changeDetector.markForCheck();
         },
         complete: () => {
           this.spinner$.next(false);

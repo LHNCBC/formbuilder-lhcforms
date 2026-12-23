@@ -7,7 +7,7 @@ describe('NgxSchemaFormComponent', () => {
   let component: NgxSchemaFormComponent;
   let fixture: ComponentFixture<NgxSchemaFormComponent>;
 
-  CommonTestingModule.setUpTestBed(NgxSchemaFormComponent);
+  CommonTestingModule.setUpTestBed(NgxSchemaFormComponent, true);
 
   beforeEach(() => {
     fixture = TestBed.createComponent(NgxSchemaFormComponent);

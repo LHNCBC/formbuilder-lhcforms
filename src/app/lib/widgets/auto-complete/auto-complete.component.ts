@@ -80,9 +80,18 @@ export class AutoCompleteComponent implements AfterViewInit, OnChanges, OnDestro
     this.elId = 'lfb-auto-complete-' + AutoCompleteComponent._serialNumber++;
   }
 
+  /** Apply incoming options or coding values after the autocomplete has been initialized.
+   * @param changes - The changed properties.
+   */
   ngOnChanges(changes: SimpleChanges) {
-    if(changes.options && !changes.options.firstChange) {
+    if (!this.autoComp) {
+      return;
+    }
+    if (changes.options) {
       this.resetAutocomplete();
+    } else if (changes.model && (changes.model.previousValue?.display !== this.model?.display ||
+        changes.model.previousValue?.code !== this.model?.code)) {
+      this.syncModel();
     }
   }
 
@@ -101,10 +110,7 @@ export class AutoCompleteComponent implements AfterViewInit, OnChanges, OnDestro
       this.options.acOptions.url = this.createValueSetUrl(this.options.fhirOptions);
     }
     this.autoComp = new LForms.Def.Autocompleter.Search(this.el.id, this.options.acOptions.url, this.options.acOptions);
-    if(this.model && (this.model.display || this.model.code)) {
-      this.autoComp.setFieldVal(this.model.display, false);
-      this.autoComp.storeSelectedItem(this.model.display, this.model.code);
-    }
+    this.syncModel();
 
     this.autoCompleteEventsUnsubscribe = LForms.Def.Autocompleter.Event.observeListSelections(this.el.id, (data) => {
       if(data.removed) {
@@ -129,6 +135,20 @@ export class AutoCompleteComponent implements AfterViewInit, OnChanges, OnDestro
         }
       }
     });
+  }
+
+  /**
+   * Display the bound coding and synchronize the autocomplete selection without emitting a user edit.
+   */
+  private syncModel(): void {
+    const label = this.model?.display || this.model?.code || '';
+    this.autoComp.setFieldVal(label, false);
+    if (label) {
+      this.autoComp.storeSelectedItem(label, this.model.code);
+    } else if (this.autoComp.clearStoredSelection) {
+      // Older LHC-Forms autocompleters (before autocomplete-lhc 18.4.0) lack this method.
+      this.autoComp.clearStoredSelection();
+    }
   }
 
   /**

@@ -5,7 +5,7 @@ import {
   inject,
   OnInit
 } from '@angular/core';
-import {TableComponent} from '../table/table.component';
+import {TableComponent, TABLE_TEMPLATE_IMPORTS} from '../table/table.component';
 import { Subscription } from 'rxjs';
 import { ExtensionsService } from 'src/app/services/extensions.service';
 import {
@@ -14,7 +14,7 @@ import {
 } from '../../constants/constants';
 
 @Component({
-  standalone: false,
+  imports: TABLE_TEMPLATE_IMPORTS,
   selector: 'lfb-units',
   templateUrl: '../table/table.component.html',
   styleUrls: ['../table/table.component.css'],

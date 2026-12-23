@@ -179,6 +179,7 @@ export class AnswerValueSetCodingDisplayComponent extends LfbControlWidgetCompon
     } else {
       this.tableService.setTableStatusChanged(null);
     }
+    this.widgetChangeDetector.markForCheck();
   }
 
   /**

@@ -6,7 +6,7 @@ import {CommonTestingModule} from './testing/common-testing.module';
 
 describe('AppComponent', () => {
 
-  CommonTestingModule.setUpTestBed(AppComponent);
+  CommonTestingModule.setUpTestBed(AppComponent, true);
   let app: AppComponent;
   let fixture: ComponentFixture<AppComponent>;
 

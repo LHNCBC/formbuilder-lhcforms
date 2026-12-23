@@ -1,4 +1,4 @@
-import { AfterViewInit, Directive, ElementRef, HostListener, Input, OnDestroy, Optional } from '@angular/core';
+import { AfterViewInit, Directive, ElementRef, HostListener, inject, Input, OnDestroy } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { EnableWhenAnswerOptionsService } from '../../services/enable-when-answer-options.service';
 
@@ -9,10 +9,8 @@ export class EnableWhenAnswerOptionsDirective implements AfterViewInit, OnDestro
   @Input() enableWhenAnswerOptionsId = '';
   private refreshSubscription: Subscription | null = null;
 
-  constructor(
-    private elementRef: ElementRef<HTMLInputElement>,
-    @Optional() private service: EnableWhenAnswerOptionsService | null
-  ) {}
+  private readonly elementRef = inject<ElementRef<HTMLInputElement>>(ElementRef);
+  private readonly service = inject(EnableWhenAnswerOptionsService, { optional: true });
 
   ngAfterViewInit(): void {
     this.service?.initAutocomplete(this.elementRef, this.enableWhenAnswerOptionsId);

@@ -47,6 +47,7 @@ export class MinMaxOccursComponent extends StringComponent implements OnInit, Af
     this.initFromExtensions();
   }
 
+  /** Follow occurrence extensions and the sibling fields that enable their editors. */
   ngAfterViewInit() {
     super.ngAfterViewInit();
     let sub = this.extensionsService.extensionsObservable.subscribe(() => {
@@ -64,6 +65,7 @@ export class MinMaxOccursComponent extends StringComponent implements OnInit, Af
         this.minOccursDirty = false;
         this.maxOccursDirty = false;
         this.removeOccursExtensions();
+        this.widgetChangeDetector.markForCheck();
       } else {
         this.initFromExtensions();
       }
@@ -148,6 +150,7 @@ export class MinMaxOccursComponent extends StringComponent implements OnInit, Af
    * @return - Return true if valid, false if invalid. Sets validationError message if invalid.
    */
   validate(): boolean {
+    this.widgetChangeDetector.markForCheck();
     if (this.minOccurs != null && !this.isFhirInteger(this.minOccurs)) {
       this.validationError = 'Min occurs must be a signed 32-bit integer.';
     } else if (this.maxOccurs != null && !this.isFhirInteger(this.maxOccurs)) {

@@ -1,14 +1,19 @@
 /**
  * Customize checkbox
  */
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { FaIconComponent } from '@fortawesome/angular-fontawesome';
+import { ReactiveFormsModule } from '@angular/forms';
+import { AsyncPipe } from '@angular/common';
 import {Component, Input, OnInit} from '@angular/core';
 import {CheckboxWidget} from '@lhncbc/ngx-schema-form';
 import {faInfoCircle} from '@fortawesome/free-solid-svg-icons';
 
 @Component({
-  standalone: false,
+  imports: [MatTooltipModule, FaIconComponent, ReactiveFormsModule, AsyncPipe],
   selector: 'lfb-side-label-checkbox',
   template: `@if (schema.type !== 'array') {
+  @let value = formProperty.valueChanges | async;
   <div class="widget row m-0">
     @if (!nolabel && schema.title) {
       <label [attr.for]="id" class="form-check-label {{labelWidthClass}}">
@@ -22,7 +27,7 @@ import {faInfoCircle} from '@fortawesome/free-solid-svg-icons';
       </label>
     }
     <input [formControl]="control" name="{{name}}"
-      [attr.id]="id" [indeterminate]="control.value !== false && control.value !== true ? true :null"
+      [attr.id]="id" [indeterminate]="value !== false && value !== true"
       type="checkbox" [attr.disabled]="schema.readOnly ? '' : null">
   </div>
 }`,

@@ -1,5 +1,5 @@
 import { AfterViewInit, ChangeDetectionStrategy, Component, OnDestroy, OnInit, inject } from '@angular/core';
-import {TableComponent} from '../table/table.component';
+import {TableComponent, TABLE_TEMPLATE_IMPORTS} from '../table/table.component';
 import { Subscription } from 'rxjs';
 import { FormService } from 'src/app/services/form.service';
 import { AnswerOptionService } from 'src/app/services/answer-option.service';
@@ -10,7 +10,7 @@ import { ValidationService } from 'src/app/services/validation.service';
 import { TreeNode } from '@bugsplat/angular-tree-component';
 
 @Component({
-  standalone: false,
+  imports: TABLE_TEMPLATE_IMPORTS,
   selector: 'lfb-answer-option',
   templateUrl: '../table/table.component.html',
   styleUrls: ['../table/table.component.css', './answer-option.component.css'],
@@ -108,7 +108,12 @@ export class AnswerOptionComponent extends TableComponent implements AfterViewIn
      });
     this.subscriptions.push(sub);
 
-    const repeatProp = this.formProperty.findRoot().getProperty('repeats');
+    // The reference icons depend on the item's linkId even when the answer options stay the same.
+    const root = this.formProperty.findRoot();
+    sub = root.getProperty('linkId').valueChanges.subscribe(() => this.cdr.markForCheck());
+    this.subscriptions.push(sub);
+
+    const repeatProp = root.getProperty('repeats');
     sub = repeatProp.valueChanges.subscribe((isRepeating) => {
       if(this.formService.loading) {
         return;

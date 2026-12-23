@@ -86,6 +86,16 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   }
 
   /**
+   * Update the pending import message and refresh the table controls.
+   *
+   * @param message - Import status, or an empty string when finished.
+   */
+  private setPendingActionMessage(message: string): void {
+    this.pendingActionMessage = message;
+    this.cdr.markForCheck();
+  }
+
+  /**
    * Ng OnInit lifecycle hook. Configure the Add menu choices (create a ValueSet, upload
    * a file, import from a FHIR server, or add a binary file) and suppress the default empty row.
    */
@@ -160,7 +170,7 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
    */
   override onEditProperty(index: number) {
     if(this.operationPending) return;
-    const formProperty = this.formProperty.properties[index];
+    const formProperty = this.rowProperties[index];
     const resourceType = formProperty?.getProperty('resourceType')?.value;
     this.editor = this.openDialog({
       formProperty,
@@ -406,7 +416,7 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
       return;
     }
 
-    this.pendingActionMessage = 'Importing binary file...';
+    this.setPendingActionMessage('Importing binary file...');
     try {
       const selectedFile = Util.validateFile(file);
       if(!selectedFile) {
@@ -432,7 +442,7 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
       this.showImportError(error instanceof Error ? error.message : String(error), 'Unable to add binary file');
     }
     finally {
-      this.pendingActionMessage = '';
+      this.setPendingActionMessage('');
       input.value = '';
     }
   }
@@ -447,7 +457,7 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   private async importResourceFromFHIRServer(): Promise<void> {
     if(this.operationPending) return;
     const originalServer = this.fhirService.getFhirServer();
-    this.pendingActionMessage = 'Importing resource from FHIR server...';
+    this.setPendingActionMessage('Importing resource from FHIR server...');
     try {
       this.serverDialog = this.modalService.open(FhirServersDlgComponent, {size: 'lg'});
       const serverSelected = await this.serverDialog.result.catch(() => false);
@@ -476,7 +486,7 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
     }
     finally {
       this.serverDialog = undefined;
-      this.pendingActionMessage = '';
+      this.setPendingActionMessage('');
       if(this.fhirService.getFhirServer() !== originalServer) {
         this.fhirService.setFhirServer(originalServer);
       }
@@ -504,7 +514,7 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
       return;
     }
 
-    this.pendingActionMessage = 'Importing FHIR resource file...';
+    this.setPendingActionMessage('Importing FHIR resource file...');
     try {
       const selectedFile = Util.validateFile(file);
       if(!selectedFile) {
@@ -516,7 +526,7 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
       this.showImportError(error instanceof Error ? error.message : String(error));
     }
     finally {
-      this.pendingActionMessage = '';
+      this.setPendingActionMessage('');
       input.value = '';
     }
   }

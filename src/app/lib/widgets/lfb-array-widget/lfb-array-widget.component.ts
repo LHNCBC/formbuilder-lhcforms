@@ -9,7 +9,6 @@ import {Subscription} from 'rxjs';
 import {Util} from "../../util";
 
 @Component({
-  standalone: false,
   selector: 'lfb-array-widget',
   template: `
   `,

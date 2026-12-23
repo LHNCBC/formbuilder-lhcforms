@@ -8,7 +8,7 @@ xdescribe('RestrictionsOperatorComponent', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      declarations: [ RestrictionsOperatorComponent ]
+      imports: [RestrictionsOperatorComponent]
     })
     .compileComponents();
   });

@@ -1,7 +1,8 @@
 import {
   AfterViewInit,
+  ChangeDetectionStrategy,
   Component,
-  OnInit,
+  OnInit
 } from '@angular/core';
 import {IdentifierDlgComponent} from "../identifier-dlg/identifier-dlg.component";
 import {TableEditRowInDlgComponent} from "../table-edit-row-in-dlg/table-edit-row-in-dlg.component";
@@ -30,6 +31,8 @@ import copy from "fast-copy";
 @Component({
   standalone: true,
   selector: 'lfb-identifier',
+  // eslint-disable-next-line @angular-eslint/prefer-on-push-component-change-detection -- The edit dialog updates identifier rows in place, so their summaries need another check.
+  changeDetection: ChangeDetectionStrategy.Eager,
   imports: [
     AppFormElementComponent,
     BooleanControlledComponent,

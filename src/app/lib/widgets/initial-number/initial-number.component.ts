@@ -1,13 +1,15 @@
-import { AfterViewInit, ChangeDetectorRef, Component, inject, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { NgClass } from '@angular/common';
+import { LabelComponent } from '../label/label.component';
+import { AfterViewInit, Component, inject, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { LfbControlWidgetComponent } from '../lfb-control-widget/lfb-control-widget.component';
 import { Subscription } from 'rxjs';
 import { faExclamationTriangle } from '@fortawesome/free-solid-svg-icons';
 import { FormService } from 'src/app/services/form.service';
-import { FormControl } from '@angular/forms';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { InitialNumberDirective } from '../../directives/initial-number.directive';
 
 @Component({
-  standalone: false,
+  imports: [NgClass, LabelComponent, InitialNumberDirective, ReactiveFormsModule],
   selector: 'lfb-initial-number',
   template: `
       <div [ngClass]="{'row': labelPosition === 'left', 'm-0': true}" [class.has-error]="errors">
@@ -41,7 +43,6 @@ export class InitialNumberComponent extends LfbControlWidgetComponent implements
   subscriptions: Subscription[] = [];
   errorIcon = faExclamationTriangle;
   errors: {code: string, originalMessage: string, modifiedMessage: string} [] = null;
-  cdr = inject(ChangeDetectorRef);
   formService = inject(FormService);
 
   /**
@@ -49,6 +50,7 @@ export class InitialNumberComponent extends LfbControlWidgetComponent implements
    */
   ngOnInit(): void {
     this.linkId = this.formProperty.findRoot().getProperty('linkId').value;
+    this.propType = this.formProperty.path.split('/').pop();
   }
 
   /**
@@ -56,7 +58,6 @@ export class InitialNumberComponent extends LfbControlWidgetComponent implements
    */
   ngAfterViewInit() {
     super.ngAfterViewInit();
-    this.propType = this.formProperty.path.split('/').pop();
 
     let sub: Subscription;
 
@@ -102,6 +103,7 @@ export class InitialNumberComponent extends LfbControlWidgetComponent implements
           });
         }
       }
+      this.widgetChangeDetector.markForCheck();
     });
     this.subscriptions.push(sub);
   }

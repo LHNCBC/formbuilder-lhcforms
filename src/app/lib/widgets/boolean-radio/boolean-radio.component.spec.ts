@@ -8,7 +8,7 @@ xdescribe('BooleanRadioComponent', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      declarations: [ BooleanRadioComponent ]
+      imports: [BooleanRadioComponent]
     })
     .compileComponents();
   });

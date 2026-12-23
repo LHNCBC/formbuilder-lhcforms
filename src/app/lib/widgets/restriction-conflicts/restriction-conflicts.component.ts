@@ -1,4 +1,4 @@
-import {Component, Input, inject} from '@angular/core';
+import {Component, Input, inject, signal} from '@angular/core';
 import {NgbActiveModal} from '@ng-bootstrap/ng-bootstrap';
 import {QuestionnaireRestrictionIssue} from '../../../services/restriction-validation.service';
 
@@ -60,7 +60,22 @@ export class RestrictionConflictsComponent {
 })
 export class RestrictionConflictDlgComponent {
   activeModal = inject(NgbActiveModal);
-  @Input() conflicts: QuestionnaireRestrictionIssue[] = [];
+  private readonly conflictList = signal<QuestionnaireRestrictionIssue[]>([]);
+
+  /** Issues shown in the dialog and its table.
+   * @returns The list of conflicts.
+   */
+  get conflicts(): QuestionnaireRestrictionIssue[] {
+    return this.conflictList();
+  }
+
+  /**
+   * Refresh the view when the export flow assigns issues through NgbModalRef.componentInstance.
+   * @param issues - Restrictions reported for the questionnaire being exported.
+   */
+  @Input() set conflicts(issues: QuestionnaireRestrictionIssue[]) {
+    this.conflictList.set(issues);
+  }
 
   get hasNumericErrors(): boolean { return this.conflicts.some(issue => issue.kind === 'numeric'); }
   get hasInputErrors(): boolean { return this.conflicts.some(issue => issue.kind !== 'pair' && issue.kind !== 'valueLength'); }

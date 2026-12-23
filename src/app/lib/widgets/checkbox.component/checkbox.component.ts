@@ -1,18 +1,23 @@
 /**
  * Customize layout of checkbox from ngx-schema-form.
  */
+import { ReactiveFormsModule } from '@angular/forms';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { FaIconComponent } from '@fortawesome/angular-fontawesome';
+import { AsyncPipe } from '@angular/common';
 import { Component, Input } from '@angular/core';
 import {CheckboxWidget} from '@lhncbc/ngx-schema-form';
 import {faInfoCircle} from '@fortawesome/free-solid-svg-icons';
 
 @Component({
-  standalone: false,
+  imports: [ReactiveFormsModule, MatTooltipModule, FaIconComponent, AsyncPipe],
   selector: 'lfb-checkbox',
   template: `<div class="widget">
+	  @let value = formProperty.valueChanges | async;
 	  @if (schema.type !== 'array') {
 	    <div [attr.class]="'form-check '+lfbClass">
 	      <input class="form-check-input" [formControl]="control" name="{{name}}"
-	        [attr.id]="id" [indeterminate]="control.value !== false && control.value !== true ? true :null"
+	        [attr.id]="id" [indeterminate]="value !== false && value !== true"
 	        type="checkbox" [attr.disabled]="schema.readOnly ? '' : null">
 	      @if (schema.readOnly) {
 	        <input name="{{name}}" type="hidden" [formControl]="control">

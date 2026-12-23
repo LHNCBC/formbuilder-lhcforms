@@ -1,4 +1,4 @@
-import {Component, ElementRef, inject, ViewChild} from '@angular/core';
+import {ChangeDetectorRef, Component, ElementRef, inject, ViewChild} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {MAT_DIALOG_DATA, MatDialogActions, MatDialogContent, MatDialogRef, MatDialogTitle} from '@angular/material/dialog';
 import {MatIconModule} from '@angular/material/icon';
@@ -64,6 +64,7 @@ interface AttachmentMethodState {
   `]
 })
 export class AttachmentDlgComponent {
+  private readonly changeDetector = inject(ChangeDetectorRef);
   private static readonly CONTENT_METADATA_FIELDS: readonly string[] = [
     'contentType', 'language', 'size', 'hash', 'creation',
     'height', 'width', 'frames', 'duration', 'pages'
@@ -376,6 +377,7 @@ export class AttachmentDlgComponent {
     finally {
       if(revision === state.dataRevision) {
         state.calculatingDataMetadata = false;
+        this.changeDetector.markForCheck();
       }
     }
   }
@@ -454,6 +456,7 @@ export class AttachmentDlgComponent {
       .finally(() => {
         if(revision === state.dataRevision) {
           state.calculatingDataMetadata = false;
+          this.changeDetector.markForCheck();
         }
       });
   }

@@ -15,6 +15,7 @@ describe('ContainedComponent', () => {
 
   beforeEach(() => {
     component = Object.create(ContainedComponent.prototype) as ContainedComponent;
+    component.cdr = jasmine.createSpyObj('ChangeDetectorRef', ['markForCheck']);
     addItem = jasmine.createSpy('addItem');
     showDialog = jasmine.createSpy('showDialog');
     Object.defineProperty(component, 'containedResourceService', {

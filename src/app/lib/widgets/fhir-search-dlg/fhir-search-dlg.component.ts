@@ -1,4 +1,4 @@
-import {Component, ElementRef, inject, OnDestroy, ViewChild} from '@angular/core';
+import {ChangeDetectorRef, Component, ElementRef, inject, OnDestroy, ViewChild} from '@angular/core';
 import {
   FhirService,
   FHIRResourceCapability,
@@ -67,6 +67,7 @@ export type FhirSearchMode = 'questionnaire' | 'contained-resource';
   templateUrl: 'fhir-search-dlg.component.html'
 })
 export class FhirSearchDlgComponent implements OnDestroy {
+  private changeDetector = inject(ChangeDetectorRef);
   private activeModal = inject(NgbActiveModal);
 
 
@@ -464,11 +465,15 @@ export class FhirSearchDlgComponent implements OnDestroy {
     this._contextChange$.next();
     this.readError = undefined;
     this.readingResource = true;
+    this.changeDetector.markForCheck();
     this.fhirService.readResource(resource.resourceType, resource.id).pipe(
       timeout(RESOURCE_READ_TIMEOUT_SECONDS * 1000),
       first(result => !!result),
       takeUntil(this._contextChange$),
-      finalize(() => this.readingResource = false)
+      finalize(() => {
+        this.readingResource = false;
+        this.changeDetector.markForCheck();
+      })
     ).subscribe({
       next: result => this.close(result),
       error: error => {
@@ -519,6 +524,7 @@ export class FhirSearchDlgComponent implements OnDestroy {
         this.resourceCapabilities = capabilities;
         this.resourceTypes = capabilities.map((capability) => capability.resourceType);
         this.capabilityLoading = false;
+        this.changeDetector.markForCheck();
         this.syncSearchField();
         if(!this.resourceTypes.length) {
           this.capabilityError = 'This server did not advertise any searchable resource types.';
@@ -531,6 +537,7 @@ export class FhirSearchDlgComponent implements OnDestroy {
         this.capabilityLoading = false;
         this.syncSearchField();
         this.capabilityError = 'Unable to load resource types from the selected FHIR server.';
+        this.changeDetector.markForCheck();
         console.error(this.capabilityError, error);
       }
     });

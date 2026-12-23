@@ -703,6 +703,25 @@ test.describe('Home page', () => {
       expect(updatedJson.item[0].item[0].initial[0].valueDecimal).toEqual(1.2);
     });
 
+    test('should update the answer option link icon when the item linkId changes', async ({ page }) => {
+      const questionnaire = await PWUtils.uploadFile(page, 'enable-when-answer-options-R5-sample.json', true);
+      await expect(await getFormTitleField(page)).toHaveValue(questionnaire.title);
+      await PWUtils.clickButton(page, 'Toolbar with button groups', 'Edit questions');
+      await PWUtils.expandAdvancedFields(page);
+
+      const linkId = page.getByLabel('Link Id', { exact: true });
+      const originalId = questionnaire.item[0].linkId;
+      const linkIcon = page.locator('lfb-answer-option fa-icon#link');
+      await expect(linkId).toHaveValue(originalId);
+      await expect(linkIcon).toBeVisible();
+
+      await linkId.fill('renamed');
+      await expect(linkIcon).toHaveCount(0);
+
+      await linkId.fill(originalId);
+      await expect(linkIcon).toBeVisible();
+    });
+
     test('should show link icon, warnng on modify and delete for referenced answerOptions', async ({ page }) => {
       test.setTimeout(60000);
 

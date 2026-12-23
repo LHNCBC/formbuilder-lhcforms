@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { ChangeDetectorRef, Component, inject, OnInit, OnDestroy } from '@angular/core';
 import { ObjectWidget, FormProperty } from '@lhncbc/ngx-schema-form';
 import { LabelComponent } from "../label/label.component";
 import { Subscription } from 'rxjs';
@@ -13,6 +13,7 @@ import {DateUtil} from "../../date-util";
   styleUrls: ['./date-range.component.css']
 })
 export class DateRangeComponent extends ObjectWidget implements OnInit, OnDestroy {
+  private readonly changeDetector = inject(ChangeDetectorRef);
   startProp: FormProperty;
   endProp: FormProperty;
   rangeError: string | null = null;
@@ -72,6 +73,7 @@ export class DateRangeComponent extends ObjectWidget implements OnInit, OnDestro
     } else {
       this.rangeError = null;
     }
+    this.changeDetector.markForCheck();
   }
 
   /**

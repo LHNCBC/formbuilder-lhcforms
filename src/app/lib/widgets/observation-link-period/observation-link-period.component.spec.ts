@@ -10,7 +10,7 @@ xdescribe('ObservationLinkPeriodComponent', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [ExtensionsService],
-      declarations: [ ObservationLinkPeriodComponent ]
+      imports: [ObservationLinkPeriodComponent]
     })
     .compileComponents();
   });

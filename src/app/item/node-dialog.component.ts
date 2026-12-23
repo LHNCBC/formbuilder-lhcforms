@@ -1,8 +1,9 @@
-import {ChangeDetectionStrategy, Component, Input, OnInit, ViewChild, ChangeDetectorRef} from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import {ChangeDetectionStrategy, Component, inject, Input, OnInit, ViewChild, ChangeDetectorRef} from '@angular/core';
 import {TreeNode} from '@bugsplat/angular-tree-component';
 import {merge, Observable, Subject} from 'rxjs';
 import {debounceTime, distinctUntilChanged, filter, map, switchMap, tap} from 'rxjs/operators';
-import {NgbActiveModal, NgbTypeahead} from '@ng-bootstrap/ng-bootstrap';
+import {NgbActiveModal, NgbTypeahead, NgbTypeaheadModule} from '@ng-bootstrap/ng-bootstrap';
 import {ItemComponent} from './item.component';
 import {Util} from '../lib/util';
 import { ValidationService } from '../services/validation.service';
@@ -10,7 +11,7 @@ import { ValidationService } from '../services/validation.service';
 export type DialogMode = 'Move' | 'Insert' | 'Copy';
 
 @Component({
-  standalone: false,
+  imports: [NgbTypeaheadModule, FormsModule],
   selector: 'lfb-node-dialog',
   template: `
     <div class="modal-header bg-primary">
@@ -96,8 +97,9 @@ export class NodeDialogComponent implements OnInit {
   sources: TreeNode[] = [];
   title: string;
 
-  constructor(public activeModal: NgbActiveModal, private validationService: ValidationService, private cdr: ChangeDetectorRef) {
-  }
+  readonly activeModal = inject(NgbActiveModal);
+  private readonly validationService = inject(ValidationService);
+  private readonly cdr = inject(ChangeDetectorRef);
 
   ngOnInit() {
     this.self = this;

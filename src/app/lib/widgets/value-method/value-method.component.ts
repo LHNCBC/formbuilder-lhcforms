@@ -1,3 +1,6 @@
+import { NgClass } from '@angular/common';
+import { LabelComponent } from '../label/label.component';
+import { ReactiveFormsModule } from '@angular/forms';
 import { AfterViewInit, Component, OnInit, inject } from '@angular/core';
 import {FormService} from '../../../services/form.service';
 import { Subscription } from 'rxjs';
@@ -9,7 +12,7 @@ import {SharedObjectService} from "../../../services/shared-object.service";
 
 
 @Component({
-  standalone: false,
+  imports: [NgClass, LabelComponent, ReactiveFormsModule],
   selector: 'lfb-value-method',
   templateUrl: './value-method.component.html'
 })
@@ -98,6 +101,7 @@ export class ValueMethodComponent extends LfbControlWidgetComponent implements O
     }
     this.displayTypeInitial = ((answerOptionMethod === CONSTANTS.ANSWER_OPTION_METHOD_ANSWER_EXPRESSION && isAnswerList) || !isAnswerList);
     this.displayPickInitial = !this.displayTypeInitial;
+    this.widgetChangeDetector.markForCheck();
   }
 
   ngAfterViewInit() {

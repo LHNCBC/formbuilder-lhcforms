@@ -1,4 +1,4 @@
-import { ViewChild, Component, inject, ElementRef, OnDestroy } from '@angular/core';
+import { ViewChild, ChangeDetectorRef, Component, inject, ElementRef, OnDestroy } from '@angular/core';
 import { MatDialogRef, MAT_DIALOG_DATA, MatDialogTitle, MatDialogClose, MatDialogContent, MatDialogActions } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTabsModule } from '@angular/material/tabs';
@@ -99,6 +99,7 @@ export class ResourceDlgComponent implements OnDestroy {
   ngbModalService: NgbModal = inject(NgbModal);
   private sharedObjectService = inject(SharedObjectService);
   private containedResourceService = inject(ContainedResourceService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly originalResourceId: string | undefined;
 
   /**
@@ -282,6 +283,7 @@ export class ResourceDlgComponent implements OnDestroy {
       if(result === 'edit') {
         this.onBinaryIdInput(this.originalResourceId ?? '');
         this.binaryIdEditable = true;
+        this.changeDetector.markForCheck();
       }
     });
   }
@@ -368,6 +370,7 @@ export class ResourceDlgComponent implements OnDestroy {
     }
 
     this.binaryReplacementPending = true;
+    this.changeDetector.markForCheck();
     try {
       const selectedFile = Util.validateFile(file);
       if(!selectedFile) {
@@ -407,6 +410,7 @@ export class ResourceDlgComponent implements OnDestroy {
     finally {
       this.binaryReplacementPending = false;
       input.value = '';
+      this.changeDetector.markForCheck();
     }
   }
 

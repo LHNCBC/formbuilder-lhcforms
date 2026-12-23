@@ -1,3 +1,8 @@
+import { NgClass } from '@angular/common';
+import { LabelComponent } from '../label/label.component';
+import { AppFormElementComponent } from '../form-element/form-element.component';
+import { FaIconComponent } from '@fortawesome/angular-fontawesome';
+import { NgbCollapseModule } from '@ng-bootstrap/ng-bootstrap';
 import { Component, OnInit } from '@angular/core';
 import {GridComponent} from '../grid.component/grid.component';
 import { faAngleDown, faAngleRight } from '@fortawesome/free-solid-svg-icons';
@@ -6,7 +11,7 @@ import { faAngleDown, faAngleRight } from '@fortawesome/free-solid-svg-icons';
  *
  */
 @Component({
-  standalone: false,
+  imports: [NgClass, LabelComponent, AppFormElementComponent, FaIconComponent, NgbCollapseModule],
   selector: 'lfb-left-label-form-group',
   template: `
       @if (label) {
@@ -39,7 +44,7 @@ import { faAngleDown, faAngleRight } from '@fortawesome/free-solid-svg-icons';
               <fa-icon [icon]="isCollapsed ? faRight : faDown" aria-hidden="true"></fa-icon>
             </button>
             <lfb-label
-              [for]="formProperty?.canonicalPathNotation"
+              [for]="$safeNavigationMigration(formProperty?.canonicalPathNotation)"
               [title]="formProperty.schema.title"
               [helpMessage]="formProperty.schema.description"
             ></lfb-label>
@@ -147,7 +152,9 @@ export class LeftLabelFormGroupComponent  extends GridComponent implements OnIni
   faRight = faAngleRight;
   faDown = faAngleDown;
 
-  ngOnInit(): void {
+  /** Observe field visibility and initialize the group's Bootstrap column widths. */
+  override ngOnInit(): void {
+    super.ngOnInit();
     const w = this.formProperty.schema.widget;
     this.labelWidthClass = w && w.labelWidth ? 'col-sm-' + w.labelWidth : 'col-sm';
     this.controlWidthClass = w && w.controlWidth ? 'col-sm-' + w.controlWidth : 'col-sm';

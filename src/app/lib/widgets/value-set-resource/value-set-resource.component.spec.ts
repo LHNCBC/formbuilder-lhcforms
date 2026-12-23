@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { ValueSetResourceComponent } from './value-set-resource.component';
-import {provideHttpClient} from "@angular/common/http";
+import {provideHttpClient, withXhr} from "@angular/common/http";
 import {provideHttpClientTesting} from "@angular/common/http/testing";
 import {ExpressionCompilerFactory, LogService, SchemaValidatorFactory} from "@lhncbc/ngx-schema-form";
 import {FormService} from "../../../services/form.service";
@@ -15,7 +15,7 @@ describe('ValueSetResourceComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ValueSetResourceComponent],
       providers: [
-        provideHttpClient(),
+        provideHttpClient(withXhr()),
         provideHttpClientTesting(),
         SchemaValidatorFactory,
         ExpressionCompilerFactory,

@@ -3,14 +3,14 @@ import { TestBed } from '@angular/core/testing';
 import { SchemaService, patternToFHIRPrimitiveType } from './schema.service';
 import {FormService} from "./form.service";
 import {ISchema} from "@lhncbc/ngx-schema-form";
-import {provideHttpClient} from "@angular/common/http";
+import {provideHttpClient, withXhr} from "@angular/common/http";
 import {ELEMENT_ARRAY_KEYWORD} from '../lib/placeholder-array-property';
 
 describe('SchemaService', () => {
   let schemaService: SchemaService, formService: FormService, extSchema: ISchema, flSchema: ISchema;
 
   beforeEach(async () => {
-    TestBed.configureTestingModule({providers: [provideHttpClient()]});
+    TestBed.configureTestingModule({providers: [provideHttpClient(withXhr())]});
     schemaService = TestBed.inject(SchemaService);
     formService = TestBed.inject(FormService);
     await formService.initialize();

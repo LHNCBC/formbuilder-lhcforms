@@ -2,7 +2,7 @@
  * Persistent storage of the autosaved form, e.g. the Questionnaire with its contained
  * Binary resources, which may exceed the roughly 5 MB quota of localStorage.
  */
-import {Injectable, InjectionToken, OnDestroy, inject} from '@angular/core';
+import {Injectable, InjectionToken, OnDestroy, inject, signal} from '@angular/core';
 
 /**
  * Name of the IndexedDB database holding the autosaved form. Tests provide their own name.
@@ -61,7 +61,7 @@ export class AutosaveStorageService implements OnDestroy {
   private db: IDBDatabase | null = null;
   private _backend: AutosaveBackend = 'memory';
   // Incremented whenever an item changes, so that callers can cache values derived from items.
-  private _revision = 0;
+  private readonly _revision = signal(0);
   private initPromise: Promise<void> | null = null;
   // Changes waiting for the current write to finish. A null value deletes the key.
   private nextBatch: {changes: Map<string, string | null>, promise: Promise<void>,
@@ -148,7 +148,7 @@ export class AutosaveStorageService implements OnDestroy {
    * @returns Revision of the items.
    */
   get revision(): number {
-    return this._revision;
+    return this._revision();
   }
 
 
@@ -256,11 +256,11 @@ export class AutosaveStorageService implements OnDestroy {
       return;
     }
     await this.whenIdle();
-    const revision = this._revision;
+    const revision = this.revision;
     try {
       const loaded = await this.readPersistedItems();
       this.replaceStored(loaded);
-      if(revision === this._revision && !this.nextBatch && !this.hasItems(loaded)) {
+      if(revision === this.revision && !this.nextBatch && !this.hasItems(loaded)) {
         this.replaceItems(loaded);
       }
     }
@@ -613,7 +613,7 @@ export class AutosaveStorageService implements OnDestroy {
         this.items.set(key, json);
       }
     }
-    this._revision++;
+    this._revision.update(value => value + 1);
   }
 
 
@@ -625,7 +625,7 @@ export class AutosaveStorageService implements OnDestroy {
   private replaceItems(loaded: Map<string, string>): void {
     this.items.clear();
     loaded.forEach((json, key) => this.items.set(key, json));
-    this._revision++;
+    this._revision.update(value => value + 1);
   }
 
 

@@ -1,7 +1,11 @@
 /**
  * Customized pull down box.
  */
-import {AfterViewInit, Component, ElementRef, inject, Input, OnDestroy, ViewChild} from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { LabelComponent } from '../label/label.component';
+import { ReactiveFormsModule } from '@angular/forms';
+import { FaIconComponent } from '@fortawesome/angular-fontawesome';
+import {AfterViewInit, Component, ElementRef, inject, Input, OnDestroy, OnInit, ViewChild} from '@angular/core';
 import {faExclamationTriangle, faInfoCircle} from '@fortawesome/free-solid-svg-icons';
 import { StringComponent } from '../string/string.component';
 import { FormService } from '../../../services/form.service';
@@ -25,7 +29,7 @@ type SelectOption = SubjectTypeOption & {
  */
 
 @Component({
-  standalone: false,
+  imports: [CommonModule, LabelComponent, ReactiveFormsModule, FaIconComponent],
   selector: 'lfb-select',
   templateUrl: './select.component.html',
   styles: [`
@@ -87,7 +91,7 @@ type SelectOption = SubjectTypeOption & {
     }
   `]
 })
-export class SelectComponent extends StringComponent implements AfterViewInit, OnDestroy {
+export class SelectComponent extends StringComponent implements OnInit, AfterViewInit, OnDestroy {
   faInfo = faInfoCircle;
   nolabel = false;
   errorIcon = faExclamationTriangle;
@@ -126,12 +130,14 @@ export class SelectComponent extends StringComponent implements AfterViewInit, O
     this.init();
   }
 
+  /** Refresh available options when a questionnaire model finishes loading. */
   ngAfterViewInit() {
     super.ngAfterViewInit();
     this.modelService?.modelInitialized$
       .pipe(takeUntil(this.destroy$))
       .subscribe(() => {
         this.init();
+        this.widgetChangeDetector.markForCheck();
       });
   }
 
@@ -278,15 +284,15 @@ export class SelectComponent extends StringComponent implements AfterViewInit, O
   }
 
   /**
-   * Rebuild selected chips when the form control value changes (e.g., loading an existing Questionnaire).
+   * Rebuild selected chips for edits and model loads, including silent writes to the control.
    */
   bindArrayControlValueChanges(): void {
     if (!this.arrayAutoComp || !this.control) {
       return;
     }
-    this.syncSelectedAreaFromControl();
-    this.controlValueSub = this.control.valueChanges.subscribe(() => {
+    this.controlValueSub = this.formProperty.valueChanges.subscribe(() => {
       this.syncSelectedAreaFromControl();
+      this.widgetChangeDetector.markForCheck();
     });
   }
 

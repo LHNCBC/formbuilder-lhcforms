@@ -8,7 +8,7 @@ xdescribe('SideLabelCheckboxComponent', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      declarations: [ SideLabelCheckboxComponent ]
+      imports: [SideLabelCheckboxComponent]
     })
     .compileComponents();
   });

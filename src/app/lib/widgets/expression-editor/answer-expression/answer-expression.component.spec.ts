@@ -10,7 +10,7 @@ describe('ExpressionEditorComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       providers:[ HttpClient, HttpHandler ],
-      declarations: [AnswerExpressionComponent]
+      imports: [AnswerExpressionComponent]
     })
     .compileComponents();
 

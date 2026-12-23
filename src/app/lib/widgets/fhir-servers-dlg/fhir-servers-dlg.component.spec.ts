@@ -11,8 +11,7 @@ describe('FhirServersDlgComponent', () => {
   let fixture: ComponentFixture<FhirServersDlgComponent>;
 
   CommonTestingModule.setUpTestBedConfig({
-    declarations: [ FhirServersDlgComponent ],
-    imports: [NgbModule, FormsModule, HttpClientTestingModule],
+    imports: [FhirServersDlgComponent, NgbModule, FormsModule, HttpClientTestingModule],
     providers: [NgbActiveModal]
   });
 
