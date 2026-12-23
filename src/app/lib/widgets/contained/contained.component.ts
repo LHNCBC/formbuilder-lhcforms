@@ -80,7 +80,11 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   matDialogService: MatDialog = inject(MatDialog);
   faView = faEye;
 
-  /** @returns Whether a pending import or an open resource editor owns the table. */
+  /**
+   * Check whether a pending import or an open resource editor owns the table.
+   *
+   * @returns Whether a pending import or an open resource editor owns the table.
+   */
   private get operationPending(): boolean {
     return !!this.pendingActionMessage || !!this.editor;
   }
@@ -195,14 +199,18 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
     });
   }
 
-  /** Move a row up only while its position is free to change.
+  /**
+   * Move a row up only while its position is free to change.
+   *
    * @param index - Current row index.
    */
   override onMoveUp(index: number): void {
     if(!this.operationPending) super.onMoveUp(index);
   }
 
-  /** Move a row down only while its position is free to change.
+  /**
+   * Move a row down only while its position is free to change.
+   *
    * @param index - Current row index.
    */
   override onMoveDown(index: number): void {
