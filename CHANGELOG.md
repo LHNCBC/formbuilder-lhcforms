@@ -2,6 +2,30 @@
 
 This project follows [Semantic Versioning](http://semver.org/).
 
+## [13.1.0] 2026-12-22
+### Added
+- Support for uploading, previewing, editing, and downloading contained Binary
+  resources, including images, audio, and video.
+- Reference checks and FHIR version compatibility warnings for contained
+  resources.
+- Warnings when automatic saving fails or multiple Form Builder sessions are
+  open in the same browser.
+
+### Changed
+- The form is saved automatically in the browser's IndexedDB instead of local
+  storage, so that forms with large contained Binary resources, beyond the
+  5 MB limit of local storage, can be restored. A form saved in local storage
+  by an earlier version is moved to IndexedDB when the form builder loads. If
+  IndexedDB is not available, local storage is still used. The accepted terms
+  of use are still kept in local and session storage.
+  The browser asks for confirmation before the page is left while the form is
+  still being saved, except when the form builder is opened or embedded by
+  another page through the window-open API, which receives every update.
+
+### Removed
+- The unused Cypress test suite and its configuration. End-to-end tests use
+  Playwright.
+
 ## [13.0.0] 2026-12-16
 ### Breaking changes
 - Source builds and CI jobs using Node.js 22.21 must upgrade. The project uses

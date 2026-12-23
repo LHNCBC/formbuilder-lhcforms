@@ -94,6 +94,8 @@ export class TableComponent extends LfbArrayWidgetComponent implements OnInit, A
   isCollapsed = false;
   addButtonLabel = 'Add'; // Default label
   addMenuItems: TableAddMenuItem[] = [];
+  /** A nonempty message suspends row actions and announces the pending operation. */
+  pendingActionMessage = '';
   noCollapseButton = false;
   noTableLabel = false;
   noHeader = false;

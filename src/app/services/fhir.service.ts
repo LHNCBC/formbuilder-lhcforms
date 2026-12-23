@@ -1,7 +1,7 @@
 import {Injectable, inject} from '@angular/core';
 import Client from 'fhirclient/lib/Client';
 import * as fhirClient from 'fhirclient';
-import {defer, from, mergeMap, Observable, of, Subject, throwError, timeout, TimeoutError} from 'rxjs';
+import {defer, finalize, from, mergeMap, Observable, of, Subject, throwError, timeout, TimeoutError} from 'rxjs';
 import fhir from 'fhir/r4';
 import {isValidMimeType} from '../lib/mime-type-util';
 import {fhirPrimitives} from '../fhir';
@@ -175,6 +175,7 @@ export class FhirService {
 
     /**
      * Read one resource without converting it to Form Builder's internal FHIR version.
+     * Each subscription owns its request so a timeout or cancellation aborts the network read.
      *
      * @param resourceType - FHIR resource type used in the REST path.
      * @param id - Logical resource id.
@@ -186,9 +187,13 @@ export class FhirService {
       if(resourceTypeError) {
         return throwError(() => resourceTypeError);
       }
-      return this.promiseToObservable(this.smartClient.request<fhir.Resource>({
-        url: `${resourceType}/${encodeURIComponent(id)}?_format=application/fhir+json`
-      }));
+      return defer(() => {
+        const controller = new AbortController();
+        return from(this.smartClient.request<fhir.Resource>({
+          url: `${resourceType}/${encodeURIComponent(id)}?_format=application/fhir+json`,
+          signal: controller.signal
+        })).pipe(finalize(() => controller.abort()));
+      });
     }
 
 

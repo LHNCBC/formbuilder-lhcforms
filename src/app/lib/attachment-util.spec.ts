@@ -281,4 +281,56 @@ describe('AttachmentUtil', () => {
     expect(questionnaire.item[0].initial[1].valueAttachment.size).toBeUndefined();
     expect(questionnaire.item[0].initial[2].valueAttachment.size).toBeUndefined();
   });
+
+  it('encodes bytes as base64 across chunk boundaries', () => {
+    const bytes = new Uint8Array(70000).map((_, index) => index % 256);
+    const expected = btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
+
+    expect(AttachmentUtil.bytesToBase64(new Uint8Array([]))).toBe('');
+    expect(AttachmentUtil.bytesToBase64(new Uint8Array([1, 2, 3]))).toBe('AQID');
+    expect(AttachmentUtil.bytesToBase64(bytes)).toBe(expected);
+  });
+
+  it('formats byte sizes with binary units', () => {
+    expect(AttachmentUtil.formatByteSize(0)).toBe('0 B');
+    expect(AttachmentUtil.formatByteSize(512)).toBe('512 B');
+    expect(AttachmentUtil.formatByteSize(1024)).toBe('1 KB');
+    expect(AttachmentUtil.formatByteSize(12698)).toBe('12.4 KB');
+    expect(AttachmentUtil.formatByteSize(1.5 * 1024 * 1024)).toBe('1.5 MB');
+  });
+
+  it('gets the file extension of a content type', () => {
+    expect(AttachmentUtil.getFileExtension('image/png')).toBe('png');
+    expect(AttachmentUtil.getFileExtension('Application/PDF; name=x')).toBe('pdf');
+    expect(AttachmentUtil.getFileExtension('image/jpeg')).toBe('jpg');
+    expect(AttachmentUtil.getFileExtension('image/svg+xml')).toBe('svg');
+    expect(AttachmentUtil.getFileExtension('audio/mpeg')).toBe('mp3');
+    expect(AttachmentUtil.getFileExtension(
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    )).toBe('pptx');
+    expect(AttachmentUtil.getFileExtension('application/octet-stream')).toBe('');
+    expect(AttachmentUtil.getFileExtension('application/x-custom-type')).toBe('');
+    expect(AttachmentUtil.getFileExtension('image/')).toBe('');
+    expect(AttachmentUtil.getFileExtension('')).toBe('');
+    expect(AttachmentUtil.getFileExtension(undefined)).toBe('');
+  });
+
+  it('parses media types with parameters', () => {
+    expect(AttachmentUtil.parseMediaType('image/svg+xml; charset=utf-8')).toEqual({
+      type: 'image', subtype: 'svg+xml', essence: 'image/svg+xml', parameters: {charset: 'utf-8'}
+    });
+    expect(AttachmentUtil.parseMediaType(' Video/MP4 ;Codecs="avc1.42E01E, mp4a.40.2";x=y ')).toEqual({
+      type: 'video', subtype: 'mp4', essence: 'video/mp4',
+      parameters: {codecs: 'avc1.42E01E, mp4a.40.2', x: 'y'}
+    });
+    expect(AttachmentUtil.parseMediaType('text/plain;;a="q\\"x"').parameters).toEqual({a: 'q"x'});
+    expect(AttachmentUtil.parseMediaType('image/png').parameters).toEqual({});
+  });
+
+  it('rejects malformed media types', () => {
+    ['', 'image', 'image/', '/png', 'image/png/x', 'image /png', 'image/png;x=">', 'image/png;x',
+      'image/png;x=a b', 'image/png x', 'image/png;x="a"b', null, undefined].forEach((contentType) => {
+      expect(AttachmentUtil.parseMediaType(contentType)).withContext(String(contentType)).toBeNull();
+    });
+  });
 });

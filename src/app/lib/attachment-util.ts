@@ -11,8 +11,42 @@ export interface LanguageOption {
   display: string;
 }
 
+/** Media type parsed by AttachmentUtil.parseMediaType(). */
+export interface ParsedMediaType {
+  /** Type in lower case, e.g. "image". */
+  type: string;
+  /** Subtype in lower case, e.g. "svg+xml". */
+  subtype: string;
+  /** "type/subtype" in lower case, e.g. "image/svg+xml". */
+  essence: string;
+  /** Parameter values by lower-case name, e.g. {charset: 'utf-8'}. */
+  parameters: Record<string, string>;
+}
+
 /** Utilities shared by Attachment authoring widgets. */
 export class AttachmentUtil {
+  /** File extensions of common content types whose subtype is not the usual extension. */
+  private static readonly FILE_EXTENSIONS: Readonly<Record<string, string>> = {
+    'image/jpeg': 'jpg',
+    'image/svg+xml': 'svg',
+    'image/x-icon': 'ico',
+    'image/vnd.microsoft.icon': 'ico',
+    'audio/mpeg': 'mp3',
+    'audio/mp4': 'm4a',
+    'audio/x-wav': 'wav',
+    'audio/wave': 'wav',
+    'video/quicktime': 'mov',
+    'video/x-msvideo': 'avi',
+    'video/x-matroska': 'mkv',
+    'text/plain': 'txt',
+    'application/msword': 'doc',
+    'application/vnd.ms-excel': 'xls',
+    'application/vnd.ms-powerpoint': 'ppt',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx'
+  };
+
   /** Common BCP-47 language tags offered as suggestions for the R5 All Languages binding. */
   static readonly COMMON_LANGUAGES: readonly LanguageOption[] = [
     {code: 'en-US', display: 'English (United States)'},
@@ -91,6 +125,20 @@ export class AttachmentUtil {
     '((?:-(?:[a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*)' +
     '((?:-[0-9a-wy-z](?:-[a-z0-9]{2,8})+)*)' +
     '(?:-x(?:-[a-z0-9]{1,8})+)?$'
+  );
+
+  /** RFC 9110 token and quoted-string, for media types. */
+  private static readonly TOKEN = "[!#$%&'*+.^_`|~0-9A-Za-z-]+";
+  private static readonly QUOTED_STRING = '"((?:[\\t\\x20\\x21\\x23-\\x5B\\x5D-\\x7E\\x80-\\xFF]|\\\\[\\t\\x20-\\x7E\\x80-\\xFF])*)"';
+  /** One media-type parameter, capturing its name and its token or quoted-string value. */
+  private static readonly MEDIA_TYPE_PARAMETER_PATTERN = new RegExp(
+    `(${AttachmentUtil.TOKEN})=(?:(${AttachmentUtil.TOKEN})|${AttachmentUtil.QUOTED_STRING})`, 'g'
+  );
+  /** RFC 9110 media type, capturing its type, subtype and parameters. Empty parameters are allowed. */
+  private static readonly MEDIA_TYPE_PATTERN = new RegExp(
+    `^[ \\t]*(${AttachmentUtil.TOKEN})/(${AttachmentUtil.TOKEN})` +
+    `((?:[ \\t]*;[ \\t]*(?:${AttachmentUtil.TOKEN}=(?:${AttachmentUtil.TOKEN}|${AttachmentUtil.QUOTED_STRING.replace('(', '(?:')}))?)*)` +
+    '[ \\t]*$'
   );
 
   /**
@@ -220,14 +268,8 @@ export class AttachmentUtil {
   static async fileToAttachment(file: File): Promise<fhir.Attachment> {
     const buffer = await file.arrayBuffer();
     const bytes = new Uint8Array(buffer);
-    let binary = '';
-    const chunkSize = 0x8000;
-    for(let offset = 0; offset < bytes.length; offset += chunkSize) {
-      binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
-    }
-
     const attachment: fhir.Attachment = {
-      data: btoa(binary),
+      data: AttachmentUtil.bytesToBase64(bytes),
       title: file.name,
       size: file.size.toString(),
       hash: await AttachmentUtil.sha1Base64Bytes(bytes)
@@ -236,6 +278,79 @@ export class AttachmentUtil {
       attachment.contentType = file.type;
     }
     return attachment;
+  }
+
+  /**
+   * Encode bytes as base64. The bytes are converted in chunks, because spreading a large
+   * array into String.fromCharCode() exceeds the call stack.
+   * @param bytes - The bytes to encode.
+   * @returns The base64-encoded bytes.
+   */
+  static bytesToBase64(bytes: Uint8Array): string {
+    let binary = '';
+    const chunkSize = 0x8000;
+    for(let offset = 0; offset < bytes.length; offset += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+    }
+    return btoa(binary);
+  }
+
+  /**
+   * Format a byte count for display, using binary (1024-based) units.
+   * @param bytes - Non-negative number of bytes.
+   * @returns Display text such as "512 B", "12.4 KB" or "1.5 MB".
+   */
+  static formatByteSize(bytes: number): string {
+    const units = ['B', 'KB', 'MB', 'GB'];
+    let value = bytes;
+    let unitIndex = 0;
+    while(value >= 1024 && unitIndex < units.length - 1) {
+      value /= 1024;
+      unitIndex++;
+    }
+    return unitIndex === 0
+      ? `${value} ${units[unitIndex]}`
+      : `${Number(value.toFixed(1))} ${units[unitIndex]}`;
+  }
+
+  /**
+   * Parse a media type, such as "image/svg+xml; charset=utf-8", following the media-type
+   * syntax of RFC 9110: a type and subtype, each a token, followed by optional parameters
+   * whose values are tokens or quoted strings. Whitespace is allowed around the semicolons.
+   *
+   * @param contentType - Media type to parse.
+   * @returns The type, subtype and essence ("type/subtype") in lower case, and the parameters
+   *   by lower-case name with quoted values unquoted, or null when the media type is malformed.
+   */
+  static parseMediaType(contentType: string | null | undefined): ParsedMediaType | null {
+    const match = AttachmentUtil.MEDIA_TYPE_PATTERN.exec(contentType ?? '');
+    if(!match) {
+      return null;
+    }
+    const type = match[1].toLowerCase();
+    const subtype = match[2].toLowerCase();
+    const parameters: Record<string, string> = {};
+    for(const [, name, token, quoted] of match[3].matchAll(AttachmentUtil.MEDIA_TYPE_PARAMETER_PATTERN)) {
+      parameters[name.toLowerCase()] = token ?? quoted.replace(/\\(.)/g, '$1');
+    }
+    return {type, subtype, essence: `${type}/${subtype}`, parameters};
+  }
+
+  /**
+   * Get the usual file extension of a content type, for naming downloaded files.
+   * Common types whose subtype is not the extension are mapped explicitly; otherwise a
+   * short alphanumeric subtype, such as "png" or "pdf", is used.
+   * @param contentType - MIME type, optionally with parameters such as "; charset=utf-8".
+   * @returns Extension without the leading dot, or '' when it is unknown, e.g. for
+   *   application/octet-stream.
+   */
+  static getFileExtension(contentType: string | null | undefined): string {
+    const type = (contentType || '').split(';')[0].trim().toLowerCase();
+    if(Object.prototype.hasOwnProperty.call(AttachmentUtil.FILE_EXTENSIONS, type)) {
+      return AttachmentUtil.FILE_EXTENSIONS[type];
+    }
+    const subtype = /^[a-z]+\/([a-z0-9]{1,8})$/.exec(type)?.[1];
+    return subtype || '';
   }
 
   /**

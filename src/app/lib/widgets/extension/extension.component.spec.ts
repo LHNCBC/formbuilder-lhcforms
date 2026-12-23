@@ -6,7 +6,7 @@ import {FormService} from "../../../services/form.service";
 import {CommonTestingModule} from "../../../testing/common-testing.module";
 import {MAT_DIALOG_DATA, MatDialogRef} from "@angular/material/dialog";
 import {ArrayProperty, ISchema, PropertyGroup} from "@lhncbc/ngx-schema-form";
-import sampleQ from '../../../../../cypress/fixtures/sample.R4.json';
+import sampleQ from '../../../../../tests/fixtures/sample.R4.json';
 import {DialogData} from '../table-edit-row-in-dlg/table-edit-row-in-dlg.component';
 import {ExtensionEditorScope} from '../../../services/extensions.service';
 import {

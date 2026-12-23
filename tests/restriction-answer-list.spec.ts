@@ -5,7 +5,7 @@ import {PWUtils} from './pw-utils';
 
 const restrictionUrl = 'http://hl7.org/fhir/StructureDefinition/';
 const review = (page: Page) => page.getByRole('dialog', {name: 'Review restriction issues', exact: true});
-const savedForm = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('fhirQuestionnaire') || 'null'));
+const savedForm = (page: Page) => PWUtils.getAutoSavedItem(page, 'fhirQuestionnaire');
 const unrelated = {url: 'http://example.org/metadata', valueString: 'keep'};
 
 test.beforeEach(async ({page}) => {

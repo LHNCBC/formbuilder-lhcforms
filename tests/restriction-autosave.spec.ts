@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import {MainPO} from './po/main-po';
 import {PWUtils} from './pw-utils';
 
-const savedForm = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('fhirQuestionnaire') || 'null'));
+const savedForm = (page: Page) => PWUtils.getAutoSavedItem(page, 'fhirQuestionnaire');
 const review = (page: Page) => page.getByRole('dialog', {name: 'Review restriction issues', exact: true});
 const minimum = (page: Page) => page.locator('lfb-restrictions tbody tr').first().getByRole('textbox');
 
@@ -32,11 +32,8 @@ test.describe('restoring drafts with competing restriction values', () => {
             ...(explicitConstraint ? {answerConstraint: 'optionsOnly'} : {}), extension: [extension, unrelated]};
           const questionnaire = {resourceType: 'Questionnaire', status: 'draft', title: 'My saved form',
             meta: {profile: ['http://hl7.org/fhir/5.0/StructureDefinition/Questionnaire']}, item: [item]};
-          const original = JSON.stringify(questionnaire);
-          await page.evaluate(({original, step}) => {
-            localStorage.setItem('fhirQuestionnaire', original);
-            localStorage.setItem('state', step);
-          }, {original, step});
+          const original = structuredClone(questionnaire);
+          await PWUtils.setAutoSavedItems(page, {fhirQuestionnaire: questionnaire, state: step});
           await reloadHome(page);
           await page.getByRole('button', {name: 'Continue', exact: true}).click();
           const dialog = review(page);
@@ -44,7 +41,7 @@ test.describe('restoring drafts with competing restriction values', () => {
           await expect(dialog).toContainText('Your saved form contains restrictions with competing value fields.');
           await expect(dialog).toContainText('Multiple value fields. Keep valueInteger: 1; remove valueString: "retain competing".');
           await expect(page.locator('#starting_header')).toBeVisible();
-          expect(await page.evaluate(() => localStorage.getItem('fhirQuestionnaire'))).toBe(original);
+          expect(await savedForm(page)).toEqual(original);
           if (action === 'Escape') await dialog.getByRole('button', {name: 'Cancel restoration', exact: true}).press('Escape');
           else await dialog.getByRole('button', {name: action, exact: true}).click();
           await expect(dialog).toHaveCount(0);
@@ -52,7 +49,7 @@ test.describe('restoring drafts with competing restriction values', () => {
             await expect(page.locator('#starting_header')).toBeVisible();
             await expect(page.locator('lfb-item-component')).toHaveCount(0);
             await expect(page.getByRole('dialog', {name: 'Unable to restore saved form', exact: true})).toHaveCount(0);
-            expect(await page.evaluate(() => localStorage.getItem('fhirQuestionnaire'))).toBe(original);
+            expect(await savedForm(page)).toEqual(original);
             return;
           }
           const expected = [{url: extension.url, valueInteger: 1, _valueInteger: extension._valueInteger}, unrelated];
@@ -101,7 +98,7 @@ test.describe('resuming autosaved restriction errors', () => {
   for (const step of ['item-editor', 'fl-editor']) {
     test(`should resume ${step} without import review and keep autosaving invalid text`, async ({page}) => {
       if(step === 'fl-editor') await PWUtils.clickMenuBarButton(page, 'Edit form attributes');
-      await expect.poll(() => page.evaluate(() => localStorage.getItem('state'))).toBe(step);
+      await expect.poll(() => PWUtils.getAutoSavedItem(page, 'state')).toBe(step);
       const original = await savedForm(page);
 
       await reloadHome(page);
@@ -141,7 +138,8 @@ test.describe('resuming autosaved restriction errors', () => {
 
   test('should keep the starting screen and saved copy when restoration fails, and allow retrying', async ({page}) => {
     await reloadHome(page);
-    const original = await page.evaluate(() => localStorage.getItem('fhirQuestionnaire'));
+    const original = await savedForm(page);
+    expect(original).not.toBeNull();
     // Simulate a failed conversion while keeping the actual saved data available for retry.
     await page.evaluate(() => {
       window['basePageComponent'].formService.convertToR5 = () => {throw new Error('Unable to convert saved questionnaire');};
@@ -151,7 +149,7 @@ test.describe('resuming autosaved restriction errors', () => {
     await expect(failure).toContainText('The saved copy has not been changed. Please try again.');
     await expect(page.locator('#starting_header')).toBeVisible();
     await expect(page.locator('lfb-item-component')).toHaveCount(0);
-    expect(await page.evaluate(() => localStorage.getItem('fhirQuestionnaire'))).toBe(original);
+    expect(await savedForm(page)).toEqual(original);
 
     await reloadHome(page);
     await page.getByRole('button', {name: 'Continue', exact: true}).click();

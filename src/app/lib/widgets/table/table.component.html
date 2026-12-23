@@ -120,7 +120,7 @@
               [attr.title]="getAddButtonDisabledReason() || null">
               <button type="button" class="btn btn-sm btn-light text-primary shadow-sm array-add-button w-100"
                 ngbDropdownToggle
-                [attr.disabled]="isAddButtonDisabled() ? '' : null"
+                [attr.disabled]="pendingActionMessage || isAddButtonDisabled() ? '' : null"
                 [attr.aria-describedby]="getAddButtonDisabledReason() ? tableId+'_addButtonReason' : null"
                 [attr.title]="getAddButtonDisabledReason() ? null : schema.widget?.addButtonTitle">
                 <fa-icon [icon]="faAdd" aria-hidden="true"></fa-icon> {{addButtonLabel}}
@@ -128,7 +128,7 @@
               <div ngbDropdownMenu>
                 @for(menuItem of addMenuItems; track menuItem.id) {
                   <button type="button" ngbDropdownItem
-                    [disabled]="menuItem.disabled"
+                    [disabled]="!!pendingActionMessage || menuItem.disabled"
                     [attr.title]="menuItem.title || null"
                     (click)="onAddMenuItem(menuItem.id, alertPopover)">{{menuItem.label}}</button>
                 }
@@ -155,7 +155,7 @@
         }
         <ng-template #addButton>
           <button type="button" (click)="addItemWithAlert(alertPopover)" class="btn btn-sm btn-light text-primary shadow-sm array-add-button"
-            [attr.disabled]="isAddButtonDisabled() ? '' : null"
+            [attr.disabled]="pendingActionMessage || isAddButtonDisabled() ? '' : null"
             [attr.aria-describedby]="getAddButtonDisabledReason() ? tableId+'_addButtonReason' : null"
             [ngbPopover]="'Please fill in the above fields before adding a new item'"
             #alertPopover="ngbPopover" triggers="manual" placement="bottom top"
@@ -165,6 +165,12 @@
             <fa-icon [icon]="faAdd" aria-hidden="true"></fa-icon> {{addButtonLabel}}
           </button>
         </ng-template>
+        @if (pendingActionMessage) {
+          <div class="mt-2 text-muted" role="status">
+            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+            {{pendingActionMessage}}
+          </div>
+        }
         @if (tableStatus) {
           <div class="mt-2" role="alert">
             <fa-icon [icon]="warningIcon" [ngStyle]="getStatusStyle()" aria-hidden="true"></fa-icon>
@@ -182,11 +188,11 @@
           schema.hasOwnProperty('maxItems') &&
           schema.minItems === schema.maxItems)) {
           <button type="button" (click)="confirmRemoveProperty(index)" class="btn btn-link btn-sm array-remove-button p-0 rounded-0"
-            [attr.disabled]="isRemoveActionDisabled(index) || isDisabled(formProperty, index) ? '' : null"
+            [attr.disabled]="pendingActionMessage || isRemoveActionDisabled(index) || isDisabled(formProperty, index) ? '' : null"
             matTooltip="Remove this row" aria-label="Remove this row"
             ><fa-icon [icon]="faRemove" class="fa-sm" aria-hidden="true"></fa-icon></button>
           }
-          <ng-container *ngTemplateOutlet="moveActions; context: {index, first, last, disabled: isEmpty(index) || isDisabled(formProperty, index), isNextEmpty: isNextItemEmpty(index)}"></ng-container>
+          <ng-container *ngTemplateOutlet="moveActions; context: {index, first, last, disabled: !!pendingActionMessage || isEmpty(index) || isDisabled(formProperty, index), isNextEmpty: isNextItemEmpty(index)}"></ng-container>
           @if (addEditAction) {
             <ng-container *ngTemplateOutlet="editRow; context: {index}"></ng-container>
           }
@@ -224,7 +230,7 @@
         [matTooltip]="getEditActionLabel(index)"
         [attr.aria-label]="getEditActionLabel(index)"
         (click)="onEditProperty(index)"
-        [disabled]="formProperty | isDisabledPipe : index : isDisabled | async"
+        [disabled]="!!pendingActionMessage || (formProperty | isDisabledPipe : index : isDisabled | async)"
       ><fa-icon [icon]="getEditActionIcon(index)" class="fa-sm" aria-hidden="true"></fa-icon></button>
     </div>
 </ng-template>

@@ -4,12 +4,13 @@ import {
   Input,
   OnInit,
   Output,
+  ViewChild,
   EventEmitter
 } from '@angular/core';
 import {
+  FormComponent,
   FormProperty,
   ISchema,
-  PropertyGroup,
   SchemaFormModule
 } from '@lhncbc/ngx-schema-form';
 import fhir from 'fhir/r4';
@@ -37,6 +38,7 @@ export class ValueSetResourceComponent implements OnInit {
   indexInContained?: number;
   @Output()
   valueSetChanged = new EventEmitter<fhir.ValueSet>();
+  @ViewChild(FormComponent) private form: FormComponent;
   errors: any[] = [];
   _emptyId = true;
 
@@ -115,10 +117,10 @@ export class ValueSetResourceComponent implements OnInit {
   }
 
   /**
-   * Check for errors
-   * @return {boolean} - Returns true if there are errors, false otherwise.
+   * Check the schema errors and the field-level id validator, which also checks uniqueness.
+   * @returns True when the ValueSet cannot be saved because of a validation error.
    */
   hasErrors(): boolean {
-    return !!this.errors?.length;
+    return !!this.errors?.length || this.form?.rootProperty?.searchProperty('/id')?.valid === false;
   }
 }

@@ -10,6 +10,25 @@ import {of} from 'rxjs';
 import {PreviewDlgComponent} from '../lib/widgets/preview-dlg/preview-dlg.component';
 import {ContainedResourceService} from '../services/contained-resource.service';
 import {RestrictionConflictDlgComponent} from '../lib/widgets/restriction-conflicts/restriction-conflicts.component';
+import {Util} from '../lib/util';
+import {MessageType} from '../lib/widgets/message-dlg/message-dlg.component';
+import {AUTOSAVE_DB_NAME} from '../services/autosave-storage.service';
+
+/**
+ * Wait until a condition is met.
+ *
+ * @param condition - Condition to check.
+ * @returns Promise resolved when the condition is met, or rejected after 3 seconds.
+ */
+async function waitForCondition(condition: () => boolean): Promise<void> {
+  const deadline = Date.now() + 3000;
+  while(!condition()) {
+    if(Date.now() > deadline) {
+      throw new Error('Timed out waiting for the condition.');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
 
 describe('BasePageComponent', () => {
   let component: BasePageComponent;
@@ -41,6 +60,36 @@ describe('BasePageComponent', () => {
         .toContain('How do you want to create your form?');
       done();
     });
+  });
+
+  it('should warn on the home page while another session is open in the browser', async () => {
+    await component.sessionLock.start();
+    const warning = () => fixture.nativeElement.querySelector('.other-session-warning');
+    expect(warning()).toBeNull();
+
+    // Another session holds its lock and announces itself.
+    const prefix = `${TestBed.inject(AUTOSAVE_DB_NAME)}-session-`;
+    let release: () => void;
+    await new Promise<void>((held) => navigator.locks.request(`${prefix}other`, () => {
+      held();
+      return new Promise<void>((resolve) => release = resolve);
+    }));
+    const channel = new BroadcastChannel(prefix);
+    channel.postMessage({type: 'hello', from: 'other'});
+    channel.close();
+    await waitForCondition(() => component.sessionLock.otherSessionCount() === 1);
+    fixture.detectChanges();
+    expect(warning().getAttribute('role')).toBe('status');
+    expect(warning().textContent).toContain('One or more other NLM Form Builder sessions are open in this browser.');
+    // The warning is informational; Continue depends on LForms only.
+    const continueButton = Array.from<HTMLButtonElement>(fixture.nativeElement.querySelectorAll('button'))
+      .find((button) => button.textContent.trim() === 'Continue');
+    expect(continueButton.disabled).toBe(!component.lformsReady);
+
+    release();
+    await waitForCondition(() => component.sessionLock.otherSessionCount() === 0);
+    fixture.detectChanges();
+    expect(warning()).toBeNull();
   });
 
   describe('Continue on the home page', () => {
@@ -90,15 +139,38 @@ describe('BasePageComponent', () => {
     it('should restore the autosaved form, then show the autosaved step', async () => {
       component.startOption = 'from_autosave';
       const savedForm = {resourceType: 'Questionnaire', status: 'draft', title: 'Saved'} as any;
-      spyOn(formService, 'autoLoad').and.returnValue('item-editor');
+      const reloadAutoSaved = spyOn(formService, 'reloadAutoSaved').and.resolveTo();
+      const autoLoad = spyOn(formService, 'autoLoad').and.returnValue('item-editor');
       spyOn(formService, 'autoLoadForm').and.returnValue(savedForm);
       const setQuestionnaire = spyOn(component, 'setQuestionnaire').and.resolveTo(true);
       const setGuidingStep = spyOn(formService, 'setGuidingStep');
 
       await component.onContinue();
 
+      // The form autosaved by another tab is reloaded before it is restored.
+      expect(reloadAutoSaved).toHaveBeenCalledBefore(autoLoad);
       expect(setQuestionnaire).toHaveBeenCalledOnceWith(savedForm, false, true, 'restore');
       expect(setGuidingStep).toHaveBeenCalledOnceWith('item-editor');
+    });
+
+    it('should check for a restorable form again only when the autosaved items change', () => {
+      const isDefaultForm = spyOn(component, 'isDefaultForm').and.callThrough();
+      formService.autoSave('fhirQuestionnaire', {resourceType: 'Questionnaire', status: 'draft', title: 'Saved'});
+
+      expect(component.hasRestorableForm()).toBeTrue();
+      expect(component.hasRestorableForm()).toBeTrue();
+      expect(isDefaultForm).toHaveBeenCalledTimes(1);
+
+      formService.autoSave('fhirQuestionnaire', null);
+
+      expect(component.hasRestorableForm()).toBeFalse();
+      expect(component.hasRestorableForm()).toBeFalse();
+      expect(isDefaultForm).toHaveBeenCalledTimes(1);
+
+      formService.autoSave('fhirQuestionnaire', Util.createDefaultForm());
+
+      expect(component.hasRestorableForm()).toBeFalse();
+      expect(isDefaultForm).toHaveBeenCalledTimes(2);
     });
 
     it('should show an error and stay on the home page if the autosaved form cannot be restored', async () => {
@@ -163,6 +235,72 @@ describe('BasePageComponent', () => {
     expect(await component.confirmContainedResourceExport('R5')).toBeFalse();
     expect(modalRef.componentInstance['options'].message)
       .toContain('Patient #patient-1 was imported as FHIR R4');
+  });
+
+  it('should warn about Binaries with conflicting content and data on export', async () => {
+    component.formValue = {
+      resourceType: 'Questionnaire',
+      status: 'draft',
+      contained: [{resourceType: 'Binary', id: 'b1', data: 'AQID', content: 'AQIE'} as any]
+    };
+    const modalRef = {componentInstance: {}, result: Promise.resolve('export')};
+    spyOn(component['modalService'], 'open').and.returnValue(modalRef as any);
+
+    expect(await component.confirmContainedResourceExport('STU3')).toBeTrue();
+    expect(modalRef.componentInstance['options'].message).toContain('<li>Binary #b1</li>');
+    expect(modalRef.componentInstance['options'].message).toContain('Do you want to export anyway?');
+  });
+
+  it('should warn before exporting a Binary missing required content to STU3', async () => {
+    component.formValue = {
+      resourceType: 'Questionnaire', status: 'draft',
+      contained: [{resourceType: 'Binary', id: 'empty', contentType: 'text/plain'}]
+    };
+    const modalRef = {componentInstance: {}, result: Promise.resolve('cancel')};
+    const open = spyOn(component['modalService'], 'open').and.returnValue(modalRef as any);
+
+    expect(await component.confirmContainedResourceExport('R4')).toBeTrue();
+    expect(open).not.toHaveBeenCalled();
+    expect(await component.confirmContainedResourceExport('STU3')).toBeFalse();
+    expect(modalRef.componentInstance['options'].message).toContain('<li>Binary #empty</li>');
+  });
+
+  it('should warn about Binaries with conflicting content and data after an import only', async () => {
+    const showMessage = spyOn(TestBed.inject(FormService), 'showMessage').and.callThrough();
+    spyOn(TestBed.inject(RestrictionImportService), 'resolve').and.callFake(async (q) => q);
+    const questionnaire = {
+      resourceType: 'Questionnaire', status: 'draft',
+      contained: [{resourceType: 'Binary', id: 'b1', data: 'AQID', content: 'AQIE'}]
+    } as any;
+
+    await component.setQuestionnaire(structuredClone(questionnaire), false, true, 'restore');
+    expect(showMessage).not.toHaveBeenCalled();
+
+    await component.setQuestionnaire(structuredClone(questionnaire));
+    expect(showMessage).toHaveBeenCalledOnceWith(
+      'Conflicting Binary content', jasmine.stringContaining('<li>Binary #b1</li>'), MessageType.WARNING
+    );
+  });
+
+  it('keeps the Binary import warning on canceled refresh and dismisses it on successful refresh', async () => {
+    const show = spyOn(TestBed.inject(FormService), 'showMessage').and.callThrough();
+    const review = spyOn(TestBed.inject(RestrictionImportService), 'resolve').and.callFake(async q => q);
+    await component.setQuestionnaire({
+      resourceType: 'Questionnaire', status: 'draft',
+      contained: [{resourceType: 'Binary', id: 'asset', content: 'QQ==', data: 'Qg=='} as any]
+    });
+    const modal = show.calls.mostRecent().returnValue;
+    const dismiss = spyOn(modal, 'dismiss').and.callThrough();
+    const corrected = {resourceType: 'Questionnaire', status: 'draft', title: 'Corrected'} as const;
+
+    review.and.resolveTo(null);
+    expect(await component.setQuestionnaire(corrected)).toBeFalse();
+    expect(dismiss).not.toHaveBeenCalled();
+
+    review.and.callFake(async q => q);
+    expect(await component.setQuestionnaire(corrected)).toBeTrue();
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(show).toHaveBeenCalledTimes(1);
   });
 
   it('should clear extension cardinality selections when loading a Questionnaire', async () => {
@@ -366,7 +504,7 @@ describe('BasePageComponent', () => {
 
           const closing = component.close();
 
-          expect(confirm).toHaveBeenCalledOnceWith(conflicting);
+          expect(confirm).toHaveBeenCalledOnceWith(conflicting, jasmine.objectContaining({questionnaire: component.formValue}));
           expect(notify).not.toHaveBeenCalled();
           expect(endSession).not.toHaveBeenCalled();
           expect(closeWindow).not.toHaveBeenCalled();
@@ -397,6 +535,44 @@ describe('BasePageComponent', () => {
 
       expect(endSession).not.toHaveBeenCalled();
       expect(closeWindow).not.toHaveBeenCalled();
+    });
+
+    for (const proceed of [true, false]) {
+      it(`should ${proceed ? 'send' : 'not send'} conflicting Binaries to the host after the Save & Close warning`, async () => {
+        const binary = {resourceType: 'Binary', id: 'b1', data: 'AQID', content: 'AQIE'};
+        component.formValue = {resourceType: 'Questionnaire', status: 'draft', contained: [binary as any]};
+        spyOnProperty(component, 'openerUrl').and.returnValue('https://host.example.test');
+        const formService = TestBed.inject(FormService);
+        formService.windowOpenerFhirVersion = 'R4';
+        const notify = spyOn(formService, 'notifyWindowOpener').and.returnValue(true);
+        const endSession = spyOn(formService, 'endWindowOpenerSession');
+        spyOn(formService, 'isEmbedded').and.returnValue(true);
+        const modalRef = {componentInstance: {}, result: Promise.resolve(proceed ? 'export' : 'cancel')};
+        const open = spyOn(component['modalService'], 'open').and.returnValue(modalRef as any);
+
+        await component.close();
+
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(modalRef.componentInstance['options'].message).toContain('<li>Binary #b1</li>');
+        expect(notify.calls.count()).toBe(proceed ? 1 : 0);
+        expect(endSession.calls.count()).toBe(proceed ? 1 : 0);
+      });
+    }
+
+    it('should leave a Binary missing STU3 content to the host notification error on Save & Close', async () => {
+      component.formValue = {resourceType: 'Questionnaire', status: 'draft',
+        contained: [{resourceType: 'Binary', id: 'empty', contentType: 'text/plain'}]};
+      spyOnProperty(component, 'openerUrl').and.returnValue('https://host.example.test');
+      const formService = TestBed.inject(FormService);
+      formService.windowOpenerFhirVersion = 'STU3';
+      const notify = spyOn(formService, 'notifyWindowOpener').and.returnValue(false);
+      spyOn(formService, 'isEmbedded').and.returnValue(true);
+      const open = spyOn(component['modalService'], 'open');
+
+      await component.close();
+
+      expect(open).not.toHaveBeenCalled();
+      expect(notify).toHaveBeenCalledTimes(1);
     });
 
     it('should cancel the host session without restriction confirmation', async () => {
@@ -609,6 +785,43 @@ describe('BasePageComponent', () => {
       expect(formService.isWindowOpenerSessionEnded()).toBeTrue();
     });
 
+    for (const acceptRefresh of [true, false]) {
+      it(`should ${acceptRefresh ? 'invalidate' : 'retain'} a pending Save & Close when a host refresh is ${acceptRefresh ? 'accepted' : 'declined'}`, async () => {
+        component.formValue.contained = [{resourceType: 'Binary', id: 'asset', content: 'QQ==', data: 'Qg=='} as any];
+        formService.windowOpenerFhirVersion = 'R4';
+        spyOn(formService, 'isEmbedded').and.returnValue(true);
+        const incoming = {resourceType: 'Questionnaire', status: 'draft', title: 'Replacement'} as const;
+        spyOn(TestBed.inject(RestrictionImportService), 'resolve').and.resolveTo(acceptRefresh ? incoming : null);
+        let confirm: (choice: string) => void;
+        const warning = {
+          componentInstance: {}, result: new Promise<string>(resolve => confirm = resolve),
+          dismiss: jasmine.createSpy('dismiss')
+        };
+        const open = spyOn(component['modalService'], 'open').and.returnValue(warning as any);
+        const closing = component.close();
+        await waitForCondition(() => open.calls.any());
+
+        expect(await component.setQuestionnaire(incoming, true)).toBe(acceptRefresh);
+        // Even a confirmation already in flight must apply only to the original questionnaire.
+        confirm('export');
+        await closing;
+
+        if(acceptRefresh) {
+          expect(warning.dismiss).toHaveBeenCalledTimes(1);
+          expect(notifySpy).not.toHaveBeenCalled();
+          expect(formService.isWindowOpenerSessionEnded()).toBeFalse();
+          await component.close();
+          expect(notifySpy).toHaveBeenCalledOnceWith({type: 'closed',
+            questionnaire: jasmine.objectContaining({title: 'Replacement'})}, true);
+        }
+        else {
+          expect(warning.dismiss).not.toHaveBeenCalled();
+          expect(notifySpy).toHaveBeenCalledOnceWith({type: 'closed',
+            questionnaire: jasmine.objectContaining({title: 'Edited'})}, true);
+        }
+      });
+    }
+
     it('should send canceled to the embedding page when embedded in an iframe', async () => {
       spyOn(formService, 'isEmbedded').and.returnValue(true);
       confirmCancelDialog();
@@ -723,8 +936,8 @@ describe('BasePageComponent', () => {
       formService.windowOpenerUrl = 'https://parent.example.com/app';
       hostWindow = {postMessage: jasmine.createSpy('postMessage')};
       spyOn(formService, 'getHostWindow').and.returnValue(hostWindow as any);
-      // Keep the edits of these specs out of localStorage.
-      autoSaveSpy = spyOn(formService, 'autoSave');
+      // Keep the edits of these specs out of the autosave storage.
+      autoSaveSpy = spyOn(formService, 'autoSaveItems');
       closeSpy = spyOn(window, 'close');
       component.formValue = {resourceType: 'Questionnaire', status: 'draft', title: 'Edited'};
     });

@@ -27,19 +27,20 @@
             type="search"
             class="form-control form-control-sm"
             id="fhirResourceType"
-            list="fhirResourceTypeOptions"
             autocomplete="off"
-            [disabled]="capabilityLoading"
+            [disabled]="capabilityLoading || readingResource"
             [ngModel]="resourceType"
             (ngModelChange)="onResourceTypeChange($event)"
             [ngModelOptions]="{standalone: true}"
+            [ngbTypeahead]="searchResourceTypes"
+            [placement]="['bottom-start', 'top-start']"
+            container="body"
+            popupClass="add-scrolling"
+            (focus)="resourceTypeFocus$.next($any($event).target.value)"
+            (click)="resourceTypeClick$.next($any($event).target.value)"
+            #resourceTypeTypeahead="ngbTypeahead"
             placeholder="Search resource types"
             aria-describedby="resourceTypeHelp">
-          <datalist id="fhirResourceTypeOptions">
-            @for (type of resourceTypes; track type) {
-              <option [value]="type"></option>
-            }
-          </datalist>
         </div>
         @if (capabilityLoading) {
           <div class="col-auto text-muted" role="status">
@@ -65,6 +66,7 @@
         <div class="align-items-center d-inline-flex">
           <div class="input-group input-group-sm">
             <input type="search" class="form-control"
+              [disabled]="readingResource"
               [(ngModel)]="inputTerm"
               [ngModelOptions]="{standalone: true}"
               [placeholder]="searchField?.searchFieldPlaceholder || ''"
@@ -99,7 +101,8 @@
       <div class="col">
         <div class="row float-end">
           <label for="SelectFHIRServer1" class="align-self-center col-auto col-form-label col-form-label-sm me-2 p-0 text-nowrap">FHIR Server:&nbsp;</label>
-          <select class="col-auto form-select form-select-sm w-auto" id="SelectFHIRServer1" [(ngModel)]="selectedFHIRServer" [ngModelOptions]="{standalone: true}">
+          <select class="col-auto form-select form-select-sm w-auto" id="SelectFHIRServer1" [disabled]="readingResource"
+            [(ngModel)]="selectedFHIRServer" [ngModelOptions]="{standalone: true}">
             @for (server of getServerList(); track server.id) {
               <option [ngValue]="server">{{server.endpoint}}</option>
             }
@@ -111,7 +114,8 @@
       <label for="searchField1" class="p-0 me-2  col-auto col-form-label text-nowrap">
         {{mode === 'questionnaire' ? 'Search by term occurring in:' : 'Search by:'}}
       </label>
-      <select class="form-select form-select-sm col-auto w-auto" id="searchField1" [(ngModel)]="searchField" [ngModelOptions]="{standalone: true}">
+      <select class="form-select form-select-sm col-auto w-auto" id="searchField1" [disabled]="readingResource"
+        [(ngModel)]="searchField" [ngModelOptions]="{standalone: true}">
         @for (field of searchFieldList; track field.field) {
           <option [ngValue]="field">{{field.display}}</option>
         }
@@ -154,9 +158,24 @@
           }
         </div>
         <div class="col-auto btn-group btn-group-sm btn-sm float-end m-auto p-0" role="group" aria-label="Navigation">
-          <button type="button" class="btn btn-outline-primary" [disabled]="!prevUrl" (click)="prevPage()">Previous</button>
-          <button type="button" class="btn btn-outline-primary" [disabled]="!nextUrl" (click)="nextPage()">Next</button>
+          <button type="button" class="btn btn-outline-primary" [disabled]="readingResource || !prevUrl" (click)="prevPage()">Previous</button>
+          <button type="button" class="btn btn-outline-primary" [disabled]="readingResource || !nextUrl" (click)="nextPage()">Next</button>
         </div>
+      </div>
+    }
+    @if (readingResource) {
+      <div class="d-flex align-items-center gap-2 mt-2">
+        <span role="status">
+          <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+          Loading resource from FHIR server...
+        </span>
+        <button #readAction type="button" class="btn btn-sm btn-outline-secondary" (click)="close(false)">Cancel</button>
+      </div>
+    } @else if (readError) {
+      <div class="alert alert-danger mt-2 mb-0 py-2" role="alert">
+        {{readError.message}}
+        <button #readAction type="button" class="btn btn-sm btn-outline-danger ms-2"
+          (click)="selectResource(readError.resource)">Retry</button>
       </div>
     }
   </form>
@@ -168,7 +187,8 @@
     <div class="modal-body bg-light" aria-live="polite">
       <div class="list-group list-group-flush">
         @for (q of resources; track q.resourceType + '/' + q.id; let i = $index) {
-          <button type="button" class="list-group-item list-group-item-action result-item text-start" (click)="selectResource(q)">
+          <button type="button" class="list-group-item list-group-item-action result-item text-start"
+            [disabled]="readingResource" (click)="selectResource(q)">
             <div class="row">
               <div class="col-1">{{resultsOffset + i + 1}}</div>
               <div class="col-11">

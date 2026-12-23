@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import { format, parseISO } from 'date-fns';
 import { MainPO } from './po/main-po';
 import { PWUtils } from './pw-utils';
+import r4Patient from './fixtures/contained-patient-r4.json';
 import { PREFERRED_TERMINOLOGY_SERVER_URI } from '../src/app/lib/constants/constants';
 
 const termsAcceptedKey = 'acceptedTermsOfUse';
@@ -679,30 +680,38 @@ test.describe('Home page', () => {
     });
 
     test.describe('Upload questionnaires to FHIR server', () => {
-      // Hold the file read so the test can finish the import while a particular dialog is open.
-      async function startBinaryImport(page: Page, version: '4.0' | '5.0') {
-        const binary = {
-          resourceType: 'Binary', id: 'attachment', contentType: 'text/plain', data: 'ZmlsZQ==',
-          meta: {profile: [`http://hl7.org/fhir/${version}/StructureDefinition/Binary`]}
-        };
+      const r4Binary = {
+        resourceType: 'Binary', id: 'attachment', contentType: 'text/plain', data: 'ZmlsZQ==',
+        meta: {profile: ['http://hl7.org/fhir/4.0/StructureDefinition/Binary']}
+      };
+
+      /**
+       * Start a contained resource import and pause its file read until the export dialog is open.
+       * @param page - The form editor page.
+       * @param resource - The FHIR resource to upload as JSON.
+       * @returns A function that releases the pending file read.
+       */
+      async function startContainedImport(page: Page, resource: Record<string, unknown>) {
         await PWUtils.expandAdvancedFields(page);
-        const chooser = page.waitForEvent('filechooser');
         await page.getByRole('button', {name: 'Add contained resource'}).click();
-        await page.getByRole('button', {name: 'Upload from a local file…'}).click();
+        const [chooser] = await Promise.all([
+          page.waitForEvent('filechooser'),
+          page.getByRole('button', {name: 'Upload any FHIR Resource from a local file...', exact: true}).click()
+        ]);
         const releaseFileRead = await page.evaluateHandle(() => {
           let release: () => void;
           const pending = new Promise<void>(resolve => release = resolve);
           const read = File.prototype.text;
           File.prototype.text = async function () {
-            if (this.name === 'binary.json') await pending;
+            if (this.name === 'contained.json') await pending;
             return read.call(this);
           };
           return release;
         });
-        await (await chooser).setFiles({
-          name: 'binary.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(binary))
+        await chooser.setFiles({
+          name: 'contained.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(resource))
         });
-        return {binary, finishImport: () => releaseFileRead.evaluate(release => release())};
+        return () => releaseFileRead.evaluate(release => release());
       }
 
       for (const importDuring of ['server chooser', 'compatibility warning']) {
@@ -719,7 +728,7 @@ test.describe('Home page', () => {
             status: 201, json: {resourceType: 'Questionnaire', status: 'draft', id: 'created'}
           }));
 
-          const {binary, finishImport} = await startBinaryImport(page, '5.0');
+          const finishImport = await startContainedImport(page, r4Binary);
           await PWUtils.clickMenuBarDropdownItem(page, 'Export', 'Create a new questionnaire on a FHIR server...');
           const serverPicker = page.locator('lfb-fhir-servers-dlg');
           await serverPicker.locator(PWUtils.escapeIdForPlaywright(serverUrl)).check();
@@ -730,7 +739,7 @@ test.describe('Home page', () => {
             await expect(warning).toContainText('Patient #patient-1');
             confirm = warning.getByRole('button', {name: 'Export anyway'});
           }
-          const contained = [...(existingForm?.contained ?? []), binary];
+          const contained = [...(existingForm?.contained ?? []), r4Binary];
           await finishImport();
           await expect.poll(async () => (await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).contained)
             .toEqual(contained);
@@ -741,9 +750,16 @@ test.describe('Home page', () => {
         });
       }
 
+      const r5Binary = {...r4Binary, meta: {profile: ['http://hl7.org/fhir/5.0/StructureDefinition/Binary']}};
+      const importCases = [
+        {version: 'R5', resource: r5Binary},
+        {version: 'R4', resource: r4Binary},
+        {version: 'R4', resource: r4Patient}
+      ];
+
       for (const method of ['POST', 'PUT']) {
-        for (const version of ['5.0', '4.0'] as const) {
-          test(`should review compatibility and ${method} a FHIR ${version} Binary imported during the subject-type warning`, async ({ page }) => {
+        for (const {version, resource} of importCases) {
+          test(`should review compatibility and ${method} an ${version} ${resource.resourceType} imported during the subject-type warning`, async ({ page }) => {
             const create = method === 'POST';
             const form = await PWUtils.readJSONFile('subject-type-r4-only.json');
             if (!create) form.id = 'existing';
@@ -763,7 +779,7 @@ test.describe('Home page', () => {
               writes.push({method: request.method(), body});
               return route.fulfill({status: create ? 201 : 200, json: {...body, id: form.id || 'created'}});
             });
-            const {binary, finishImport} = await startBinaryImport(page, version);
+            const finishImport = await startContainedImport(page, resource);
             if (create) {
               await PWUtils.clickMenuBarDropdownItem(page, 'Export', 'Create a new questionnaire on a FHIR server...');
               const picker = page.locator('lfb-fhir-servers-dlg');
@@ -775,20 +791,20 @@ test.describe('Home page', () => {
             await expect(subjectWarning).toContainText('CatalogEntry');
             await finishImport();
             const editor = () => PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
-            await expect.poll(async () => (await editor()).contained).toEqual([binary]);
+            await expect.poll(async () => (await editor()).contained).toEqual([resource]);
             await subjectWarning.getByRole('button', {
               name: create ? 'Export anyway' : 'Remove incompatible types and export'
             }).click();
 
-            if (version === '4.0') {
+            if (resource.resourceType === 'Patient') {
               const containedWarning = page.getByRole('dialog', {name: 'Contained resource compatibility'});
-              await expect(containedWarning).toContainText('Binary #attachment');
+              await expect(containedWarning).toContainText(`Patient #${resource.id} was imported as FHIR R4`);
               expect(writes).toHaveLength(0);
               await containedWarning.getByRole('button', {name: 'Export anyway'}).click();
             }
             await expect(page.locator('lfb-fhir-export-dlg .fhir-response')).toContainText(form.id || 'created');
             expect(writes).toEqual([{method, body: expect.objectContaining({
-              contained: [binary], subjectType: create ? form.subjectType : ['Patient']
+              contained: [resource], subjectType: create ? form.subjectType : ['Patient']
             })}]);
             expect((await editor()).subjectType).toEqual(form.subjectType);
           });

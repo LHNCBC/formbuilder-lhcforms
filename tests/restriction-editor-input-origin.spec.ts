@@ -5,7 +5,7 @@ import {PWUtils} from './pw-utils';
 
 const editorInput = '__$numericInput';
 const row = (page: Page) => page.locator('lfb-restrictions tbody tr').first();
-const savedForm = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('fhirQuestionnaire') || 'null'));
+const savedForm = (page: Page) => PWUtils.getAutoSavedItem(page, 'fhirQuestionnaire');
 
 async function createIntegerBound(page: Page, text: string) {
   await page.goto('/');

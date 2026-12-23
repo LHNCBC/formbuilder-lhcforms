@@ -3,6 +3,22 @@ import {MainPO} from "./po/main-po";
 import {PWUtils} from "./pw-utils";
 import fhir from "fhir/r4";
 
+/**
+ * Check that the resource dialog shows the resource type heading with the 24 px side
+ * padding and the 16 px top margin that every resource type shares.
+ *
+ * @param dialog - Contained resource dialog.
+ * @param resourceType - Expected heading text.
+ */
+async function expectResourceHeading(dialog: Locator, resourceType: string): Promise<void> {
+  const heading = dialog.getByRole('heading', {name: resourceType, exact: true});
+  await expect(heading).toBeVisible();
+  const contentBox = await dialog.locator('mat-dialog-content').boundingBox();
+  const headingBox = await heading.boundingBox();
+  expect(headingBox.x - contentBox.x).toBeCloseTo(24, 0);
+  expect(headingBox.y - contentBox.y).toBeCloseTo(16, 0);
+}
+
 test.describe('Contained resources table in form level page', () => {
   let mainPO: MainPO;
 
@@ -20,14 +36,36 @@ test.describe('Contained resources table in form level page', () => {
     );
 
     await PWUtils.clickButton(page, null, 'Add contained resource');
-    await page.getByRole('button', {name: 'Create a ValueSet…'}).click();
+    await page.getByRole('button', {name: 'Create ValueSet Resource...', exact: true}).click();
     const dialog = page.locator('mat-dialog-container');
     await dialog.waitFor({ state: 'visible', timeout: 10000 });
 
     await expect(dialog).toBeVisible();
+    // The heading and description align with the field labels.
+    const labelLeft = (await dialog.locator('label').filter({hasText: /^\s*Id\s*$/}).boundingBox())!.x;
+    expect((await dialog.getByRole('heading', {name: 'ValueSet', exact: true}).boundingBox())!.x).toBeCloseTo(labelLeft, 0);
+    expect((await dialog.getByText('Enter ValueSet resource fields.').boundingBox())!.x).toBeCloseTo(labelLeft, 0);
 
-    await dialog.getByLabel('Id', {exact: true}).fill('vs1');
-    await dialog.getByLabel('Title', {exact: true}).fill('A title');
+    const idInput = dialog.getByLabel('Id', {exact: true});
+    const save = dialog.getByRole('button', {name: 'Save and close'});
+    await expect(save).toBeDisabled();
+    await idInput.focus();
+    await idInput.press('Tab');
+    await expect(idInput).toHaveCSS('outline-color', 'rgb(255, 0, 0)');
+    const title = dialog.getByLabel('Title', {exact: true});
+    await title.press('Tab');
+    await expect(title).not.toHaveAttribute('aria-invalid', 'true');
+
+    const idErrors = idInput.locator('..').getByRole('alert');
+    await idInput.fill('1');
+    await expect(save).toBeEnabled();
+    await idInput.press('Backspace');
+    await expect(idErrors).toHaveText(['This field is required.']);
+    await expect(save).toBeDisabled();
+    await idInput.fill('vs1');
+    await expect(idErrors).toHaveCount(0);
+    await expect(save).toBeEnabled();
+    await title.fill('A title');
     const status = dialog.getByLabel('Status', {exact: true});
     await expect(status.getByRole('radio', {name: 'draft'})).toBeChecked(); // default
     await status.locator('label:has-text("active")').click();
@@ -55,6 +93,7 @@ test.describe('Contained resources table in form level page', () => {
     await expect(purposeField).toHaveJSProperty('tagName', 'TEXTAREA');
     await expect(descriptionField).toHaveAttribute('rows', '1');
     await expect(purposeField).toHaveAttribute('rows', '1');
+    await expect(descriptionField).toHaveClass(/\bpx-1\b/);
     await descriptionField.fill('A description\nwith a second line');
     await purposeField.fill('A purpose\nwith a second line');
 
@@ -67,7 +106,7 @@ test.describe('Contained resources table in form level page', () => {
     await expect(PWUtils.getTableCell(containedTable, 1, 2)).toHaveText('vs1');
     await expect(PWUtils.getTableCell(containedTable, 1, 3)).toHaveText('A title');
     await expect(PWUtils.getTableCell(containedTable, 1, 4)).toHaveText('R5');
-    await expect(PWUtils.getTableCell(containedTable, 1, 5)).toHaveText('active');
+    await expect(containedTable.locator('thead th').filter({hasText: 'Status'})).toHaveCount(0);
 
     const json = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
 
@@ -119,7 +158,7 @@ test.describe(() => {
 
   test('should import questionnaire with contained value set', async({page}) => {
     expect(await flContainedTable.locator('tbody > tr').count()).toBe(3);
-    const editCell = PWUtils.getTableCell(flContainedTable, 2, 6).locator(editLoc);
+    const editCell = PWUtils.getTableCell(flContainedTable, 2, 5).locator(editLoc);
     await expect(editCell).toBeDefined();
     await expect(editCell).toBeVisible();
     await expect(editCell).toBeEnabled();
@@ -171,6 +210,24 @@ test.describe(() => {
     expect(json.contained).toStrictEqual(fileJson.contained);
   });
 
+  test('aligns the headings, labels and values of the ValueSet and Binary dialogs', async({page}) => {
+    const dialog = page.getByRole('dialog', {name: 'Contained Resource'});
+    await PWUtils.getTableCell(flContainedTable, 1, 5).locator(editLoc).click();
+    await expectResourceHeading(dialog, 'ValueSet');
+    const valueSetLabelBox = await dialog.locator('label').filter({hasText: /^\s*Id\s*$/}).boundingBox();
+    const valueSetInputBox = await dialog.getByLabel('Id', {exact: true}).boundingBox();
+    await dialog.getByRole('button', {name: 'Discard changes'}).click();
+    await expect(dialog).toBeHidden();
+
+    await PWUtils.getTableCell(flContainedTable, 3, 5)
+      .getByRole('button', {name: 'Edit contained binary resource'}).click();
+    await expectResourceHeading(dialog, 'Binary');
+    const binaryLabelBox = await dialog.locator('dt').filter({hasText: /^\s*Id\s*$/}).boundingBox();
+    const binaryValueBox = await dialog.locator('.binary-id').boundingBox();
+    expect(binaryLabelBox.x).toBeCloseTo(valueSetLabelBox.x, 0);
+    expect(binaryValueBox.x).toBeCloseTo(valueSetInputBox.x, 0);
+  });
+
   test('should confirm discarding changes in a dialog with a header', async({page}) => {
     await flContainedTable.locator(editLoc).first().click();
     const dialog = page.locator('lfb-resource-dlg');
@@ -191,8 +248,39 @@ test.describe(() => {
     expect(json.contained).toStrictEqual(fileJson.contained);
   });
 
+  test('removes a cleared field and keeps the other fields when a ValueSet is saved', async({page}) => {
+    const dialog = page.getByRole('dialog', {name: 'Contained Resource'});
+    await PWUtils.getTableCell(flContainedTable, 2, 5).locator(editLoc).click();
+    await expect(dialog.getByLabel('Id', {exact: true})).toHaveValue('vs2');
+    await dialog.getByRole('button', {name: 'Advanced fields'}).click();
+    const description = dialog.getByLabel('Description', {exact: true});
+    await expect(description).toHaveValue('Some description2\nwith a second line');
+    await description.fill('');
+    await dialog.getByRole('button', {name: 'Save and close'}).click();
+    await expect(dialog).toHaveCount(0);
+
+    const contained = (await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).contained;
+    const {description: _description, ...expected} = fileJson.contained[1];
+    expect(contained[1]).not.toHaveProperty('description');
+    expect(contained[1]).toMatchObject(expected);
+    expect([contained[0], contained[2]]).toStrictEqual([fileJson.contained[0], fileJson.contained[2]]);
+  });
+
+  test('returns the focus to the edit button of the row after a ValueSet is saved', async({page}) => {
+    const editButton = PWUtils.getTableCell(flContainedTable, 2, 5).locator(editLoc);
+    await editButton.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', {name: 'Contained Resource'});
+    await dialog.getByLabel('Title', {exact: true}).fill('Changed title');
+    await dialog.getByRole('button', {name: 'Save and close'}).click();
+    await expect(dialog).toHaveCount(0);
+
+    await expect(editButton).toBeFocused();
+    expect((await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5')).contained[1].title).toBe('Changed title');
+  });
+
   test('should validate resource.id', async({page}) => {
-    const editCell = PWUtils.getTableCell(flContainedTable, 2, 6).locator(editLoc);
+    const editCell = PWUtils.getTableCell(flContainedTable, 2, 5).locator(editLoc);
     await expect(editCell).toBeVisible();
     await expect(editCell).toBeEnabled();
     await editCell.scrollIntoViewIfNeeded()
@@ -205,29 +293,48 @@ test.describe(() => {
 
     const idInput = dialog.getByLabel('Id', { exact: true });
     await expect(idInput).toBeVisible();
+    const save = dialog.getByRole('button', {name: 'Save and close'});
+    await expect(save).toBeEnabled();
+    await expect(idInput).toHaveCSS('padding-left', '4px');
+    await expect(idInput).toHaveCSS('padding-right', '4px');
     const idParent = idInput.locator('..');
+    const idErrors = idParent.getByRole('alert');
     await expect(idParent.filter({hasNot: page.locator('small.text-danger')})).toBeVisible();
     await expect(idInput).toHaveValue('vs2');
     await idInput.clear();
-    await expect(idParent.filter({has: page.getByText('This field is required.')})).toBeVisible();
+    await expect(idErrors).toHaveText(['This field is required.']);
+    await expect(save).toBeDisabled();
 
     await idInput.fill('vs1'); // Duplicate id
-    await expect(idParent.filter({has: page.getByText('Id must be unique.')})).toBeVisible();
+    await expect(idErrors).toHaveText(['Id must be unique.']);
+    await idInput.press('Tab');
+    await expect(idInput).toHaveCSS('outline-style', 'solid');
+    await expect(idInput).toHaveCSS('outline-color', 'rgb(255, 0, 0)');
+    await expect(save).toBeDisabled();
     await idInput.fill('#'); // Invalid id
     await expect(idParent.filter({
       has: page.getByText('Only alphanumeric, hyphen and period characters are allowed in this field.')
     })).toBeVisible();
 
-    await dialog.getByRole('button', {name: 'Save and close'}).click();
-    const alertDialog = page.getByRole('dialog', {name: 'Fix errors'});
-    await expect(alertDialog).toBeVisible();
-    await expect(alertDialog.getByText(/There are errors in the form./)).toBeVisible();
-    await alertDialog.getByRole('button', {name: 'OK'}).click();
-    await expect(alertDialog).not.toBeVisible();
+    await expect(save).toBeDisabled();
 
     await idInput.clear();
     await idInput.fill('vs2-modified'); // Valid id
-    await dialog.getByRole('button', {name: 'Save and close'}).click();
+    await idInput.press('Tab');
+    await expect(idInput).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(idInput).not.toHaveCSS('outline-style', 'solid');
+    await expect(save).toBeEnabled();
+
+    const code = PWUtils.getTableCellInput(PWUtils.getTableByFieldLabel(dialog, 'Contains'), 1, 2);
+    await expect(code).toHaveClass(/\bpx-1\b/);
+    await code.fill('invalid ');
+    await code.press('Tab');
+    await expect(code).toHaveCSS('outline-style', 'solid');
+    await expect(code).toHaveCSS('outline-color', 'rgb(255, 0, 0)');
+    await expect(save).toBeDisabled();
+    await code.fill('code21');
+    await expect(save).toBeEnabled();
+    await save.click();
     await expect(dialog).not.toBeVisible();
     await expect(flContainedTable.locator('tbody > tr')).toHaveCount(3);
     await expect(PWUtils.getTableCell(flContainedTable, 2, 2)).toHaveText('vs2-modified');
@@ -262,8 +369,8 @@ test.describe('Contained resource local-file import', () => {
     const buttonCenter = openButtonBox.x + openButtonBox.width / 2;
     const menuCenter = addMenuBox.x + addMenuBox.width / 2;
     expect(Math.abs(buttonCenter - menuCenter)).toBeLessThanOrEqual(1);
-    await expect(page.getByRole('button', {name: 'Import from a FHIR server…'})).toBeEnabled();
-    await page.getByRole('button', {name: 'Upload from a local file…'}).click();
+    await expect(page.getByRole('button', {name: 'Import any FHIR Resource from a FHIR server...', exact: true})).toBeEnabled();
+    await page.getByRole('button', {name: 'Upload any FHIR Resource from a local file...', exact: true}).click();
     const chooser = await chooserPromise;
     await chooser.setFiles('tests/fixtures/contained-patient-r4.json');
 
@@ -275,6 +382,7 @@ test.describe('Contained resource local-file import', () => {
     await expect(viewButton.locator('svg[data-icon="eye"]')).toBeVisible();
     await viewButton.click();
     const resourceDialog = page.getByRole('dialog', {name: 'Contained Resource'});
+    await expectResourceHeading(resourceDialog, 'Patient');
     await expect(resourceDialog).toContainText('"resourceType": "Patient"');
     await expect(resourceDialog).not.toContainText('__$fhirVersionInfo');
     await resourceDialog.getByRole('button', {name: 'Close', exact: true}).last().click();
@@ -313,7 +421,7 @@ test.describe('Contained resource local-file import', () => {
     );
     const chooserPromise = page.waitForEvent('filechooser');
     await page.getByRole('button', {name: 'Add contained resource'}).click();
-    await page.getByRole('button', {name: 'Upload from a local file…'}).click();
+    await page.getByRole('button', {name: 'Upload any FHIR Resource from a local file...', exact: true}).click();
     const chooser = await chooserPromise;
     await chooser.setFiles({
       name: 'numeric-id-patient.json',
@@ -336,7 +444,7 @@ test.describe('Contained resource local-file import', () => {
   async function uploadResource(page: Page, resource: object): Promise<void> {
     const chooserPromise = page.waitForEvent('filechooser');
     await page.getByRole('button', {name: 'Add contained resource'}).click();
-    await page.getByRole('button', {name: 'Upload from a local file…'}).click();
+    await page.getByRole('button', {name: 'Upload any FHIR Resource from a local file...', exact: true}).click();
     await (await chooserPromise).setFiles({
       name: 'resource.json',
       mimeType: 'application/json',
@@ -417,9 +525,9 @@ test.describe('Contained resource versions in an imported Questionnaire', () => 
   test('keeps the imported version after a form-level edit', async ({page}) => {
     const titleField = page.locator('lfb-form-fields').getByLabel('Title', {exact: true});
     await titleField.fill('Edited title');
-    await PWUtils.waitUntilLocalStorageItemIsUpdated(page, 'fhirQuestionnaire', 'Edited title');
+    await PWUtils.waitUntilAutoSavedItemIsUpdated(page, 'fhirQuestionnaire', 'Edited title');
 
-    const records = await page.evaluate(() => JSON.parse(window.localStorage.getItem('containedResourceVersions')));
+    const records = await PWUtils.getAutoSavedItem(page, 'containedResourceVersions');
     expect(records).toEqual([{
       resourceType: 'Patient',
       id: 'patient-1',
@@ -472,7 +580,7 @@ test.describe('Contained ValueSet version compatibility', () => {
   test('does not warn about a ValueSet created in the editor', async ({page}) => {
     await PWUtils.clickButton(page, null, 'Advanced fields');
     await PWUtils.clickButton(page, null, 'Add contained resource');
-    await page.getByRole('button', {name: 'Create a ValueSet…'}).click();
+    await page.getByRole('button', {name: 'Create ValueSet Resource...', exact: true}).click();
     const dialog = page.locator('mat-dialog-container');
     await dialog.getByLabel('Id', {exact: true}).fill('vs1');
     const table = PWUtils.getTableByFieldLabel(dialog, 'Contains');
@@ -519,15 +627,15 @@ test.describe('Contained ValueSet version compatibility', () => {
 });
 
 test.describe('Contained resource import from a FHIR server', () => {
+  const readUrl = /\/baseR5\/Practitioner\/p2\?/;
+
   test.beforeEach(async ({page}) => {
     await page.goto('/');
     const mainPO = new MainPO(page);
     await mainPO.loadFLPage();
     await PWUtils.uploadFile(page, 'contained-example.json', false);
     await PWUtils.clickButton(page, null, 'Advanced fields');
-  });
 
-  test('selects a resource type and imports a normalized server resource', async ({page}) => {
     // A regular expression, because '*' in a URL glob does not match the '/' in
     // '_format=application/fhir+json'.
     await page.route(/\/baseR5\/metadata\?/, async (route) => {
@@ -548,6 +656,10 @@ test.describe('Contained resource import from a FHIR server', () => {
             resource: [{
               type: 'Practitioner',
               searchParam: [{name: 'name', type: 'string'}]
+            }, {
+              type: 'PractitionerRole'
+            }, {
+              type: 'Patient'
             }]
           }]
         }
@@ -573,7 +685,31 @@ test.describe('Contained resource import from a FHIR server', () => {
         }
       });
     });
-    await page.route(/\/baseR5\/Practitioner\/p2\?/, async (route) => {
+  });
+
+  /**
+   * Search the mock server for a Practitioner and leave the search results open.
+   * @param page - Form editor with advanced fields expanded.
+   * @returns The contained resource search dialog.
+   */
+  async function searchForPractitioner(page: Page): Promise<Locator> {
+    await page.getByRole('button', {name: 'Add contained resource'}).click();
+    await page.getByRole('button', {name: 'Import any FHIR Resource from a FHIR server...', exact: true}).click();
+    await PWUtils.clickDialogButton(page, {title: 'Choose a FHIR server'}, 'Continue');
+    const dialog = page.getByRole('dialog', {name: 'Import a contained resource'});
+    await dialog.getByLabel('Resource type').click();
+    await page.getByRole('option', {name: 'Practitioner', exact: true}).click();
+    await dialog.getByLabel('Search term').fill('Jane');
+    await dialog.getByRole('button', {name: 'Search', exact: true}).click();
+    await expect(dialog.getByRole('button', {name: /Jane Roe/})).toBeVisible();
+    return dialog;
+  }
+
+  test('selects a resource type and imports a normalized server resource', async ({page}) => {
+    let releaseRead: () => void;
+    const pendingRead = new Promise<void>(resolve => releaseRead = resolve);
+    await page.route(readUrl, async (route) => {
+      await pendingRead;
       await route.fulfill({
         status: 200,
         contentType: 'application/fhir+json',
@@ -591,14 +727,28 @@ test.describe('Contained resource import from a FHIR server', () => {
     });
 
     await page.getByRole('button', {name: 'Add contained resource'}).click();
-    await page.getByRole('button', {name: 'Import from a FHIR server…'}).click();
+    await page.getByRole('button', {name: 'Import any FHIR Resource from a FHIR server...', exact: true}).click();
     await PWUtils.clickDialogButton(page, {title: 'Choose a FHIR server'}, 'Continue');
 
     const searchDialog = page.getByRole('dialog', {name: 'Import a contained resource'});
     await expect(searchDialog).toBeVisible();
     const searchButton = searchDialog.getByRole('button', {name: 'Search'});
     await expect(searchButton).toBeDisabled();
-    await searchDialog.getByLabel('Resource type').fill('Practitioner');
+    const resourceTypeInput = searchDialog.getByLabel('Resource type');
+    const resourceTypeOptions = page.locator('ngb-typeahead-window').getByRole('option');
+    await resourceTypeInput.click();
+    await expect(resourceTypeOptions).toHaveText(['Patient', 'Practitioner', 'PractitionerRole']);
+    // The suggestions open below the input, aligned with its left edge.
+    const inputBox = await resourceTypeInput.boundingBox();
+    const popupBox = await page.locator('ngb-typeahead-window').boundingBox();
+    expect(Math.abs(popupBox.x - inputBox.x)).toBeLessThanOrEqual(1);
+    expect(popupBox.y).toBeGreaterThanOrEqual(inputBox.y + inputBox.height);
+    await resourceTypeInput.fill('pract');
+    await expect(resourceTypeOptions).toHaveText(['Practitioner', 'PractitionerRole']);
+    await expect(searchButton).toBeDisabled();
+    await resourceTypeOptions.filter({hasText: /^Practitioner$/}).click();
+    await expect(resourceTypeOptions).toHaveCount(0);
+    await expect(resourceTypeInput).toHaveValue('Practitioner');
     await expect(searchButton).toBeEnabled();
     const searchField = searchDialog.locator('#searchField1');
     await expect(searchField.locator('option')).toHaveText(['Any text field', 'name (string)']);
@@ -607,9 +757,31 @@ test.describe('Contained resource import from a FHIR server', () => {
     await searchButton.click();
     await searchDialog.getByRole('button', {name: /Jane Roe/}).click();
 
+    const widget = page.locator('lfb-contained');
+    const add = widget.locator('.array-add-button');
+    try {
+      await expect(searchDialog.getByRole('status')).toHaveText('Loading resource from FHIR server...');
+      await expect(searchDialog.locator('.spinner-border')).toBeVisible();
+      await expect(searchDialog.getByRole('button', {name: 'Cancel'})).toBeEnabled();
+      await expect(searchDialog.getByRole('button', {name: /Jane Roe/})).toBeDisabled();
+      await expect(searchButton).toBeDisabled();
+      await expect(resourceTypeInput).toBeDisabled();
+      await expect(searchField).toBeDisabled();
+      await expect(searchDialog.getByLabel('Search term')).toBeDisabled();
+      await expect(searchDialog.locator('#SelectFHIRServer1')).toBeDisabled();
+      await expect(widget.locator('[role="status"]')).toHaveText('Importing resource from FHIR server...');
+      await expect(add).toBeDisabled();
+      await expect(widget.locator('.array-remove-button').first()).toBeDisabled();
+    } finally {
+      releaseRead();
+    }
+    await expect(searchDialog).toHaveCount(0);
     const normalizationDialog = page.getByRole('dialog', {name: 'Normalize contained resource'});
     await expect(normalizationDialog).toContainText('meta.lastUpdated');
+    await expect(add).toBeDisabled();
     await normalizationDialog.getByRole('button', {name: 'Import resource'}).click();
+    await expect(add).toBeEnabled();
+    await expect(widget.getByRole('status')).toHaveCount(0);
 
     const containedTable = PWUtils.getTableByFieldLabel(
       page.locator('lfb-form-fields'),
@@ -630,6 +802,79 @@ test.describe('Contained resource import from a FHIR server', () => {
       name: [{family: 'Roe', given: ['Jane']}]
     });
   });
+
+  test('retries a failed read in place without repeating the search', async ({page}) => {
+    let reads = 0;
+    await page.route(readUrl, async route => {
+      if(++reads === 1) {
+        await route.fulfill({status: 503, contentType: 'text/plain', body: 'Server unavailable'});
+      } else {
+        await route.fulfill({contentType: 'application/fhir+json', json: {
+          resourceType: 'Practitioner', id: 'p2', active: true
+        }});
+      }
+    });
+    const dialog = await searchForPractitioner(page);
+    const row = dialog.getByRole('button', {name: /Jane Roe/});
+    await row.click();
+    await expect(dialog.getByRole('alert').filter({hasText: 'Unable to load Practitioner/p2'})).toBeVisible();
+    await expect(dialog.getByLabel('Search term')).toHaveValue('Jane');
+    await expect(row).toBeEnabled();
+    await expect(dialog.getByRole('status')).toHaveCount(0);
+    await expect(page.locator('lfb-contained tbody > tr')).toHaveCount(1);
+
+    await expect(dialog.getByRole('button', {name: 'Retry'})).toBeFocused();
+    await dialog.getByRole('button', {name: 'Retry'}).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('button', {name: 'Add contained resource'})).toBeEnabled();
+    expect(reads).toBe(2);
+    const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+    expect(questionnaire.contained.map(resource => resource.id)).toEqual(['p1', 'p2']);
+    expect(questionnaire.contained[1].name).toBeUndefined();
+  });
+
+  for(const action of ['Cancel', 'Escape', 'timeout']) {
+    test(`aborts a stalled contained resource read on ${action}`, async ({page}) => {
+      let releaseRead: () => void;
+      const pending = new Promise<void>(resolve => releaseRead = resolve);
+      await page.route(readUrl, async route => {
+        await pending;
+        await route.fulfill({contentType: 'application/fhir+json', json: {resourceType: 'Practitioner', id: 'p2'}});
+      });
+      if(action === 'timeout') {
+        await page.clock.install();
+      }
+      const dialog = await searchForPractitioner(page);
+      const requested = page.waitForRequest(readUrl);
+      await dialog.getByRole('button', {name: /Jane Roe/}).click();
+      const request = await requested;
+      try {
+        await expect(dialog.getByRole('status')).toContainText('Loading resource');
+        await expect(dialog.getByRole('button', {name: 'Cancel'})).toBeFocused();
+        if(action === 'timeout') {
+          await page.clock.fastForward(60000);
+          await expect(dialog.getByRole('alert').filter({hasText: '60 seconds'})).toBeVisible();
+          await expect(dialog.getByRole('button', {name: 'Retry'})).toBeEnabled();
+          await expect(dialog.getByRole('button', {name: /Jane Roe/})).toBeEnabled();
+          await expect.poll(() => request.failure()?.errorText).toBe('net::ERR_ABORTED');
+          await dialog.getByRole('button', {name: 'Close'}).click();
+        } else if(action === 'Escape') {
+          await page.keyboard.press('Escape');
+        } else {
+          await dialog.getByRole('button', {name: 'Cancel'}).click();
+        }
+        await expect(dialog).toHaveCount(0);
+        await expect.poll(() => request.failure()?.errorText).toBe('net::ERR_ABORTED');
+      } finally {
+        releaseRead();
+      }
+      await expect(page.getByRole('button', {name: 'Add contained resource'})).toBeEnabled();
+      await expect(page.locator('lfb-contained .array-remove-button').first()).toBeEnabled();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      const questionnaire = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
+      expect(questionnaire.contained.map(resource => resource.id)).toEqual(['p1']);
+    });
+  }
 
   test('restores the questionnaire server after choosing another server for an import', async ({page}) => {
     const r5Endpoint = 'https://lforms-fhir.nlm.nih.gov/baseR5';
@@ -654,7 +899,7 @@ test.describe('Contained resource import from a FHIR server', () => {
     /** Open the server dialog of the contained-resource import. */
     async function openServerDialog(): Promise<void> {
       await page.getByRole('button', {name: 'Add contained resource'}).click();
-      await page.getByRole('button', {name: 'Import from a FHIR server…'}).click();
+      await page.getByRole('button', {name: 'Import any FHIR Resource from a FHIR server...', exact: true}).click();
       await expect(serverDialog).toBeVisible();
     }
 

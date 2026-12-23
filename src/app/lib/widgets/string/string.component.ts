@@ -49,6 +49,7 @@ type StringSuggestion = string | {value: string; label?: string};
   `]
 })
 export class StringComponent extends LfbControlWidgetComponent implements OnInit, OnDestroy {
+  isValueSetInput = false;
   @ViewChild('inputEl') inputElRef!: ElementRef;
   @ViewChild('suggestionTypeahead') suggestionTypeahead?: NgbTypeahead;
   showTooltip = false;
@@ -69,9 +70,15 @@ export class StringComponent extends LfbControlWidgetComponent implements OnInit
    */
   ngOnInit() {
     super.ngOnInit();
+    this.isValueSetInput = this.formProperty.root?.schema.formLayout?.targetPage === 'valueSetResource';
     this.subscribeToErrors();
     this.initEnableWhenAnswerOptions();
     this.controlClasses = this.controlClasses || '';
+  }
+
+  /** Whether this ValueSet field has an error the user can correct. Omitted optional values are valid. */
+  get invalidValueSetInput(): boolean {
+    return this.isValueSetInput && !!this.errors?.length && (!!this.formProperty.value || this.isRequired);
   }
 
   /**

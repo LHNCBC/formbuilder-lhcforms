@@ -209,6 +209,10 @@ keeps the editor and host session open without sending a `closed` message.
 Choosing `Export anyway` sends `closed` with the restriction values preserved.
 This applies to both a separate window and an embedded iframe.
 
+The same applies when contained resources may be incompatible with the
+requested `fhirVersion`, e.g. a resource imported from another FHIR version, or
+when a contained Binary has different values in `content` and `data`.
+
 Automatic `updateQuestionnaire` messages carry drafts, which may contain invalid
 restrictions, without prompting. Closing or reloading the browser window also
 does not show the restriction confirmation.

@@ -4,7 +4,7 @@
 import {DOCUMENT, inject, Injectable, SimpleChange} from '@angular/core';
 import {TreeModel, TreeNode} from '@bugsplat/angular-tree-component';
 import fhir from 'fhir/r4';
-import {NgbModal} from '@ng-bootstrap/ng-bootstrap';
+import {NgbModal, NgbModalRef} from '@ng-bootstrap/ng-bootstrap';
 import {MessageDlgComponent, MessageDlgOptions, MessageType} from '../lib/widgets/message-dlg/message-dlg.component';
 import {Observable, Subject, firstValueFrom} from 'rxjs';
 import {HttpClient, HttpErrorResponse} from '@angular/common/http';
@@ -27,6 +27,7 @@ import {
   ContainedResourceService,
   ContainedResourceVersionRecord
 } from './contained-resource.service';
+import {AutosaveStorageService} from './autosave-storage.service';
 
 declare var LForms: any;
 
@@ -102,7 +103,10 @@ export class FormService {
     binary: true
   }
 
-  localStorageError: Error = null;
+  // Whether the user was warned that autosave failed; see reportAutoSaveError().
+  private autoSaveErrorReported = false;
+  // Whether the user was warned that no browser storage is accessible; see reportStorageUnavailable().
+  private storageUnavailableReported = false;
   treeModel: TreeModel;
   itemSchema: any = {properties: {}};
   flSchema: any = {properties: {}};
@@ -171,8 +175,23 @@ export class FormService {
   };
   private importService = inject(ImportQuestionnaireService);
   private containedResourceService = inject(ContainedResourceService);
+  private autosaveStorage = inject(AutosaveStorageService);
 
+  /**
+   * Disable the autosave unload confirmation when a window-open host receives the changes.
+   * A prompt that lets the user stay could otherwise follow a "closed" notification.
+   */
   constructor() {
+    this.autosaveStorage.isUnloadGuardEnabled = () => !this.hasWindowOpenerHost();
+  }
+
+  /**
+   * Check whether a window-open host page receives the changes of the form.
+   *
+   * @returns True when the form builder was opened by a host page that is still available.
+   */
+  private hasWindowOpenerHost(): boolean {
+    return !!(this.windowOpenerOrigin && this.getHostWindow());
   }
 
   /**
@@ -797,6 +816,15 @@ export class FormService {
    */
   getWindowOpenerNotificationError(): string {
     return this.windowOpenerNotificationError;
+  }
+
+  /**
+   * FHIR version of the questionnaires sent to the application using the window-open API.
+   *
+   * @returns The requested version, or R4 if none was requested.
+   */
+  get windowOpenerFhirVersion(): FHIR_VERSION_TYPE {
+    return this._windowOpenerFhirVersion;
   }
 
   /**
@@ -1578,14 +1606,17 @@ export class FormService {
    * @param title - Title of dialog
    * @param message - Message to display
    * @param type - INFO | WARNING | DANGER
+   * @param options - Optional button and message settings.
+   * @returns The modal reference for callers that own the message lifetime.
    */
-  showMessage(title: string, message: string, type: MessageType = MessageType.INFO, options?: MessageDlgOptions) {
+  showMessage(title: string, message: string, type: MessageType = MessageType.INFO, options?: MessageDlgOptions): NgbModalRef {
     options = options || {};
     options.title = title || options.title;
     options.message = message || options.message;
     options.type = type || options.type;
     const modalRef = this.modalService.open(MessageDlgComponent, {scrollable: true});
     modalRef.componentInstance.options = options;
+    return modalRef;
   }
 
 
@@ -1628,7 +1659,8 @@ export class FormService {
    * Contained resources are not converted, so each one that is not yet annotated is
    * annotated with its FHIR version, using the version of the input Questionnaire as the
    * fallback. The version must be detected before conversion, because the converted
-   * Questionnaire carries an R5 profile.
+   * Questionnaire carries an R5 profile. The exception is Binary, whose STU3 content field
+   * is moved to Binary.data; see ContainedResourceService.convertContainedBinaries().
    *
    * @param fhirQ - A given questionnaire. Could be STU3, R4, R5 etc.
    * @returns An R5 questionnaire copy with annotated contained resources, ready for import processing.
@@ -1653,15 +1685,18 @@ export class FormService {
       ret = Util.convertQuestionnaire(ret, 'R5');
     }
     ret = AttachmentUtil.normalizeQuestionnaireAttachments(ret, 'R5');
+    ret = this.containedResourceService.convertContainedBinaries(ret, 'R5');
     this.containedResourceService.annotateContainedResources(ret, fhirVersion);
     return ret;
   }
 
   /**
    * Convert from R5, which is default internal format, to other formats such as STU3.
+   * Contained Binary resources use Binary.content in STU3.
    *
    * @param fhirQ - Given questionnaire.
    * @param version -  desired format, such as STU3
+   * @returns The converted questionnaire. The given questionnaire is not changed.
    */
   convertFromR5(fhirQ: fhir.Questionnaire, version: string): fhir.Questionnaire {
     let ret = fhirQ;
@@ -1673,6 +1708,7 @@ export class FormService {
         throw new Error(compatibilityError);
       }
       ret = Util.convertQuestionnaire(fhirQ, version);
+      ret = this.containedResourceService.convertContainedBinaries(ret, version);
       AttachmentUtil.normalizeQuestionnaireAttachments(ret, version);
       if(version === 'R4' || version === 'STU3') {
         ret = Util.removeInvalidChoiceLayoutExtensions(ret, version);
@@ -1717,16 +1753,17 @@ export class FormService {
 
   /**
    * Save Questionnaire editor state with inactive restrictions and numeric input origin,
-   * storing contained-resource version records separately from the Questionnaire JSON.
-   * Send the external representation, with inactive restrictions omitted, to the window opener.
+   * storing contained-resource version records separately from the Questionnaire JSON,
+   * together in one transaction. Send the external representation, with inactive
+   * restrictions omitted, to the window opener.
    * @param fhirQ - Questionnaire, possibly including internal fields.
    * @param hostQuestionnaire - External output with inactive restrictions omitted.
    */
   autoSaveForm(fhirQ: fhir.Questionnaire, hostQuestionnaire = Util.convertToQuestionnaireJSON(fhirQ)) {
-    const versionRecords = this.containedResourceService.getVersionRecords(fhirQ);
-    const savedQuestionnaire = Util.convertToQuestionnaireJSON(fhirQ, true);
-    this.autoSave('fhirQuestionnaire', savedQuestionnaire);
-    this.autoSave('containedResourceVersions', versionRecords);
+    this.autoSaveItems({
+      fhirQuestionnaire: Util.convertToQuestionnaireJSON(fhirQ, true),
+      containedResourceVersions: this.containedResourceService.getVersionRecords(fhirQ)
+    });
     this.notifyWindowOpener({type: 'updateQuestionnaire', questionnaire: hostQuestionnaire});
   }
 
@@ -1753,6 +1790,12 @@ export class FormService {
       // Return the data in the requested format
       if(data.questionnaire) {
         try {
+          if(this._windowOpenerFhirVersion === 'STU3') {
+            const warning = this.containedResourceService.getMissingStu3BinaryContentWarning(data.questionnaire.contained);
+            if(warning) {
+              throw new Error(warning);
+            }
+          }
           data.questionnaire = this.convertFromR5(
             data.questionnaire,
             this._windowOpenerFhirVersion
@@ -1785,10 +1828,14 @@ export class FormService {
    * its contained resources. Resources without a matching record, e.g. in forms autosaved
    * before records were stored, are annotated from their own evidence only. The autosaved
    * Questionnaire is always R5, so its version says nothing about the resources' source.
+   * The content of a contained STU3 Binary, autosaved before Binary content was converted,
+   * is moved to Binary.data.
    * @returns The stored questionnaire, or null if none is stored.
    */
   autoLoadForm(): fhir.Questionnaire {
-    const questionnaire = this.autoLoad('fhirQuestionnaire') as fhir.Questionnaire;
+    const questionnaire = this.containedResourceService.convertContainedBinaries(
+      this.autoLoad('fhirQuestionnaire') as fhir.Questionnaire, 'R5'
+    );
     const records = this.autoLoad('containedResourceVersions') as ContainedResourceVersionRecord[];
     this.containedResourceService.applyVersionRecords(questionnaire, records);
     this.containedResourceService.annotateContainedResources(questionnaire);
@@ -1797,96 +1844,126 @@ export class FormService {
 
 
   /**
-   * Store key, value to local storage. Checks the availability of storage before saving.
-   * @param key - Key for storage.
-   * @param value - Object or string to store.
+   * Store an item of the autosaved form (see AutosaveStorageService).
+   * @param key - Key of the item.
+   * @param value - Object or string to store. A falsy value removes the item.
    */
   autoSave(key: string, value: any) {
-    if(this._storageAvailable('localStorage')) {
-      if(value) {
-        if(key !== 'state' && value) {
-          // Non-state are objects
-          localStorage.setItem(key, JSON.stringify(value));
-        }
-        else {
-          // State is a string type.
-          localStorage.setItem(key, value);
-        }
-      }
-      else {
-        localStorage.removeItem(key);
-      }
-    }
-    else {
-      console.error('Local storage not available!');
-    }
+    this.autoSaveItems({[key]: value});
   }
 
 
   /**
-   * Retrieve an item from local storage
-   * @param key - Key of the item to retrieve
+   * Store items of the autosaved form together, in one transaction. They are written in the
+   * background; until then, autoLoad() returns the new values.
+   * If a write fails, the last committed draft remains available for recovery.
+   * The user is warned once until a later save of the questionnaire succeeds.
+   * If no browser storage is accessible, nothing is stored, and the user is warned once
+   * (see reportStorageUnavailable()).
+   * @param items - Objects or strings to store, by key. A falsy value removes the item.
+   */
+  autoSaveItems(items: {[key: string]: any}) {
+    if(this.autosaveStorage.backend === 'none') {
+      this.reportStorageUnavailable();
+      return;
+    }
+    const changes: {[key: string]: any} = {};
+    Object.entries(items).forEach(([key, value]) => changes[key] = value || null);
+    this.autosaveStorage.setItems(changes).then(() => {
+      if('fhirQuestionnaire' in changes) {
+        this.autoSaveErrorReported = false;
+      }
+    }, (error) => this.reportAutoSaveError(Object.keys(changes), error));
+  }
+
+
+  /**
+   * Warn the user that the form could not be autosaved, once until a later autosave of the
+   * questionnaire succeeds.
+   * @param keys - Keys of the items that could not be stored.
+   * @param error - Error reported by the storage.
+   */
+  private reportAutoSaveError(keys: string[], error: unknown): void {
+    console.error(`Unable to autosave ${keys.map((key) => `"${key}"`).join(', ')} in browser storage.`, error);
+    if(this.autoSaveErrorReported) {
+      return;
+    }
+    this.autoSaveErrorReported = true;
+    const quotaExceeded = error instanceof DOMException &&
+      (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+        error.code === 22 || error.code === 1014);
+    const reason = quotaExceeded
+      ? 'The form is too large for the browser\'s storage, for example because of large contained binary files.'
+      : `The browser's storage reported an error: ${
+        this.containedResourceService.escapeHtml(error instanceof Error ? error.message : String(error))}`;
+    this.showMessage(
+      'Form not saved automatically',
+      `<p>${reason}</p><p>The last successfully autosaved draft, if present, can still be restored. ` +
+      'Export the current form to save your latest changes.</p>',
+      MessageType.WARNING
+    );
+  }
+
+
+  /**
+   * Warn the user, once, that the form cannot be autosaved because no browser storage is
+   * accessible, e.g. when the browser blocks storage for the page. No warning is shown while
+   * a window-open host page receives the changes of the form.
+   */
+  private reportStorageUnavailable(): void {
+    if(this.storageUnavailableReported || this.hasWindowOpenerHost()) {
+      return;
+    }
+    this.storageUnavailableReported = true;
+    this.showMessage(
+      'Form not saved automatically',
+      '<p>The browser\'s storage is not accessible, for example because the browser blocks storage ' +
+      'for this page, so the form is not saved automatically and cannot be restored later.</p>' +
+      '<p>Export the current form to save your changes.</p>',
+      MessageType.WARNING
+    );
+  }
+
+
+  /**
+   * Retrieve an item of the autosaved form.
+   * @param key - Key of the item to retrieve.
+   * @returns A copy of the item, or null if it is not stored.
    */
   autoLoad(key: string): any {
-    let ret: any = null;
-    if(this._storageAvailable('localStorage')) {
-      const str = localStorage.getItem(key);
-      if(str) {
-        if(key !== 'state') {
-          ret = JSON.parse(str);
-        }
-        else {
-          ret = str;
-        }
-      }
-    }
-    else {
-      console.error('Local storage not available!');
-    }
-    return ret;
+    return this.autosaveStorage.get(key);
   }
 
 
   /**
-   * Test the storage for availability
-   * @param type - localStorage | sessionStorage
-   * @return boolean
-   */
-  _storageAvailable(type: 'localStorage' | 'sessionStorage'): boolean {
-    let storage: any;
-    try {
-      storage = window[type];
-      const x = '__storage_test__';
-      storage.setItem(x, x);
-      storage.removeItem(x);
-      this.localStorageError = null;
-      return true;
-    }
-    catch(e) {
-      this.localStorageError = e;
-      return e instanceof DOMException && (
-          // everything except Firefox
-        e.code === 22 ||
-        // Firefox
-        e.code === 1014 ||
-        // test name field too, because code might not be present
-        // everything except Firefox
-        e.name === 'QuotaExceededError' ||
-        // Firefox
-        e.name === 'NS_ERROR_DOM_QUOTA_REACHED') &&
-        // acknowledge QuotaExceededError only if there's something already stored
-        (storage && storage.length !== 0);
-    }
-  }
-
-
-  /**
-   * Check if a questionnaire is saved in local storage.
+   * Check if a questionnaire is autosaved.
    *
-   * @returns True if a questionnaire is saved, false otherwise, including when local storage is not accessible.
+   * @returns True if a questionnaire is saved, false otherwise, including when browser storage is not accessible.
    */
   isAutoSaved(): boolean {
-    return !!this.getStorageItem('localStorage', 'fhirQuestionnaire');
+    return !!this.autosaveStorage.get('fhirQuestionnaire');
+  }
+
+
+  /**
+   * Get a number that changes whenever the autosaved items change, so that values derived
+   * from them, e.g. isAutoSaved(), can be cached.
+   *
+   * @returns Revision of the autosaved items.
+   */
+  get autoSaveRevision(): number {
+    return this.autosaveStorage.revision;
+  }
+
+
+  /**
+   * Reload the autosaved items, after the pending autosaves, e.g. to restore a form autosaved
+   * by another tab of the app.
+   *
+   * @returns Promise resolved when the items are reloaded.
+   */
+  reloadAutoSaved(): Promise<void> {
+    return this.autosaveStorage.reload();
   }
 
   /**

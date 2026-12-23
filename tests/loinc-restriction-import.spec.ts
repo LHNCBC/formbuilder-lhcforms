@@ -29,10 +29,14 @@ test.describe('LOINC restriction import review', () => {
     const saved = {resourceType: 'Questionnaire', status: 'draft', title: 'Keep saved work', item: [
       {linkId: 'previous', text: 'Previous question', type: 'string'}
     ]};
-    await page.evaluate(questionnaire => {
-      localStorage.setItem('fhirQuestionnaire', JSON.stringify(questionnaire));
-      localStorage.setItem('state', 'item-editor');
-    }, saved);
+    // loadHomePage() deletes the autosave database; reload, so that the app creates it again.
+    await page.reload();
+    await new MainPO(page).assertLFormsLoaded();
+    await PWUtils.setAutoSavedItems(page, {fhirQuestionnaire: saved, state: 'item-editor'});
+    // Reload, so that the app loads the saved work.
+    await page.reload();
+    await new MainPO(page).assertLFormsLoaded();
+    await expect(page.getByLabel('Would you like to start from where you left off before?')).toBeVisible();
 
     await selectLoincForm(page);
     await expect(page.locator('#starting_header')).toBeVisible();
@@ -42,8 +46,8 @@ test.describe('LOINC restriction import review', () => {
     await expect(review(page)).toHaveCount(0);
     await expect(page.locator('#starting_header')).toBeVisible();
     await expect(page.locator('lfb-form-fields, lfb-item-component')).toHaveCount(0);
-    expect(await page.evaluate(() => localStorage.getItem('fhirQuestionnaire'))).toBe(JSON.stringify(saved));
-    expect(await page.evaluate(() => localStorage.getItem('state'))).toBe('item-editor');
+    expect(await PWUtils.getAutoSavedItem(page, 'fhirQuestionnaire')).toEqual(saved);
+    expect(await PWUtils.getAutoSavedItem(page, 'state')).toBe('item-editor');
   });
 
   test('should open the form editor only after continuing restriction review and retain both bounds', async ({page}) => {

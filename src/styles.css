@@ -107,7 +107,9 @@ fa-icon > svg.svg-inline--fa {
   margin-right: 5px;
 }
 
-input.invalid {
+input.invalid,
+lfb-resource-dlg .form-control.ng-touched[aria-invalid="true"],
+lfb-resource-dlg .binary-id-input.is-invalid {
   outline: 2px solid red;
 }
 

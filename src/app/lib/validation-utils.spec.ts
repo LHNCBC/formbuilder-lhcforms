@@ -26,6 +26,9 @@ describe('validation-utils', () => {
   });
 
   describe('mapWidgetErrors', () => {
+    const emptyId = {code: 'PATTERN', message: 'Invalid id', params: ['^[A-Za-z0-9.-]{1,64}$', '']};
+    const missingId = {code: 'OBJECT_MISSING_REQUIRED_PROPERTY', message: 'Missing required property: id', params: ['id']};
+
     it('deduplicates by code and maps empty error', () => {
       const errors = [
         { code: 'REQUIRED', message: 'required 1', params: [null, ''] },
@@ -39,6 +42,24 @@ describe('validation-utils', () => {
       expect(mapped?.length).toBe(1);
       expect(mapped?.[0].code).toBe('EMPTY_ERROR');
       expect(mapped?.[0].modifiedMessage).toBe('This field is required.');
+    });
+
+    it('shows one required message for an empty field and its missing property in either order', () => {
+      for (const errors of [[emptyId, missingId], [missingId, emptyId]]) {
+        const mapped = mapWidgetErrors(errors, DEFAULT_WIDGET_MODIFIED_MESSAGES, {showEmptyError: true});
+
+        expect(mapped).toEqual([{
+          code: 'EMPTY_ERROR',
+          originalMessage: errors[0].message,
+          modifiedMessage: 'This field is required.'
+        }]);
+      }
+    });
+
+    it('keeps the schema error codes when empty-field messages are disabled', () => {
+      const mapped = mapWidgetErrors([emptyId, missingId], DEFAULT_WIDGET_MODIFIED_MESSAGES, {showEmptyError: false});
+
+      expect(mapped?.map(error => error.code)).toEqual(['PATTERN', 'OBJECT_MISSING_REQUIRED_PROPERTY']);
     });
 
     it('applies filter callback', () => {

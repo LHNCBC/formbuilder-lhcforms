@@ -50,6 +50,8 @@
           } @else {
             <input #inputEl [attr.name]="name" [readonly]="(schema.widget.id!=='color') && (schema.readOnly || schema.widget?.readOnly)"
                class="form-control form-control-sm"
+               [class.px-1]="isValueSetInput"
+               [attr.aria-invalid]="invalidValueSetInput || null"
                [ngClass]="controlClasses"
                [attr.type]="!schema.widget.id || schema.widget.id === 'string' ? 'text' : schema.widget.id"
                [attr.id]="id+_id" [formControl]="control" [attr.placeholder]="schema.placeholder"

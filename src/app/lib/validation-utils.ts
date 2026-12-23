@@ -69,6 +69,14 @@ export function getModifiedErrorForPatternMismatch(pattern: string, modifiedMess
   return messageObj ? messageObj.message : null;
 }
 
+/**
+ * Map validation errors for one widget, keeping the first message for each displayed error code.
+ *
+ * @param errors - Field and parent schema errors reported for the widget.
+ * @param modifiedMessages - Message overrides for validation codes and patterns.
+ * @param options - Error filter and whether to show a required message for empty values.
+ * @returns The messages to display, or null if no errors remain.
+ */
 export function mapWidgetErrors(
   errors: any[] | null | undefined,
   modifiedMessages: ModifiedMessages,
@@ -78,33 +86,33 @@ export function mapWidgetErrors(
     return null;
   }
 
-  const errorsObj: Record<string, any> = {};
-  errors.reduce((acc, error) => {
-    if ((!options.errorFilter || options.errorFilter(error)) && !acc[error.code]) {
-      acc[error.code] = error;
+  const mappedErrors = new Map<string, WidgetValidationError>();
+  for (const error of errors) {
+    if (options.errorFilter && !options.errorFilter(error)) {
+      continue;
     }
-    return acc;
-  }, errorsObj);
 
-  const filteredErrors = Object.values(errorsObj);
-  if (!filteredErrors.length) {
-    return null;
+    // Clearing a field can fail its pattern and leave a required property missing from the parent.
+    const value = error.params?.[1];
+    const isEmptyError = options.showEmptyError && (error.code === 'OBJECT_MISSING_REQUIRED_PROPERTY'
+      || (typeof value === 'string' && !value.trim()));
+    const code = isEmptyError ? 'EMPTY_ERROR' : error.code;
+    if (mappedErrors.has(code)) {
+      continue;
+    }
+
+    let modifiedMessage: string | null;
+    if (isEmptyError) {
+      modifiedMessage = 'This field is required.';
+    } else if (code === 'PATTERN') {
+      modifiedMessage = getModifiedErrorForPatternMismatch(error.params?.[0], modifiedMessages);
+    } else {
+      modifiedMessage = modifiedMessages[code] as string | null;
+    }
+    mappedErrors.set(code, {code, originalMessage: error.message, modifiedMessage});
   }
 
-  return filteredErrors.map((e: any) => {
-    const ret: WidgetValidationError = { code: e.code, originalMessage: e.message, modifiedMessage: null };
-    const errorValue = e.params?.[1];
-    if (typeof errorValue === 'string' && !errorValue.trim() && options.showEmptyError) {
-      ret.code = 'EMPTY_ERROR';
-      ret.modifiedMessage = 'This field is required.';
-    } else {
-      const modifiedMessage = e.code === 'PATTERN'
-        ? getModifiedErrorForPatternMismatch(e.params?.[0], modifiedMessages)
-        : (modifiedMessages[e.code] as string | null);
-      ret.modifiedMessage = modifiedMessage;
-    }
-    return ret;
-  });
+  return mappedErrors.size ? Array.from(mappedErrors.values()) : null;
 }
 
 export function hasInvalidParentTd(inputEl: HTMLElement): boolean {

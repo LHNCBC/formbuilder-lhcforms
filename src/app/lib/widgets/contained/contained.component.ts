@@ -3,14 +3,14 @@ import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { TableAddMenuItem, TableComponent } from '../table/table.component';
 import { FontAwesomeModule } from '@fortawesome/angular-fontawesome';
-import { NgbModal, NgbModule } from '@ng-bootstrap/ng-bootstrap';
+import { NgbModal, NgbModalRef, NgbModule } from '@ng-bootstrap/ng-bootstrap';
 import {ArrayProperty, SchemaFormModule} from '@lhncbc/ngx-schema-form';
 import { AppFormElementComponent } from '../form-element/form-element.component';
 import { LabelComponent } from '../label/label.component';
 import { TitleComponent } from '../title/title.component';
 import { BooleanControlledComponent } from '../boolean-controlled/boolean-controlled.component';
 import { ResourceDlgComponent, ResourceData } from '../resource-dlg/resource-dlg.component';
-import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import {MatTooltip} from "@angular/material/tooltip";
 import {IsDisabledPipe} from "../../pipes/is-disabled.pipe";
 import {MessageType} from '../message-dlg/message-dlg.component';
@@ -26,47 +26,11 @@ import {SharedObjectService} from '../../../services/shared-object.service';
 import {Util} from '../../util';
 import {faEye} from '@fortawesome/free-solid-svg-icons';
 import {FhirServersDlgComponent} from '../fhir-servers-dlg/fhir-servers-dlg.component';
-import {
-  FhirResourceSelection,
-  FhirSearchDlgComponent
-} from '../fhir-search-dlg/fhir-search-dlg.component';
+import {FhirSearchDlgComponent} from '../fhir-search-dlg/fhir-search-dlg.component';
 import {FhirService} from '../../../services/fhir.service';
-import {firstValueFrom} from 'rxjs';
+import {firstValueFrom, take} from 'rxjs';
 import fhir from 'fhir/r4';
 import {getContainedResourceDisplay} from './contained-resource-display.util';
-
-/**
- * Names of the fields whose string value can be a local reference '#id' to a contained
- * resource: Reference.reference and the fields of type canonical in FHIR R4 and R5. Choice fields
- * of type canonical, such as valueCanonical, are matched by isLocalReferenceField() instead.
- * Some of these names are plain strings or uris in other types (e.g. definition, system and
- * url), so a '#id' in those fields is treated as a reference too.
- */
-const LOCAL_REFERENCE_FIELDS = new Set([
-  'reference',
-  'abnormalCodedValueSet', 'actor', 'answerValueSet', 'artifact', 'base', 'baseDefinition',
-  'capabilities', 'codeMap', 'compartment', 'criticalCodedValueSet', 'definition',
-  'derivedFrom', 'graph', 'implementationGuide', 'import', 'imports', 'inputProfile',
-  'instantiates', 'library', 'measure', 'message', 'normalCodedValueSet',
-  'observationRequirement', 'observationResultRequirement', 'otherMap', 'outputProfile', 'parent', 'partOf',
-  'profile', 'questionnaire', 'replaces', 'resource', 'source', 'specimenRequirement',
-  'subscriptionTopic', 'supplements', 'supportedProfile', 'system', 'target', 'targetProfile', 'testScript',
-  'topic', 'transform', 'uri', 'url', 'validCodedValueSet', 'valueAlternatives', 'valueSet',
-  'workflow'
-]);
-
-/**
- * Check whether a field's string value can be a local reference '#id' to a contained
- * resource. Other strings, such as an item's text or prefix, are not references even when
- * they look like '#id'.
- *
- * @param field - Field name.
- * @returns True for the fields in LOCAL_REFERENCE_FIELDS and the fields whose names end
- *   with 'Canonical', such as valueCanonical and instantiatesCanonical.
- */
-function isLocalReferenceField(field: string): boolean {
-  return LOCAL_REFERENCE_FIELDS.has(field) || field.endsWith('Canonical');
-}
 
 
 @Component({
@@ -94,6 +58,10 @@ function isLocalReferenceField(field: string): boolean {
       flex: 0 0  8.16667% !important;
       max-width: 8.16667% !important;
     }
+    /* Keep long ids and display values from widening the table past the right margin. */
+    :host table.lfb-table {
+      table-layout: fixed;
+    }
   `]
 })
 export class ContainedComponent extends TableComponent implements OnInit, AfterViewInit, DoCheck {
@@ -103,23 +71,45 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   private readonly modalService = inject(NgbModal);
   private readonly fhirService = inject(FhirService);
   private readonly sharedObjectService = inject(SharedObjectService);
+  // Set when the table is removed, e.g. when the user switches to the question editor, or another
+  // form is loaded. Its form property no longer updates the questionnaire then.
+  private destroyed = false;
+  private editor?: MatDialogRef<ResourceDlgComponent>;
+  private serverDialog?: NgbModalRef;
 
   matDialogService: MatDialog = inject(MatDialog);
   faView = faEye;
 
   /**
+   * Check whether a pending import or an open resource editor owns the table.
+   *
+   * @returns Whether a pending import or an open resource editor owns the table.
+   */
+  private get operationPending(): boolean {
+    return !!this.pendingActionMessage || !!this.editor;
+  }
+
+  /**
+   * Update the pending import message and refresh the table controls.
+   *
+   * @param message - Import status, or an empty string when finished.
+   */
+  private setPendingActionMessage(message: string): void {
+    this.pendingActionMessage = message;
+    this.cdr.markForCheck();
+  }
+
+  /**
    * Ng OnInit lifecycle hook. Configure the Add menu choices (create a ValueSet, upload
-   * a file, or import from a FHIR server) and suppress the default empty row.
+   * a file, import from a FHIR server, or add a binary file) and suppress the default empty row.
    */
   ngOnInit() {
     this.addDefaultItemIfEmpty = false; // Avoid adding default row.
     this.addMenuItems = [
-      {id: 'create-value-set', label: 'Create a ValueSet…'},
-      {id: 'upload-file', label: 'Upload from a local file…'},
-      {
-        id: 'import-server',
-        label: 'Import from a FHIR server…'
-      }
+      {id: 'create-value-set', label: 'Create ValueSet Resource...'},
+      {id: 'add-binary', label: 'Upload a binary (images, audio, video etc.) from a local file...'},
+      {id: 'upload-file', label: 'Upload any FHIR Resource from a local file...'},
+      {id: 'import-server', label: 'Import any FHIR Resource from a FHIR server...'}
     ] satisfies TableAddMenuItem[];
     super.ngOnInit();
   }
@@ -137,24 +127,106 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   }
 
   /**
-   * Override the click handler on edit button.
+   * Ng OnDestroy lifecycle hook. Record that resources read or reviewed afterwards can no
+   * longer be added. Cancel a pending server import, close the Binary editor and
+   * explain any discarded Binary changes.
+   */
+  override ngOnDestroy(): void {
+    this.destroyed = true;
+    this.serverDialog?.dismiss();
+    const editor = this.editor?.componentInstance;
+    if(editor?.resourceType === 'Binary') {
+      if(editor.hasUnsavedBinaryChanges) {
+        // Material must restore the editor's accessibility before the notice takes focus.
+        this.editor.afterClosed().subscribe(() => {
+          this.dialogService.showDialog(MessageType.WARNING, 'Binary changes discarded',
+            'The form-level editor was closed or another questionnaire was loaded. ' +
+            'Your Binary changes were discarded. To reapply them, open the Binary in the current questionnaire.');
+        });
+      }
+      editor.closeForRefresh();
+    }
+    super.ngOnDestroy();
+  }
+
+  /**
+   * Check that a resource that was read or reviewed asynchronously can still be added. The
+   * table is removed when the user switches to the question editor, or another form is loaded,
+   * e.g. while a file is read; a resource added to its form property then would be lost.
+   *
+   * @throws Error when the table was removed.
+   */
+  private assertCanAddResource(): void {
+    if(this.destroyed) {
+      throw new Error('The form-level editor was closed, or another form was loaded, before the resource ' +
+        'could be added. Add it again.');
+    }
+  }
+
+  /**
+   * Override the click handler on edit button. Open the row's resource in a dialog and
+   * replace the row while its table is still active, removing fields that the dialog removed, such
+   * as the STU3 content of a Binary whose file was replaced. Rebuilding the rows removes
+   * the row's edit button, to which the dialog returned the focus, so the focus is moved to
+   * the new button.
+   *
    * @param index -  Index of the row in the table.
    */
   override onEditProperty(index: number) {
+    if(this.operationPending) return;
     const formProperty = this.rowProperties[index];
     const resourceType = formProperty?.getProperty('resourceType')?.value;
-    const matDialogRef = this.openDialog({
+    this.editor = this.openDialog({
       formProperty,
       resourceType,
       indexInContained: index
     });
 
-    const sub = matDialogRef.afterClosed().subscribe((resourceValue) => {
-      if (resourceValue) {
-        formProperty.setValue(resourceValue, false);
+    this.editor.afterClosed().pipe(take(1)).subscribe((resourceValue) => {
+      this.editor = undefined;
+      if (resourceValue && !this.destroyed) {
+        const hadFocus = this.elementRef.nativeElement.contains(document.activeElement);
+        // Reset the array so the row is rebuilt; setting the row object would keep fields
+        // that are absent from the saved resource.
+        const resources = [...(this.formProperty.value || [])];
+        resources[index] = resourceValue;
+        this.formProperty.reset(resources, false);
+        if(hadFocus) {
+          // Wait until the rows are rendered again.
+          setTimeout(() => this.focusEditButton(index));
+        }
       }
-      sub.unsubscribe();
     });
+  }
+
+  /**
+   * Move a row up only while its position is free to change.
+   *
+   * @param index - Current row index.
+   */
+  override onMoveUp(index: number): void {
+    if(!this.operationPending) super.onMoveUp(index);
+  }
+
+  /**
+   * Move a row down only while its position is free to change.
+   *
+   * @param index - Current row index.
+   */
+  override onMoveDown(index: number): void {
+    if(!this.operationPending) super.onMoveDown(index);
+  }
+
+  /**
+   * Focus the edit or view button of a row.
+   *
+   * @param index - Index of the row in the table.
+   */
+  private focusEditButton(index: number): void {
+    const label = this.getEditActionLabel(index);
+    const row = this.elementRef.nativeElement.querySelector('tbody')?.querySelectorAll(':scope > tr')[index];
+    const buttons: HTMLElement[] = Array.from(row?.querySelectorAll('td.action-column button') ?? []);
+    buttons.find((button) => button.getAttribute('aria-label') === label)?.focus();
   }
 
   /**
@@ -197,46 +269,52 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
         const info = this.containedResourceService.getVersionInfo(resource);
         return info?.version || (info?.confidence === 'ambiguous' ? 'Ambiguous' : 'Unknown');
       }
-      case 'status':
-        return resource.status || '';
       default:
         return '';
     }
   }
 
   /**
-   * Get an accurate action label for editable ValueSets and read-only opaque resources.
+   * Get an accurate action label for editable ValueSets and Binaries, and for read-only
+   * opaque resources.
    *
    * @param index - Contained-resource row index.
    * @returns Row action label.
    */
   override getEditActionLabel(index: number): string {
-    return this.formProperty?.properties[index]?.value?.resourceType === 'ValueSet'
+    const resourceType = this.formProperty?.properties[index]?.value?.resourceType;
+    return resourceType === 'ValueSet'
       ? 'Edit this row'
-      : 'View contained resource JSON';
+      : resourceType === 'Binary'
+        ? 'Edit contained binary resource'
+        : 'View contained resource JSON';
   }
 
   /**
-   * Use an eye icon for opaque resources and retain the edit icon for editable ValueSets.
+   * Use the edit icon for editable ValueSets and Binaries, and an eye icon for read-only
+   * opaque resources.
    *
    * @param index - Contained-resource row index.
    * @returns View or edit action icon.
    */
   override getEditActionIcon(index: number) {
-    return this.formProperty?.properties[index]?.value?.resourceType === 'ValueSet'
+    const resourceType = this.formProperty?.properties[index]?.value?.resourceType;
+    return resourceType === 'ValueSet' || resourceType === 'Binary'
       ? this.faEdit
       : this.faView;
   }
 
   /**
    * Prevent deletion from leaving a dangling local reference, e.g. from Usage Context,
-   * template-based extraction, an answerValueSet, an extension's valueReference, or another
-   * contained resource. Referenced rows show a warning instead of the confirmation.
+   * template-based extraction, an answerValueSet, an extension's valueReference, an image
+   * in XHTML text, or another contained resource. Referenced rows show a warning instead
+   * of the confirmation.
    *
    * @param index - Index of the contained resource to delete.
    * @param message - Standard confirmation message used for unreferenced rows.
    */
   override confirmRemoveProperty(index: number, message = 'Are you sure you want to delete this row?'): void {
+    if(this.operationPending) return;
     const resourceId = this.formProperty?.properties?.[index]?.value?.id as string | undefined;
     if(this.isReferencedByUsageContext(resourceId)) {
       this.showReferencedResourceWarning(
@@ -250,7 +328,10 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
       );
       return;
     }
-    const referencePath = this.findLocalReferencePath(resourceId);
+    const referencePath = this.containedResourceService.findLocalReferencePath(
+      this.getCurrentQuestionnaire(),
+      resourceId
+    );
     if(referencePath) {
       this.showReferencedResourceWarning(
         `The contained resource #${resourceId} is referenced at ` +
@@ -283,13 +364,17 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
    * @param popover - Unused standard table popover reference.
    */
   addItemWithAlert(popover): void {
-    const matDialogRef = this.openDialog({resourceType: 'ValueSet'});
-    const sub = matDialogRef.afterClosed().subscribe((resourceValue) => {
-      if(resourceValue) {
+    if(this.operationPending) return;
+    this.editor = this.openDialog({
+      resourceType: 'ValueSet',
+      getContainedResources: () => this.formProperty.value || []
+    });
+    this.editor.afterClosed().pipe(take(1)).subscribe((resourceValue) => {
+      this.editor = undefined;
+      if(resourceValue && !this.destroyed) {
         this.containedResourceService.annotateEditorResource(resourceValue);
         this.formProperty.addItem(resourceValue);
       }
-      sub.unsubscribe();
     });
   }
 
@@ -300,6 +385,7 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
    * @param popover - Standard table popover reference used by ValueSet creation.
    */
   override onAddMenuItem(actionId: string, popover): void {
+    if(this.operationPending) return;
     if(actionId === 'create-value-set') {
       this.addItemWithAlert(popover);
     }
@@ -309,45 +395,106 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
     else if(actionId === 'import-server') {
       void this.importResourceFromFHIRServer();
     }
+    else if(actionId === 'add-binary') {
+      this.openBinaryFilePicker();
+    }
+  }
+
+  /** Open a browser file picker for one local file of any type, to add as a contained Binary. */
+  openBinaryFilePicker(): void {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.addEventListener('change', (event) => void this.onBinaryFileSelected(event));
+    input.click();
+  }
+
+  /**
+   * Read a selected local file, such as an image, audio or video, into a new contained
+   * Binary with a unique default id, and open it for review. The user can change the id
+   * there. Keep the table locked until the dialog closes with Add or Cancel. If the table is
+   * removed before then, e.g. when the user switches to the question editor while the file
+   * is read, an error is shown instead, because the Binary cannot be added.
+   *
+   * @param event - Change event emitted by the temporary file input.
+   */
+  async onBinaryFileSelected(event: Event): Promise<void> {
+    const input = event?.target as HTMLInputElement;
+    const file = input?.files?.[0];
+    if(!file || this.operationPending) {
+      return;
+    }
+
+    this.setPendingActionMessage('Importing binary file...');
+    try {
+      const selectedFile = Util.validateFile(file);
+      if(!selectedFile) {
+        this.showImportError(`Invalid file name: ${file.name || ''}`, 'Unable to add binary file');
+        return;
+      }
+      const getContainedResources = () => this.formProperty.value || [];
+      const binary = await this.containedResourceService.createBinaryResource(selectedFile, getContainedResources);
+      this.assertCanAddResource();
+      const dialog = this.openDialog({
+        resourceType: 'Binary',
+        newResource: binary,
+        getContainedResources,
+        indexInContained: -1
+      });
+      const resource = await firstValueFrom(dialog.afterClosed());
+      if(resource) {
+        this.assertCanAddResource();
+        this.formProperty.addItem(resource);
+      }
+    }
+    catch(error) {
+      this.showImportError(error instanceof Error ? error.message : String(error), 'Unable to add binary file');
+    }
+    finally {
+      this.setPendingActionMessage('');
+      input.value = '';
+    }
   }
 
   /**
    * Select a FHIR server and import one searched resource into Questionnaire.contained.
    * The server dialogs change the shared FHIR server, which is also where the questionnaire
    * is saved, so the original server is restored afterwards, whether or not a resource
-   * was imported.
+   * was imported. The search dialog returns the full resource. Keep the table locked
+   * until the dialog has closed and any import confirmations have finished.
    */
   private async importResourceFromFHIRServer(): Promise<void> {
+    if(this.operationPending) return;
     const originalServer = this.fhirService.getFhirServer();
+    this.setPendingActionMessage('Importing resource from FHIR server...');
     try {
-      const serverSelected = await this.modalService
-        .open(FhirServersDlgComponent, {size: 'lg'})
-        .result
-        .catch(() => false);
-      if(!serverSelected) {
+      this.serverDialog = this.modalService.open(FhirServersDlgComponent, {size: 'lg'});
+      const serverSelected = await this.serverDialog.result.catch(() => false);
+      if(!serverSelected || this.destroyed) {
         return;
       }
 
-      const searchModal = this.modalService.open(FhirSearchDlgComponent, {
+      this.serverDialog = this.modalService.open(FhirSearchDlgComponent, {
         size: 'lg',
         scrollable: true
       });
-      searchModal.componentInstance.configureForContainedResourceImport();
-      const selection = await searchModal.result.catch(() => false) as FhirResourceSelection | false;
-      if(!selection) {
+      this.serverDialog.componentInstance.configureForContainedResourceImport();
+      const hidden = firstValueFrom(this.serverDialog.hidden);
+      const resource: fhir.Resource | false = await this.serverDialog.result.catch(() => false);
+      this.serverDialog = undefined;
+      // Wait for the search dialog to leave the DOM before opening an import confirmation.
+      await hidden;
+      if(!resource || this.destroyed) {
         return;
       }
 
-      const sourceVersion = this.fhirService.getFhirServer().version;
-      const resource = await firstValueFrom(
-        this.fhirService.readResource(selection.resourceType, selection.id)
-      );
-      await this.importResource(resource, '', sourceVersion);
+      await this.importResource(resource, '', this.fhirService.getFhirServer().version);
     }
     catch(error) {
       this.showImportError(error instanceof Error ? error.message : String(error));
     }
     finally {
+      this.serverDialog = undefined;
+      this.setPendingActionMessage('');
       if(this.fhirService.getFhirServer() !== originalServer) {
         this.fhirService.setFhirServer(originalServer);
       }
@@ -364,26 +511,30 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   }
 
   /**
-   * Parse, validate, and add a selected local FHIR resource file.
+   * Lock the table while reading a local FHIR resource and confirming its import.
    *
    * @param event - Change event emitted by the temporary file input.
    */
   async onResourceFileSelected(event: Event): Promise<void> {
     const input = event?.target as HTMLInputElement;
     const file = input?.files?.[0];
-    const selectedFile = Util.validateFile(file);
-    if(!selectedFile) {
-      this.showImportError(`Invalid file name: ${file?.name || ''}`);
+    if(!file || this.operationPending) {
       return;
     }
 
+    this.setPendingActionMessage('Importing FHIR resource file...');
     try {
+      const selectedFile = Util.validateFile(file);
+      if(!selectedFile) {
+        throw new Error(`Invalid file name: ${file.name || ''}`);
+      }
       await this.importResource(await selectedFile.text(), selectedFile.type);
     }
     catch(error) {
       this.showImportError(error instanceof Error ? error.message : String(error));
     }
     finally {
+      this.setPendingActionMessage('');
       input.value = '';
     }
   }
@@ -396,13 +547,15 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
    * @param input - JSON file contents or a resource read from a FHIR server.
    * @param contentType - Browser-provided file MIME type, when available.
    * @param serverVersion - Known version of the source FHIR server, when applicable.
-   * @throws Error when the resource is invalid, or its id is used by a resource of another type.
+   * @throws Error when the resource is invalid, or its id is used by a resource of another type, or when the
+   *   table was removed while the resource was read or confirmed (see assertCanAddResource()).
    */
   private async importResource(
     input: string | fhir.Resource,
     contentType = '',
     serverVersion?: string
   ): Promise<void> {
+    this.assertCanAddResource();
     const existingResources: fhir.Resource[] = this.formProperty.value || [];
     let replaceIndex = -1;
     let prepared: PreparedContainedResource;
@@ -438,13 +591,23 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
     if(!await this.confirmNormalization(prepared)) {
       return;
     }
+    this.assertCanAddResource();
+    const current = this.formProperty.value || [];
+    const idError = this.containedResourceService.getResourceIdError(prepared.resource.id, current, replaceIndex);
+    if(idError) {
+      throw new Error(idError);
+    }
     if(replaceIndex < 0) {
       this.formProperty.addItem(prepared.resource);
     }
     else {
       // Reset the array so the row is rebuilt; resetting the row object would keep fields
       // that are absent from the new contents.
-      const resources = [...existingResources];
+      const target = current[replaceIndex];
+      if(target?.id !== prepared.resource.id || target.resourceType !== prepared.resource.resourceType) {
+        throw new Error('The resource selected for replacement has changed. Import it again.');
+      }
+      const resources = [...current];
       resources[replaceIndex] = prepared.resource;
       this.formProperty.reset(resources, false);
     }
@@ -469,7 +632,8 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
   }
 
   /**
-   * Ask for confirmation when importing required a generated id or removal of prohibited metadata.
+   * Ask for confirmation when importing required a generated id or removal of prohibited metadata,
+   * or when an imported Binary has different values in its content and data fields.
    *
    * @param prepared - Prepared resource and normalization details.
    * @returns True when the resource may be added.
@@ -482,14 +646,16 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
     if(prepared.removedMetadata.length) {
       changes.push(`FHIR does not permit these fields on contained resources, so they will be removed: <strong>${prepared.removedMetadata.join(', ')}</strong>.`);
     }
-    if(!changes.length) {
+    const binaryWarning = this.containedResourceService.getConflictingBinaryContentWarning([prepared.resource]);
+    if(!changes.length && !binaryWarning) {
       return true;
     }
 
     const modalRef = this.dialogService.showDialog(
       MessageType.WARNING,
       'Normalize contained resource',
-      [...changes, 'The source file will not be changed.'].map((change) => `<p>${change}</p>`).join(''),
+      changes.map((change) => `<p>${change}</p>`).join('') + binaryWarning +
+        '<p>The source file will not be changed.</p>',
       [{label: 'Cancel', value: 'cancel'}, {label: 'Import resource', value: 'import'}]
     );
     return modalRef.result.then((result) => result === 'import').catch(() => false);
@@ -501,11 +667,12 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
    * message dialog renders HTML.
    *
    * @param message - Plain-text error message to display.
+   * @param title - Dialog title.
    */
-  private showImportError(message: string): void {
+  private showImportError(message: string, title = 'Unable to import contained resource'): void {
     this.dialogService.showDialog(
       MessageType.DANGER,
-      'Unable to import contained resource',
+      title,
       this.containedResourceService.escapeHtml(message)
     );
   }
@@ -571,93 +738,5 @@ export class ContainedComponent extends TableComponent implements OnInit, AfterV
    */
   private getCurrentQuestionnaire(): fhir.Questionnaire {
     return this.sharedObjectService.composeQuestionnaire(this.formProperty?.findRoot()?.value);
-  }
-
-  /**
-   * Find a local reference to a contained resource anywhere in the current Questionnaire,
-   * including its items and the other contained resources. A local reference is a string
-   * value '#id' in a reference or canonical field (see isLocalReferenceField()), such as
-   * Reference.reference or answerValueSet.
-   * The resource itself and form builder fields, whose names start with '__$', are skipped.
-   *
-   * @param resourceId - Contained resource id.
-   * @returns FHIRPath-like location of the first reference found, e.g.
-   *   "Questionnaire.item.where(linkId='q1').answerValueSet", or '' when there is none.
-   */
-  private findLocalReferencePath(resourceId: string | undefined): string {
-    if(!resourceId) {
-      return '';
-    }
-    const reference = `#${resourceId}`;
-
-    /**
-     * Quote a string as a FHIRPath string literal.
-     *
-     * @param value - String to quote.
-     * @returns Quoted and escaped string.
-     */
-    const quote = (value: string): string => `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
-
-    /**
-     * Get the path of an array element: an extension by its url, an item by its linkId,
-     * a contained resource by its id, or another element by its index.
-     *
-     * @param arrayPath - Path of the array.
-     * @param element - Array element.
-     * @param index - Index of the element.
-     * @returns Path of the element.
-     */
-    const getElementPath = (arrayPath: string, element: any, index: number): string => {
-      if(/\.(modifierExtension|extension)$/.test(arrayPath) && typeof element?.url === 'string') {
-        return `${arrayPath}(${quote(element.url)})`;
-      }
-      if(typeof element?.linkId === 'string') {
-        return `${arrayPath}.where(linkId=${quote(element.linkId)})`;
-      }
-      if(typeof element?.resourceType === 'string' && typeof element?.id === 'string') {
-        return `${arrayPath}.where(id=${quote(element.id)})`;
-      }
-      return `${arrayPath}[${index}]`;
-    };
-
-    /**
-     * Search a node and its descendants for the reference.
-     *
-     * @param node - JSON value to search.
-     * @param path - Path of the node.
-     * @param field - Name of the field holding the node; array elements use the array's
-     *   field name. Only strings in reference fields (see isLocalReferenceField()) are
-     *   compared with the reference.
-     * @returns Path of the first reference found, or ''.
-     */
-    const search = (node: unknown, path: string, field: string): string => {
-      if(typeof node === 'string') {
-        return node === reference && isLocalReferenceField(field) ? path : '';
-      }
-      if(Array.isArray(node)) {
-        for(let index = 0; index < node.length; index++) {
-          const element = node[index];
-          if(path === 'Questionnaire.contained' && element?.id === resourceId) {
-            continue;
-          }
-          const found = search(element, getElementPath(path, element, index), field);
-          if(found) {
-            return found;
-          }
-        }
-        return '';
-      }
-      if(node && typeof node === 'object') {
-        for(const [key, value] of Object.entries(node)) {
-          const found = key.startsWith('__$') ? '' : search(value, `${path}.${key}`, key);
-          if(found) {
-            return found;
-          }
-        }
-      }
-      return '';
-    };
-
-    return search(this.getCurrentQuestionnaire(), 'Questionnaire', '');
   }
 }

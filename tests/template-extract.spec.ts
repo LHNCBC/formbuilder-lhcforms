@@ -82,7 +82,7 @@ async function uploadContainedResource(
 ): Promise<void> {
   const chooserPromise = page.waitForEvent('filechooser');
   await page.getByRole('button', {name: 'Add contained resource'}).click();
-  await page.getByRole('button', {name: 'Upload from a local file…'}).click();
+  await page.getByRole('button', {name: 'Upload any FHIR Resource from a local file...', exact: true}).click();
   await (await chooserPromise).setFiles(file);
 }
 

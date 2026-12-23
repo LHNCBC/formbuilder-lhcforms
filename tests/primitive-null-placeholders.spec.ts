@@ -77,8 +77,8 @@ test.describe('Null placeholders in repeating primitive fields', () => {
   test('keeps the placeholders after an edit and a restore of the autosaved form', async ({page}) => {
     const titleField = page.locator('lfb-form-fields').getByLabel('Title', {exact: true});
     await titleField.fill('Edited title');
-    await PWUtils.waitUntilLocalStorageItemIsUpdated(page, 'fhirQuestionnaire', 'Edited title');
-    const saved = await page.evaluate(() => JSON.parse(window.localStorage.getItem('fhirQuestionnaire')));
+    await PWUtils.waitUntilAutoSavedItemIsUpdated(page, 'fhirQuestionnaire', 'Edited title');
+    const saved = await PWUtils.getAutoSavedItem(page, 'fhirQuestionnaire');
     expect(placeholderFields(saved)).toEqual(placeholderFields(fixture));
 
     await page.reload();
@@ -97,7 +97,7 @@ test.describe('Null placeholders in repeating primitive fields', () => {
     const textField = page.getByLabel('Question text', {exact: true});
     await expect(textField).toHaveValue('Name');
     await textField.fill('Edited name');
-    await PWUtils.waitUntilLocalStorageItemIsUpdated(page, 'fhirQuestionnaire', 'Edited name');
+    await PWUtils.waitUntilAutoSavedItemIsUpdated(page, 'fhirQuestionnaire', 'Edited name');
 
     const output = await PWUtils.getQuestionnaireJSONWithoutUI(page, 'R5');
     expect(output.item[0].text).toBe('Edited name');
@@ -172,10 +172,10 @@ test.describe('Null placeholders in repeating primitive fields', () => {
 
       const expected = {profile: fixture.meta.profile.slice(1), _profile: fixture.meta._profile.slice(1)};
       expect(await outputProfiles(page)).toEqual(expected);
-      await expect.poll(() => page.evaluate(() => {
-        const meta = JSON.parse(window.localStorage.getItem('fhirQuestionnaire'))?.meta;
+      await expect.poll(async () => {
+        const meta = (await PWUtils.getAutoSavedItem(page, 'fhirQuestionnaire'))?.meta;
         return {profile: meta?.profile, _profile: meta?._profile};
-      })).toEqual(expected);
+      }).toEqual(expected);
     });
 
     test('keeps the extensions of profiles that are edited, or cleared and entered again', async ({page}) => {
